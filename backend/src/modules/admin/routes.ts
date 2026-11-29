@@ -1026,6 +1026,11 @@ export const adminRoutes = new Hono()
     description: z.string().max(500).optional().nullable(),
     categoryId: z.number().int().positive().optional().nullable(),
     imageUrl: z.string().max(500).optional().nullable(),
+    /**
+     * Осознанно убрать медиа. Нужен, потому что старые сборки админки присылают imageUrl: null
+     * на каждом сохранении (правка цены стирала фото). null без флага = «не трогать».
+     */
+    clearMedia: z.boolean().optional(),
     sortOrder: z.number().int().default(0),
     modifierSchemeId: z.number().int().positive().optional().nullable(),
     recipeText: z.string().max(4000).optional().nullable(),
@@ -1084,9 +1089,9 @@ export const adminRoutes = new Hono()
       db.prepare(`
         UPDATE products SET name=?, price=?, icon=?, available=?, description=?,
           category_id=?,
-          -- Медиа: undefined = «не трогать» (иначе сохранение цены стирало фото),
-          -- null = осознанно убрать.
-          image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+          -- Медиа: пусто = «не трогать», строка = заменить, clearMedia = убрать.
+          -- null без флага тоже «не трогать»: старые сборки админки шлют null всегда.
+          image_url=CASE WHEN ?=1 THEN ? WHEN ?=2 THEN NULL ELSE image_url END,
           sort_order=?, updated_at=?,
           -- undefined = «не трогать» — как у схем молока и объёмов
           modifier_scheme_id=CASE WHEN ?=1 THEN ? ELSE modifier_scheme_id END, recipe_text=?, recipe_cost_rub=?, recipe_seconds=?,
@@ -1107,9 +1112,10 @@ export const adminRoutes = new Hono()
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
         p.description ?? null, p.categoryId ?? null,
-        // undefined = «не трогать»: сохранение без медиа не должно стирать загруженное фото.
-        p.imageUrl === undefined ? 0 : 1,
-        p.imageUrl ?? null,
+        // 0 — не трогать, 1 — поставить новый URL, 2 — убрать (только по явному флагу).
+        p.clearMedia ? 0 : p.imageUrl ? 1 : 0,
+        p.imageUrl || null,
+        p.clearMedia ? 2 : 0,
         p.sortOrder, t,
         p.modifierSchemeId === undefined ? 0 : 1,
         p.modifierSchemeId ?? null,
@@ -1224,6 +1230,8 @@ export const adminRoutes = new Hono()
   })
 
   .post('/product-groups', zValidator('json', z.object({
+    /** Осознанно убрать фото карточки и размеров (null сам по себе = «не трогать»). */
+    clearMedia: z.boolean().optional(),
     id: z.number().int().positive().optional(),
     name: z.string().min(1).max(60),
     categoryId: z.number().int().positive().nullable().optional(),
@@ -1268,14 +1276,14 @@ export const adminRoutes = new Hono()
       if (!exists) throw bad('Group not found', 404)
       db.prepare(`
         UPDATE product_groups SET name=?,
-          -- undefined = «не трогать»: правка названия/цен не должна стирать фото карточки.
-          image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+          -- Пусто/null без флага = «не трогать»: правка названия/цен не стирает фото карточки.
+          image_url=CASE WHEN ?=1 THEN ? WHEN ?=2 THEN NULL ELSE image_url END,
           category_id=?, description=?,
           modifier_scheme_id=?, counts_as_cup=?, free_eligible=?, sort_order=?, updated_at=?
         WHERE id=?
       `).run(
         p.name,
-        p.imageUrl === undefined ? 0 : 1, p.imageUrl ?? null,
+        p.clearMedia ? 0 : p.imageUrl ? 1 : 0, p.imageUrl || null, p.clearMedia ? 2 : 0,
         p.categoryId ?? null, p.description ?? null,
         p.modifierSchemeId ?? null,
         p.countsAsCup === undefined ? null : (p.countsAsCup ? 1 : 0),
@@ -1314,8 +1322,8 @@ export const adminRoutes = new Hono()
         if (!exists) throw bad('Product not found', 404)
         db.prepare(`
           UPDATE products SET name=?, price=?, icon=?, available=?, description=?, category_id=?,
-            -- undefined = «не трогать»: сохранение размеров без фото не стирает фото варианта/группы.
-            image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+            -- Пусто/null без флага = «не трогать»: сохранение размеров без фото не стирает фото варианта.
+            image_url=CASE WHEN ?=1 THEN ? WHEN ?=2 THEN NULL ELSE image_url END,
             sort_order=?, updated_at=?, modifier_scheme_id=?,
             counts_as_cup=COALESCE(?, counts_as_cup), free_eligible=COALESCE(?, free_eligible),
             tax=COALESCE(?, tax), measure=COALESCE(?, measure),
@@ -1328,7 +1336,7 @@ export const adminRoutes = new Hono()
           WHERE id=?
         `).run(
           name, v.price, p.icon, available, p.description ?? null, p.categoryId ?? null,
-          p.imageUrl === undefined ? 0 : 1, p.imageUrl ?? null,
+          p.clearMedia ? 0 : p.imageUrl ? 1 : 0, p.imageUrl || null, p.clearMedia ? 2 : 0,
           p.sortOrder, t, p.modifierSchemeId ?? null,
           cup, free, p.tax ?? null, p.measure ?? null,
           sizeValue, sizeUnit, calories, groupId, label, i,

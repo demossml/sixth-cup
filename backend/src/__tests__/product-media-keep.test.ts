@@ -52,10 +52,18 @@ describe('POST /products: фото не затирается', () => {
     expect(imgOf(id)).toBe(IMG)
   })
 
-  it('явный null убирает фото', async () => {
+  it('null без флага не убирает фото (так шлют старые сборки админки)', async () => {
     const created = await admin('POST', '/products', { name: 'Эклер', price: 150, icon: 'Coffee', imageUrl: IMG })
     const id = ((await created.json()) as { id: number }).id
     const saved = await admin('POST', '/products', { id, name: 'Эклер', price: 150, icon: 'Coffee', imageUrl: null })
+    expect(saved.status).toBe(200)
+    expect(imgOf(id)).toBe(IMG)
+  })
+
+  it('осознанное удаление медиа — только с флагом clearMedia', async () => {
+    const created = await admin('POST', '/products', { name: 'Тарт', price: 190, icon: 'Coffee', imageUrl: IMG })
+    const id = ((await created.json()) as { id: number }).id
+    const saved = await admin('POST', '/products', { id, name: 'Тарт', price: 190, icon: 'Coffee', clearMedia: true })
     expect(saved.status).toBe(200)
     expect(imgOf(id)).toBeNull()
   })
@@ -110,7 +118,7 @@ describe('POST /product-groups: сохранение размеров не ст�
     for (const v of variants) expect(imgOf(v.id)).toBe(IMG)
   })
 
-  it('явный null очищает фото группы и вариантов', async () => {
+  it('осознанное удаление (clearMedia) очищает фото группы и вариантов', async () => {
     const created = await admin('POST', '/product-groups', {
       name: 'Латте', icon: 'Coffee', imageUrl: IMG,
       variants: [{ label: '300 мл', price: 210 }, { label: '400 мл', price: 300 }],
@@ -118,7 +126,7 @@ describe('POST /product-groups: сохранение размеров не ст�
     const groupId = ((await created.json()) as { id: number }).id
     const variants = db.prepare('SELECT id FROM products WHERE group_id=? ORDER BY id').all(groupId) as { id: number }[]
     const saved = await admin('POST', '/product-groups', {
-      id: groupId, name: 'Латте', icon: 'Coffee', imageUrl: null,
+      id: groupId, name: 'Латте', icon: 'Coffee', clearMedia: true,
       variants: variants.map((v, i) => ({ id: v.id, label: i === 0 ? '300 мл' : '400 мл', price: 210 })),
     })
     expect(saved.status).toBe(200)

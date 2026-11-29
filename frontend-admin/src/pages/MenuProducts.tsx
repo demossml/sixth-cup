@@ -39,6 +39,8 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
    * сервер трактует отсутствие поля как «оставить как было», иначе фото карточки/размера стиралось.
    */
   const [mediaDirty, setMediaDirty] = useState(false)
+  /** Осознанное удаление медиа: на сервер уходит clearMedia (просто null там = «не трогать»). */
+  const [clearMedia, setClearMedia] = useState(false)
   // Фото группы нужно только когда карточка открыта: лишний запрос на списке не делаем.
   const groupsApi = useApi<{ groups: { id: number; name: string; imageUrl: string | null }[] }>(draft ? '/product-groups' : null)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
@@ -62,6 +64,7 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     setD(draft && groupName && groupName !== draft.name ? { ...draft, name: groupName } : draft)
     setErr('')
     setMediaDirty(false)
+    setClearMedia(false)
     setGroupId(draft?.groupId ?? null)
     setVolumePrices(Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])))
     // Размеры берём из уже загруженного списка: они обычные товары этой же группы.
@@ -159,7 +162,11 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
   /** Тело сохранения: медиа отправляем только если пользователь его реально менял. */
   const withMedia = (body: Record<string, unknown>): Record<string, unknown> => {
     if (!mediaDirty) return body
-    return { ...body, mediaType: d.mediaType ?? 'image', videoUrl: d.videoUrl ?? null, posterUrl: d.posterUrl ?? null }
+    return {
+      ...body,
+      // null в этих полях сервер понимает как «оставить как было», поэтому удаление — флагом.
+      ...(clearMedia ? { clearMedia: true } : { mediaType: d.mediaType ?? 'image', videoUrl: d.videoUrl ?? null, posterUrl: d.posterUrl ?? null }),
+    }
   }
   /** Фото группы: у варианта своего фото может не быть, а карточка показывает общее. */
   const groupImage = groupId != null ? groupsApi.data?.groups.find((g) => g.id === groupId)?.imageUrl ?? null : null
@@ -182,8 +189,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             id: groupId ?? undefined,
             name: d.name.trim(), icon: d.icon || 'Coffee', description: d.description || null,
             categoryId: d.categoryId ?? null, sortOrder: d.sortOrder ?? 0,
-            // imageUrl шлём только при правке медиа: иначе сервер оставит текущее фото карточки.
-            ...(mediaDirty ? { imageUrl: d.imageUrl ?? null } : {}),
+            // imageUrl шлём только при правке медиа и только если он есть: null там = «не трогать».
+            ...(mediaDirty && !clearMedia && d.imageUrl ? { imageUrl: d.imageUrl } : {}),
             modifierSchemeId: d.modifierSchemeId ?? null,
             // null = снять назначение схемы молока (независимо от схемы добавок)
             milkSchemeId: d.milkSchemeId ?? null,
@@ -216,8 +223,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         body: withMedia({
           id: d.id, expectedUpdatedAt: d.id ? (d.updatedAt ?? null) : undefined, name: d.name.trim(), price: d.price, icon: d.icon || 'Coffee', available: !!d.available,
           description: d.description || null, categoryId: d.categoryId ?? null,
-          // Фото — только при реальной правке: «не прислали» = «оставь как было» (сервер так и читает).
-          ...(mediaDirty || !d.id ? { imageUrl: d.imageUrl ?? null } : {}),
+          // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
+          ...((mediaDirty && !clearMedia && d.imageUrl) || (!d.id && d.imageUrl) ? { imageUrl: d.imageUrl } : {}),
           sortOrder: d.sortOrder ?? 0, modifierSchemeId: d.modifierSchemeId ?? null, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
           volumeSchemeId: d.volumeSchemeId ?? null, volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
@@ -541,10 +548,9 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
                   type="button"
                   variant="ghost"
                   onClick={() => {
-                    setMedia('imageUrl', null)
-                    setMedia('videoUrl', null)
-                    setMedia('posterUrl', null)
-                    setMedia('mediaType', 'image')
+                    setMediaDirty(true)
+                    setClearMedia(true)
+                    setD({ ...d, imageUrl: null, videoUrl: null, posterUrl: null, mediaType: 'image' })
                   }}
                 >
                   Удалить медиа
