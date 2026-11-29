@@ -24,22 +24,36 @@ export async function loadDirectory(storeId: number | null = selectedStoreId()):
   return (await kvGet<Directory>('directory')) ?? null
 }
 
+async function fetchDirectory(storeId: number | null): Promise<Directory> {
+  if (storeId) {
+    const res = await fetch(`${base()}/api/directory?storeId=${encodeURIComponent(String(storeId))}`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok) throw new Error(`directory ${res.status}`)
+    return (await res.json()) as Directory
+  }
+  return (await unwrap(api.api.directory.$get())) as unknown as Directory
+}
+
 /**
  * Обновить каталог для точки гостя. storeId уходит на сервер: он сам находит uuid точки
  * и считает доступность/цены так же, как касса (иначе витрина показывала снятые размеры).
+ *
+ * Если гость точку ещё не выбирал, но она одна, — запоминаем её и перезапрашиваем витрину
+ * уже с точкой: иначе «от N ₽» считался бы по размерам, снятым с продажи.
  */
 export async function refreshDirectory(storeId: number | null = selectedStoreId()): Promise<Directory | null> {
   try {
-    let d: Directory
-    if (storeId) {
-      const res = await fetch(`${base()}/api/directory?storeId=${encodeURIComponent(String(storeId))}`, {
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      })
-      if (!res.ok) throw new Error(`directory ${res.status}`)
-      d = (await res.json()) as Directory
-    } else {
-      d = (await unwrap(api.api.directory.$get())) as unknown as Directory
+    let d = await fetchDirectory(storeId)
+    if (!storeId) {
+      const only = d.stores?.length === 1 ? d.stores[0].id : null
+      if (only != null) {
+        try { localStorage.setItem('sc_store_id', String(only)) } catch { /* private mode */ }
+        d = await fetchDirectory(only)
+        await kvSet(cacheKey(only), d)
+        return d
+      }
     }
     await kvSet(cacheKey(storeId), d)
     return d

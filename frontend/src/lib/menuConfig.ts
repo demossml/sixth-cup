@@ -238,7 +238,15 @@ export type ConfigResult = ProductConfig | { ok: false; error: string }
 
 export async function fetchProductConfig(productId: number | string): Promise<ConfigResult> {
   try {
-    const res = await fetch(`${base()}/api/directory/config/${encodeURIComponent(String(productId))}`)
+    // Точка в запросе: с ней сервер отдаёт только продаваемые размеры (как на кассе),
+    // иначе карточка предлагала снятые с продажи 200/250 мл.
+    let storeId: number | null = null
+    try {
+      const raw = Number(localStorage.getItem('sc_store_id'))
+      storeId = Number.isInteger(raw) && raw > 0 ? raw : null
+    } catch { storeId = null }
+    const q = storeId ? `?storeId=${encodeURIComponent(String(storeId))}` : ''
+    const res = await fetch(`${base()}/api/directory/config/${encodeURIComponent(String(productId))}${q}`)
     const data = (await res.json()) as ConfigResult
     if (res.ok && data && (data as ProductConfig).ok) return data as ProductConfig
     return { ok: false, error: String((data as { message?: string })?.message || 'Товар не найден') }

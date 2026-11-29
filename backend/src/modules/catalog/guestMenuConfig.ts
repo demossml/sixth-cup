@@ -127,8 +127,38 @@ type ProductRow = {
 
 const num = (v: unknown): number | null => (v == null ? null : Number(v))
 
+/**
+ * Товары, которые касса реально продаст в этой точке: доступность + привязка к Эвотору (uuid).
+ * null — точка неизвестна, ограничивать нечем.
+ */
+function sellableProducts(db: Database.Database, storeUuid: string | null | undefined): Set<number> | null {
+  if (!storeUuid) return null
+  try {
+    const rows = db
+      .prepare(
+        `SELECT l.product_id AS productId, l.evotor_uuid AS uuid,
+                COALESCE(a.available, p.available, 1) AS available
+           FROM product_store_links l
+           JOIN products p ON p.id = l.product_id
+           LEFT JOIN product_store_availability a
+                  ON a.product_id = l.product_id AND a.store_uuid = l.store_uuid
+          WHERE l.store_uuid = ?`,
+      )
+      .all(storeUuid) as { productId: number; uuid: string | null; available: number }[]
+    const out = new Set<number>()
+    for (const r of rows) {
+      if (!String(r.uuid ?? '').trim()) continue
+      if (Number(r.available) === 0) continue
+      out.add(Number(r.productId))
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
 /** Список объёмов: SKU группы → схема объёмов → базовая цена. */
-function buildVolumes(db: Database.Database, p: ProductRow): GuestVolume[] {
+function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<number> | null): GuestVolume[] {
   const skus = p.group_id != null
     ? (db
         .prepare(
@@ -150,13 +180,17 @@ function buildVolumes(db: Database.Database, p: ProductRow): GuestVolume[] {
     : []
 
   if (skus.length > 1) {
-    return skus.map((s, i) => ({
+    const rows = sellable ? skus.filter((s) => sellable.has(Number(s.id))) : skus
+    // Точка известна — показываем только продаваемые размеры (как на кассе);
+    // если не продаётся ничего, оставляем список, чтобы карточка не осталась пустой.
+    const visible = rows.length ? rows : skus
+    return visible.map((s, i) => ({
       id: `sku:${s.id}`,
       label: s.variant_label || s.name,
       sizeValue: num(s.size_value),
       sizeUnit: s.size_unit ?? null,
       priceRub: Number(s.price) || 0,
-      available: Number(s.available) !== 0,
+      available: Number(s.available) !== 0 && (!sellable || sellable.has(Number(s.id))),
       isDefault: i === 0,
       skuProductId: Number(s.id),
     }))
@@ -170,7 +204,7 @@ function buildVolumes(db: Database.Database, p: ProductRow): GuestVolume[] {
       sizeValue: num(v.sizeValue),
       sizeUnit: v.sizeUnit ?? null,
       priceRub: v.price,
-      available: Number(p.available) !== 0,
+      available: Number(p.available) !== 0 && (!sellable || sellable.has(Number(p.id))),
       isDefault: v.isDefault ?? i === 0,
       // Схема объёмов не создаёт SKU: в заказ уходит сам товар + подпись объёма,
       // точную цену всё равно ставит касса.
@@ -262,7 +296,7 @@ function buildAddons(db: Database.Database, schemeId: number | null): GuestAddon
   }))
 }
 
-export function guestMenuConfig(db: Database.Database, productId: number): GuestMenuConfig | null {
+export function guestMenuConfig(db: Database.Database, productId: number, storeUuid?: string | null): GuestMenuConfig | null {
   const p = db
     .prepare(
       `SELECT id, name, price, available, description, image_url,
@@ -281,6 +315,8 @@ export function guestMenuConfig(db: Database.Database, productId: number): Guest
           | undefined)?.s ?? null)
       : null
   const addonSchemeId = effectiveSchemeId(db, p.modifier_scheme_id, groupSchemeId)
+  // Продаваемость в точке считаем один раз на запрос: она нужна и объёмам, и флагу товара.
+  const sellable = sellableProducts(db, storeUuid)
   const choice = choiceForProduct(db, p.choice_scheme_id != null ? Number(p.choice_scheme_id) : null)
 
   return {
@@ -293,12 +329,12 @@ export function guestMenuConfig(db: Database.Database, productId: number): Guest
     videoUrl: p.video_url ?? null,
     posterUrl: p.poster_url ?? null,
     priceRub: Number(p.price) || 0,
-    available: Number(p.available) !== 0,
+    available: Number(p.available) !== 0 && (!sellable || sellable.has(Number(p.id))),
     calories: num(p.calories),
     proteinG: num(p.protein_g),
     fatG: num(p.fat_g),
     carbsG: num(p.carbs_g),
-    volumes: buildVolumes(db, p),
+    volumes: buildVolumes(db, p, sellable),
     milk: buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null),
     choice:
       choice && choice.options.length >= 2

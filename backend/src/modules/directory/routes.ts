@@ -313,37 +313,36 @@ export function publicDirectory(storeUuid?: string | null) {
   }
 }
 
+/**
+ * Точка для витрины: storeUuid (uuid Эвотора) или storeId (локальная точка PWA).
+ * Гость присылает локальный id, поэтому uuid резолвим здесь. Если привязки нет — пробуем
+ * уникальное совпадение по имени (старые витрины создавались без local_store_id).
+ */
+function storeUuidOf(c: { req: { query: (k: string) => string | undefined } }): string | null {
+  const direct = c.req.query('storeUuid') || c.req.query('store') || null
+  if (direct) return direct
+  const storeId = Number(c.req.query('storeId') || 0)
+  if (!Number.isInteger(storeId) || storeId <= 0) return null
+  try {
+    const byLink = db.prepare('SELECT store_uuid AS uuid FROM evotor_stores WHERE local_store_id=? LIMIT 1').get(storeId) as
+      | { uuid: string }
+      | undefined
+    if (byLink?.uuid) return String(byLink.uuid)
+    const local = db.prepare('SELECT name FROM stores WHERE id=?').get(storeId) as { name: string } | undefined
+    const name = String(local?.name ?? '').trim()
+    if (!name) return null
+    const rows = db.prepare(
+      `SELECT store_uuid AS uuid FROM evotor_stores
+       WHERE local_store_id IS NULL AND LOWER(TRIM(name)) = LOWER(?)`,
+    ).all(name) as { uuid: string }[]
+    return rows.length === 1 ? String(rows[0].uuid) : null
+  } catch {
+    return null
+  }
+}
+
 export const directoryRoutes = new Hono()
-  .get('/', (c) => {
-    // storeUuid — точка Эвотора; storeId — локальная точка PWA (sc_store_id). Гость присылает
-    // именно локальный id, поэтому uuid резолвим здесь, чтобы витрина знала доступность точки.
-    let storeUuid = c.req.query('storeUuid') || c.req.query('store') || null
-    const storeId = Number(c.req.query('storeId') || 0)
-    if (!storeUuid && Number.isInteger(storeId) && storeId > 0) {
-      try {
-        const byLink = db.prepare('SELECT store_uuid AS uuid FROM evotor_stores WHERE local_store_id=? LIMIT 1').get(storeId) as
-          | { uuid: string }
-          | undefined
-        storeUuid = byLink?.uuid ? String(byLink.uuid) : null
-        if (!storeUuid) {
-          // Старые витрины создавались без local_store_id: берём точку по имени, но только если
-          // совпадение однозначное (иначе лучше не угадывать и работать по общей витрине).
-          const local = db.prepare('SELECT name FROM stores WHERE id=?').get(storeId) as { name: string } | undefined
-          const name = String(local?.name ?? '').trim()
-          if (name) {
-            const rows = db.prepare(
-              `SELECT store_uuid AS uuid FROM evotor_stores
-               WHERE local_store_id IS NULL AND LOWER(TRIM(name)) = LOWER(?)`,
-            ).all(name) as { uuid: string }[]
-            if (rows.length === 1) storeUuid = String(rows[0].uuid)
-          }
-        }
-      } catch {
-        storeUuid = null
-      }
-    }
-    return c.json(publicDirectory(storeUuid))
-  })
+  .get('/', (c) => c.json(publicDirectory(storeUuidOf(c))))
   /**
    * Конфигурация товара для витрины: объёмы с ценами, молоко с доплатой,
    * обязательный выбор без цены и добавки. Всё, что видно на карточке меню.
@@ -380,7 +379,8 @@ export const directoryRoutes = new Hono()
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ ok: false, error: 'bad_request', message: 'Некорректный товар' }, 400)
     }
-    const cfg = guestMenuConfig(db, id)
+    // Точка необязательна: с ней набор объёмов совпадает с кассой (без неё — как раньше).
+    const cfg = guestMenuConfig(db, id, storeUuidOf(c))
     if (!cfg) return c.json({ ok: false, error: 'not_found', message: 'Товар не найден' }, 404)
     return c.json(cfg)
   })

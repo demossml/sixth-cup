@@ -32,6 +32,7 @@ const directory = async (query = '') =>
   }
 
 const ins = (sql: string, ...a: unknown[]) => Number(db.prepare(sql).run(...a).lastInsertRowid)
+let aliveId = 0
 
 beforeAll(() => {
   runMigrations(db)
@@ -54,6 +55,7 @@ beforeAll(() => {
 
   const group = ins(`INSERT INTO product_groups(name,category_id,created_at,updated_at) VALUES('Моккачино',?,?,?)`, cat, t, t)
   const alive = product('Моккачино 400 мл', 300, 1, group, '400 мл')
+  aliveId = alive
   const dead = product('Моккачино 250 мл', 220, 0, group, '250 мл')
   // Оба привязаны к точке, но 250 мл выключен в продаже.
   db.prepare('INSERT INTO product_store_links(product_id,store_uuid,evotor_uuid,enabled,updated_at) VALUES(?,?,?,1,?)')
@@ -105,6 +107,13 @@ describe('GET /api/directory с точкой', () => {
       .run('store-by-name-uuid', 'Строителей', t)
     const j = await directory(`?storeId=${legacyId}`)
     expect(j.storeUuid).toBe('store-by-name-uuid')
+  })
+
+  it('карточка товара с точкой не предлагает снятые размеры', async () => {
+    const withStore = (await (await app.request(`/api/directory/config/${aliveId}?storeId=${STORE_ID}`)).json()) as {
+      volumes: { label: string; available: boolean; skuProductId: number | null }[]
+    }
+    expect(withStore.volumes.map((v) => v.label)).toEqual(['400 мл'])
   })
 
   it('storeUuid в query тоже работает (совместимость с APK/отладкой)', async () => {
