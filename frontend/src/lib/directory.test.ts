@@ -75,4 +75,11 @@ describe('каталог для точки гостя', () => {
     await refreshDirectory()
     expect(store.has('directory:v2:5')).toBe(true)
   })
+
+  it('офлайн: старый общий ключ остаётся фолбэком, чтобы витрина не была пустой', async () => {
+    store.set('directory', { generatedAt: 1, stores: [{ id: 5 }], products: [{ id: 1 }], productGroups: [] })
+    vi.stubGlobal('navigator', { onLine: false })
+    const d = await loadDirectory(5)
+    expect(d?.generatedAt).toBe(1)
+  })
 })

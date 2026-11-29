@@ -20,8 +20,13 @@ const cacheKey = (storeId: number | null) => `directory:v2:${storeId ?? 0}`
 export async function loadDirectory(storeId: number | null = selectedStoreId()): Promise<Directory | null> {
   const own = await kvGet<Directory>(cacheKey(storeId))
   if (own) return own
-  // Каталог, сохранённый прошлой версией под общим ключом, — лучше, чем пустой экран.
-  return (await kvGet<Directory>('directory')) ?? null
+  // Каталог прошлой версии под общим ключом — только офлайн-фолбэк «лучше, чем пустой экран».
+  // Онлайн его не показываем: после выкладки фильтрации по точке в нём ещё висят серые
+  // «Нет в наличии», а свежие данные придут через refreshDirectory за доли секунды.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return (await kvGet<Directory>('directory')) ?? null
+  }
+  return null
 }
 
 async function fetchDirectory(storeId: number | null): Promise<Directory> {
