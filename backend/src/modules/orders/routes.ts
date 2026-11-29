@@ -23,6 +23,8 @@ import {
   transitionStatus,
 } from './service'
 import { allowRequest } from '../../lib/rateLimit'
+import { ensurePaymentTables, returnUrlFor, startOnlinePayment, syncPendingPayment } from '../payments/service'
+import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -249,11 +251,52 @@ orderGuestRoutes.get('/active', (c) => {
   return c.json({ ok: true, order: order ?? null, bannedUntil })
 })
 
-orderGuestRoutes.get('/:id', (c) => {
+orderGuestRoutes.get('/:id', async (c) => {
   ensurePreorderTables(dbOf(c))
-  const order = ownedOrder(c.req.param('id'), c.get('userId'))
-  if (!order) return c.json({ ok: false, error: 'not_found', message: 'Заказ не найден' }, 404)
+  ensurePaymentTables(dbOf(c))
+  const id = c.req.param('id')
+  const owned = ownedOrder(id, c.get('userId'))
+  if (!owned) return c.json({ ok: false, error: 'not_found', message: 'Заказ не найден' }, 404)
+  // Возврат с оплаты и опрос статуса: если ждём платёж — спрашиваем ЮKassa сами
+  // (webhook мог не дойти, а гость уже вернулся в приложение).
+  if (yookassaConfigured()) await syncPendingPayment(dbOf(c), id, fetchYkPayment)
+  const order = getOrder(dbOf(c), id) ?? owned
   return c.json({ ok: true, order })
+})
+
+/**
+ * Онлайн-оплата (MVP ЮKassa). Сумма — серверная (`quote_total`/`estimate_total`),
+ * клиент присылает только свой заказ. Возвращаем ссылку на страницу оплаты ЮKassa.
+ */
+orderGuestRoutes.post('/:id/pay', async (c) => {
+  ensurePreorderTables(dbOf(c))
+  ensurePaymentTables(dbOf(c))
+  const userId = c.get('userId')
+  if (!allowRequest(`pay:${userId}`, 20, 60_000)) {
+    return c.json({ ok: false, error: 'too_many_requests', message: 'Слишком много попыток оплаты. Подождите минуту.' }, 429)
+  }
+  const id = c.req.param('id')
+  if (!ownedOrder(id, userId)) return c.json({ ok: false, error: 'not_found', message: 'Заказ не найден' }, 404)
+  if (!yookassaConfigured()) {
+    return c.json({ ok: false, error: 'payments_disabled', message: 'Онлайн-оплата пока недоступна — оплатите на кассе.' }, 503)
+  }
+  const r = await startOnlinePayment(dbOf(c), {
+    orderId: id,
+    userId,
+    returnUrl: returnUrlFor(id),
+    createPayment: (a) => createYkPayment(a),
+  })
+  if (!r.ok) return c.json(r, r.error === 'not_found' ? 404 : 409)
+  const order = getOrder(dbOf(c), id)
+  return c.json({
+    ok: true,
+    orderId: id,
+    paymentId: r.paymentId,
+    confirmationUrl: r.confirmationUrl,
+    amountRub: r.amountRub,
+    free: 'free' in r ? true : undefined,
+    order,
+  })
 })
 
 orderGuestRoutes.post('/:id/cancel', (c) => {

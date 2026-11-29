@@ -82,6 +82,12 @@ export type OrderOut = {
   quoteTotal?: number | null
   /** Выбранный бонус: подарок / ваучер / кэшбэк. Касса сама скидку не считает. */
   benefit?: { kind: 'gift' | 'voucher' | 'cashback'; title: string; amountRub: number; voucherId?: number | null } | null
+  /** Как платит гость: на кассе (`cash`, по умолчанию) или онлайн (`online`, ЮKassa). */
+  paymentMethod?: 'cash' | 'online' | null
+  /** Статус онлайн-оплаты: pending → paid, либо failed/refund_needed (ручной разбор). */
+  paymentStatus?: 'pending' | 'paid' | 'failed' | 'refund_needed' | null
+  /** Момент подтверждённой онлайн-оплаты. */
+  paidAt?: string | null
   currency: string
   cardId: string | null
   items: ItemOut[]

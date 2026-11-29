@@ -325,6 +325,19 @@ export function releaseReservation(db: Db, reservationId: string | null | undefi
   db.prepare(`UPDATE loyalty_reservations SET status='EXPIRED' WHERE id=? AND status='RESERVED'`).run(reservationId)
 }
 
+/**
+ * Продлить резерв под окно онлайн-оплаты: пока гость платит, скидка не должна «сгореть»
+ * (базовый TTL резерва — 90 с, а страница оплаты у гостя живёт до истечения заказа).
+ * Продлеваем только вперёд и только у живого резерва.
+ */
+export function extendReservation(db: Db, reservationId: string | null | undefined, untilSec: number): void {
+  if (!reservationId) return
+  const until = Math.max(nowSec() + 60, Math.floor(Number(untilSec) || 0))
+  db.prepare(
+    `UPDATE loyalty_reservations SET expires_at=? WHERE id=? AND status='RESERVED' AND expires_at < ?`,
+  ).run(until, reservationId, until)
+}
+
 /** Расшифровать `benefit_json`, сохранённый в заказе. */
 export function parseBenefit(raw: unknown): BenefitOut | null {
   if (!raw) return null

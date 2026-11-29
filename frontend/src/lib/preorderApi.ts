@@ -44,6 +44,12 @@ export type OrderOut = {
   serverNow?: string
   pickedUpAt?: string | null
   readyBy?: 'auto' | 'cashier' | null
+  /** Онлайн-оплата: способ, статус и момент подтверждённой оплаты. */
+  paymentMethod?: 'cash' | 'online' | null
+  paymentStatus?: 'pending' | 'paid' | 'failed' | 'refund_needed' | null
+  paidAt?: string | null
+  /** Итог с учётом бонуса (если бонус был) — столько списывает ЮKassa. */
+  quoteTotal?: number | null
   estimateTotal: number
   currency: string
   cardId: string | null
@@ -136,6 +142,27 @@ export async function getActiveOrder(): Promise<ActiveOrderState> {
 export async function markReceived(id: string): Promise<boolean> {
   const { res, data } = await jsonFetch(`/api/orders/${id}/received`, { method: 'POST', body: '{}' })
   return res.ok && Boolean(data.ok)
+}
+
+/**
+ * Онлайн-оплата заказа: сервер создаёт (или переиспользует) платёж ЮKassa и отдаёт
+ * ссылку на её страницу оплаты. Сумму считает сервер — из корзины берутся только позиции.
+ */
+export async function payPreorder(id: string): Promise<
+  | { ok: true; confirmationUrl: string; amountRub: number; free?: boolean; order: OrderOut | null }
+  | { ok: false; error: string; message: string }
+> {
+  const { res, data } = await jsonFetch(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST', body: '{}' })
+  if (res.ok && data.ok) {
+    return {
+      ok: true,
+      confirmationUrl: String(data.confirmationUrl ?? ''),
+      amountRub: Number(data.amountRub ?? 0),
+      free: Boolean(data.free),
+      order: (data.order as OrderOut) ?? null,
+    }
+  }
+  return { ok: false, error: String(data.error || 'error'), message: String(data.message || 'Не удалось начать оплату') }
 }
 
 /** Тип ошибки создания заказа: по нему UI показывает нужный диалог. */

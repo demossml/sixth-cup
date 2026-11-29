@@ -32,6 +32,8 @@ export type Directory = {
     entranceHint?: string | null
     phone?: string | null
   }[]
+  /** Онлайн-оплата предзаказа включена на сервере (ключи ЮKassa заданы). */
+  onlinePayments?: boolean
   organizations?: {
     id: number; name: string; legalName: string; taxRegime: string; vatRate: number
   }[]

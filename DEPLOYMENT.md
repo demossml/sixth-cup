@@ -68,6 +68,36 @@ ADMIN_HOST=admin.example.com
 `ORDER_QR_SECRET` не обязателен: без него QR предзаказа подписывается `JWT_SECRET`.
 Отдельный секрет позволяет отзывать коды заказов, не ломая сессии гостей.
 
+### Онлайн-оплата предзаказа (ЮKassa, MVP)
+
+| Переменная | Зачем | Что будет без неё |
+|---|---|---|
+| `YOOKASSA_SHOP_ID` | shopId магазина из личного кабинета ЮKassa | онлайн-оплата выключена: `POST /api/orders/:id/pay` → `503 payments_disabled`, в PWA нет кнопки «Оплатить онлайн» |
+| `YOOKASSA_SECRET_KEY` | секретный ключ для Basic-авторизации в API ЮKassa | то же |
+| `YOOKASSA_WEBHOOK_IPS` | необязательный allowlist IP/CIDR для webhook | webhook принимается с любого IP, но статус всё равно перепроверяется запросом `GET /v3/payments/{id}` |
+
+```bash
+YOOKASSA_SHOP_ID=123456
+YOOKASSA_SECRET_KEY=live_...
+# опционально: YOOKASSA_WEBHOOK_IPS=185.71.76.0/27,185.71.77.0/27
+```
+
+В личном кабинете ЮKassa укажите URL уведомлений:
+
+```
+https://admin.67coffee.ru/api/payments/yookassa/webhook
+```
+
+Требования к контуру:
+
+- `PUBLIC_BASE_URL` должен быть публичным `https://…`: из него строится `return_url`
+  (`https://app.67coffee.ru/cart?order=<id>&paid=1`), относительный адрес ЮKassa не примет;
+- ключи хранятся только в env backend (никогда — в PWA/админке/репозитории);
+- webhook не подписан: подлинность подтверждается повторным чтением платежа из API,
+  поэтому backend должен иметь исходящий доступ к `api.yookassa.ru`;
+- миграции не нужны: таблица `preorder_payments` и колонки `preorders.payment_*`
+  создаются на первом запросе (`ensurePaymentTables`), данные не переписываются.
+
 ### Проверка перед выкладкой
 
 ```bash

@@ -6,6 +6,7 @@ import { serverKeys, serverPub } from '../../lib/crypto'
 import { requireDevice } from '../../middleware/device'
 import { guestMenuConfig } from '../catalog/guestMenuConfig'
 import { getCashierMenu } from '../../lib/cashierMenu'
+import { yookassaConfigured } from '../payments/yookassa'
 
 /** Часы по дням из `stores.hours_json` (7 элементов, null — выходной). Битый json → null. */
 function parseHours(raw: string | null): ({ open: string; close: string } | null)[] | null {
@@ -273,6 +274,11 @@ export function publicDirectory(storeUuid?: string | null) {
     generatedAt: now,
     /** Точка, по которой посчитана доступность (null — общая витрина без точки). */
     storeUuid: storeUuid ?? null,
+    /**
+     * Онлайн-оплата включена (есть ключи ЮKassa). PWA показывает «Оплатить онлайн»,
+     * только если сервер это умеет: иначе гость видит кнопку, которая даёт 503.
+     */
+    onlinePayments: yookassaConfigured(),
     devices: devices.map((d) => ({
       id: d.id, pub: d.pub, revoked: !!d.revoked,
     })),

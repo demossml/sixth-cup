@@ -48,6 +48,13 @@ export const config = {
    * отдельный секрет позволяет отзывать коды заказов, не ломая сессии гостей.
    */
   orderQrSecret: process.env.ORDER_QR_SECRET ?? '',
+  /**
+   * Онлайн-оплата предзаказа (ЮKassa). Ключи только на сервере; пустые = фича выключена,
+   * гость платит на кассе как раньше. `YOOKASSA_WEBHOOK_IPS` — необязательный allowlist.
+   */
+  yookassaShopId: process.env.YOOKASSA_SHOP_ID ?? '',
+  yookassaSecretKey: process.env.YOOKASSA_SECRET_KEY ?? '',
+  yookassaWebhookIps: process.env.YOOKASSA_WEBHOOK_IPS ?? '',
   currency: 'RUB',
   maxVouchersInCard: 5,
   /** Сколько ваучеров касса получает в resolve (контракт: docs/CONTRACT-VOUCHERS-CASHIER.md). */

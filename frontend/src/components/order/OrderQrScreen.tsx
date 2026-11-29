@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Qr from '../Qr'
 import PushToggle from '../PushToggle'
-import { cancelPreorder, getPreorder, markReceived, type OrderOut } from '../../lib/preorderApi'
+import { cancelPreorder, getPreorder, markReceived, payPreorder, type OrderOut } from '../../lib/preorderApi'
 import { etaLeftSec } from '../../lib/orderBanner'
 import { clearOrderRef } from '../../lib/preorderApi'
 import { X } from '../../lib/icons'
@@ -53,6 +53,8 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
   const [now, setNow] = useState(Date.now())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [payBusy, setPayBusy] = useState(false)
+  const onlinePayments = Boolean((dir as { onlinePayments?: boolean } | null)?.onlinePayments)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -115,7 +117,9 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
           Заказ {order?.shortCode || '······'}
         </h1>
         <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">
-          {order?.status === 'paid'
+          {order?.paymentStatus === 'paid'
+            ? 'Оплачено онлайн — назовите номер бариста.'
+            : order?.status === 'paid'
             ? 'Назовите номер бариста — заказ оплачен.'
             : order?.status === 'ready'
               ? 'Заказ готов — покажите номер на кассе.'
@@ -164,6 +168,26 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
           </p>
         )}
         {note && <p className="mt-2 text-center text-[13px] leading-[18px] text-bad">{note}</p>}
+        {order?.paymentStatus === 'paid' && (
+          <div className="mt-3 rounded-2xl bg-ok/10 text-ok px-3.5 py-3 text-[14px] leading-5 font-semibold">
+            {`Оплачено онлайн${order.quoteTotal != null ? ` · ${order.quoteTotal} ₽` : ''} — чек выдадут при выдаче заказа.`}
+          </div>
+        )}
+        {order?.paymentStatus === 'pending' && (
+          <div className="mt-3 rounded-2xl bg-pale text-ink px-3.5 py-3 text-[13px] leading-[18px]">
+            Проверяем оплату… Если вы ещё не заплатили — нажмите «Оплатить онлайн».
+          </div>
+        )}
+        {order?.paymentStatus === 'failed' && (
+          <div className="mt-3 rounded-2xl bg-warn-bg text-warn px-3.5 py-3 text-[13px] leading-[18px]">
+            Оплата не прошла. Заказ не отправлен в кофейню — можно оплатить снова или на кассе.
+          </div>
+        )}
+        {order?.paymentStatus === 'refund_needed' && (
+          <div className="mt-3 rounded-2xl bg-warn-bg text-warn px-3.5 py-3 text-[13px] leading-[18px]">
+            Платёж требует уточнения. Свяжитесь с кофейней — мы всё проверим и вернём деньги.
+          </div>
+        )}
 
         <ol className="mt-6 space-y-2">
           {STEPS.map((s, i) => {
@@ -200,6 +224,31 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
         )}
 
         <div className="mt-6 space-y-2">
+          {order?.status === 'draft' && onlinePayments && order?.paymentStatus !== 'paid' && (
+            <button
+              type="button"
+              disabled={busy || payBusy}
+              onClick={async () => {
+                setPayBusy(true)
+                setNote(null)
+                const pay = await payPreorder(orderId)
+                setPayBusy(false)
+                if (pay.ok && pay.confirmationUrl) {
+                  window.location.assign(pay.confirmationUrl)
+                  return
+                }
+                if (pay.ok && pay.free) {
+                  const fresh = await getPreorder(orderId)
+                  if (fresh) setOrder(fresh)
+                  return
+                }
+                setNote(pay.ok ? 'Не удалось открыть оплату' : pay.message)
+              }}
+              className="btn min-h-12 w-full disabled:opacity-60"
+            >
+              {payBusy ? 'Открываем оплату…' : `Оплатить онлайн · ${order.estimateTotal} ₽`}
+            </button>
+          )}
           {order?.status === 'draft' && (
             <button
               type="button"

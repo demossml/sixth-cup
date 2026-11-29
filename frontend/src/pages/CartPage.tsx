@@ -6,8 +6,10 @@ import { formatPrice, hoursLabel, storeHours, type MenuDirectory } from '../lib/
 import {
   clearCart,
   createOrder,
+  getPreorder,
   lineChoices,
   loadCart,
+  payPreorder,
   saveCart,
   saveOrderRef,
   type CartLine,
@@ -34,6 +36,9 @@ export default function CartPage() {
   const [error, setError] = useState<string | null>(null)
   const [blockNote, setBlockNote] = useState<string | null>(null)
   const [placed, setPlaced] = useState<{ orderId: string; qrPayload: string | null; order: OrderOut } | null>(null)
+  /** Возврат с оплаты ЮKassa (`/cart?order=<id>`): показываем заказ и его статус. */
+  const [resumeId, setResumeId] = useState<string | null>(null)
+  const [payBusy, setPayBusy] = useState(false)
   const [benefit, setBenefit] = useState<BenefitChoice>(null)
   const [quote, setQuote] = useState<QuoteResponse | null>(null)
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
@@ -56,6 +61,26 @@ export default function CartPage() {
   useEffect(() => {
     if (!lines.length && !placed) setError(null)
   }, [lines.length, placed])
+
+  // ЮKassa вернула гостя на `/cart?order=<id>&paid=1`: открываем статус заказа.
+  // Адрес чистим, чтобы обновление страницы не открывало экран повторно с пустой корзиной.
+  useEffect(() => {
+    let id = ''
+    try {
+      const u = new URL(window.location.href)
+      id = u.searchParams.get('order') || ''
+      if (id) {
+        u.searchParams.delete('order')
+        u.searchParams.delete('paid')
+        window.history.replaceState({}, '', u.toString())
+      }
+    } catch { /* старый браузер — просто не резюмируем */ }
+    if (!id) return
+    setResumeId(id)
+    saveOrderRef({ orderId: id })
+    // Черновик мог остаться без состава в памяти — заказ целиком есть на сервере.
+    void getPreorder(id).catch(() => null)
+  }, [])
 
   // Серверный расчёт: сумма, скидка по бонусу и подпись, которую примет создание заказа.
   useEffect(() => {
@@ -100,7 +125,7 @@ export default function CartPage() {
     )
   }
 
-  async function submit() {
+  async function submit(mode: 'cash' | 'online') {
     if (!store || !lines.length) return
     setBusy(true)
     setError(null)
@@ -139,9 +164,29 @@ export default function CartPage() {
       return
     }
     saveOrderRef({ orderId: r.order.id, qrPayload: r.qrPayload })
-    setPlaced({ orderId: r.order.id, qrPayload: r.qrPayload, order: r.order })
     update([])
     void refreshOrder()
+    // Онлайн: заказ создан черновиком, дальше гость платит на стороне ЮKassa.
+    if (mode === 'online' && dir?.onlinePayments) {
+      setPayBusy(true)
+      const pay = await payPreorder(r.order.id)
+      setPayBusy(false)
+      if (pay.ok && pay.free) {
+        // Бонусы покрыли заказ целиком — платить нечего, заказ уже принят.
+        setPlaced({ orderId: r.order.id, qrPayload: r.qrPayload, order: pay.order ?? r.order })
+        void refreshOrder()
+        return
+      }
+      if (pay.ok && pay.confirmationUrl) {
+        window.location.assign(pay.confirmationUrl)
+        return
+      }
+      // Платёж не начался: заказ остался черновиком, гость может повторить или оплатить на кассе.
+      setPlaced({ orderId: r.order.id, qrPayload: r.qrPayload, order: r.order })
+      setError(pay.ok ? 'Не удалось открыть оплату — попробуйте ещё раз' : pay.message)
+      return
+    }
+    setPlaced({ orderId: r.order.id, qrPayload: r.qrPayload, order: r.order })
   }
 
   const pad = { paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }
@@ -330,14 +375,36 @@ export default function CartPage() {
           className="fixed left-0 right-0 max-w-[480px] mx-auto px-4 z-40 space-y-2"
           style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={busy || blocked}
-            className="guest-cta"
-          >
-            {busy ? 'Отправляем…' : 'Отправить в кофейню'}
-          </button>
+          {dir?.onlinePayments ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void submit('online')}
+                disabled={busy || payBusy || blocked}
+                className="guest-cta"
+              >
+                {busy || payBusy ? 'Открываем оплату…' : `Оплатить онлайн${total > 0 ? ` · ${formatPrice(total)}` : ''}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit('cash')}
+                disabled={busy || payBusy || blocked}
+                className="w-full rounded-full bg-white text-[color:var(--c-fg-ink)] border border-line disabled:opacity-60"
+                style={{ minHeight: 56, font: '500 17px/22px var(--font-ui)' }}
+              >
+                Оплатить на кассе
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void submit('cash')}
+              disabled={busy || payBusy || blocked}
+              className="guest-cta"
+            >
+              {busy ? 'Отправляем…' : 'Отправить в кофейню'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => nav('/menu')}
@@ -349,14 +416,14 @@ export default function CartPage() {
         </div>
       )}
 
-      {placed && (
+      {(placed || resumeId) && (
         <OrderQrScreen
-          orderId={placed.orderId}
-          qrPayload={placed.qrPayload}
-          initial={placed.order}
+          orderId={placed?.orderId ?? String(resumeId)}
+          qrPayload={placed?.qrPayload ?? null}
+          initial={placed?.order}
           onStatusChange={() => void refreshOrder()}
-          onClose={() => { setPlaced(null); void refreshOrder() }}
-          onOpenLoyalty={() => { setPlaced(null); nav('/') }}
+          onClose={() => { setPlaced(null); setResumeId(null); void refreshOrder() }}
+          onOpenLoyalty={() => { setPlaced(null); setResumeId(null); nav('/') }}
         />
       )}
     </main>

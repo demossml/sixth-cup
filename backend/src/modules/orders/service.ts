@@ -123,6 +123,14 @@ function loadOrder(db: Db, id: string): OrderOut | null {
     benefit: parseBenefit(fresh.benefit_json),
     currency: String(fresh.currency || 'RUB'),
     cardId: fresh.card_id ? String(fresh.card_id) : null,
+    // Онлайн-оплата (MVP ЮKassa): старые БД не знают этих колонок — читаем безопасно.
+    paymentMethod:
+      fresh.payment_method === 'online' ? 'online' : fresh.payment_method === 'cash' ? 'cash' : null,
+    paymentStatus: ((): OrderOut['paymentStatus'] => {
+      const v = String(fresh.payment_status ?? '')
+      return v === 'pending' || v === 'paid' || v === 'failed' || v === 'refund_needed' ? v : null
+    })(),
+    paidAt: fresh.paid_at ? iso(Number(fresh.paid_at)) : null,
     items: outItems,
     // Предупреждения для кассы/админки: что не удалось связать с точкой.
     warnings: outItems.flatMap((it) =>
@@ -463,6 +471,15 @@ export function getOrderByCode(db: Db, storeId: number, code: string): OrderOut 
   return loadOrder(db, String(row.id))
 }
 
+/** Старые/тестовые БД могут не знать про онлайн-оплату: фильтр включаем только при наличии колонки. */
+function hasPaymentColumns(db: Db): boolean {
+  try {
+    return (db.prepare('PRAGMA table_info(preorders)').all() as { name: string }[]).some((c) => c.name === 'payment_method')
+  } catch {
+    return false
+  }
+}
+
 export function listActive(db: Db, storeId: number): Array<{
   id: string
   shortCode: string
@@ -471,11 +488,20 @@ export function listActive(db: Db, storeId: number): Array<{
   estimateTotal: number
   itemsCount: number
 }> {
+  // Неоплаченный онлайн-черновик касса не видит: гость ещё на странице оплаты, а бариста
+  // не должен начинать «заказ», который может не оплатиться. Оплатили — заказ уже accepted.
+  // Колонки выбираем целиком: expireIfNeeded/promoteIfDue считают переходы по accepted_at,
+  // updated_at и eta_ready_at. Без них «принят» превращался в «готовится» сразу (NaN < 60 = false).
+  const onlineFilter = hasPaymentColumns(db)
+    ? `AND NOT (status = 'draft' AND COALESCE(payment_method, 'cash') = 'online')`
+    : ''
   const rows = db
     .prepare(
-      `SELECT id, short_code, status, created_at, estimate_total, expires_at FROM preorders
-       WHERE store_id = ? AND status IN ('draft','accepted','cooking','ready')
-       ORDER BY created_at DESC LIMIT 100`,
+      `SELECT id, short_code, status, created_at, estimate_total, expires_at, accepted_at, updated_at,
+              eta_ready_at, paid_at, guest_user_id, store_id
+         FROM preorders
+        WHERE store_id = ? AND status IN ('draft','accepted','cooking','ready') ${onlineFilter}
+        ORDER BY created_at DESC LIMIT 100`,
     )
     .all(storeId)
   const out = []
