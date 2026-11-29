@@ -37,10 +37,9 @@ describe('content + availability', () => {
     `).run(id, 'store-A', now)
     const open = publicDirectory(null)
     expect((open.products as { id: number }[]).some((p) => p.id === id)).toBe(true)
-    // Позиция остаётся в витрине, но помечена «нет в наличии» (карточка серая, заказать нельзя).
+    // С выбранной точкой витрина = то, что продаст касса: выключенную позицию не отдаём вовсе.
     const closed = publicDirectory('store-A')
     const item = (closed.products as { id: number; soldOut?: boolean }[]).find((p) => p.id === id)
-    expect(item).toBeTruthy()
-    expect(item!.soldOut).toBe(true)
+    expect(item).toBeUndefined()
   })
 })

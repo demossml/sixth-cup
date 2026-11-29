@@ -81,22 +81,34 @@ describe('GET /api/directory с точкой', () => {
     expect(dead.soldOut).toBe(true)
   })
 
-  it('storeId резолвится в uuid точки и включает расчёт «как на кассе»', async () => {
+  it('storeId резолвится в uuid точки и витрина = продаваемое кассой', async () => {
     const byId = await directory(`?storeId=${STORE_ID}`)
     expect(byId.storeUuid).toBe(STORE_UUID)
 
+    // Снятый размер не приходит вовсе — ни позицией, ни в группе.
+    expect(byId.products.some((p) => p.name === 'Моккачино 250 мл')).toBe(false)
     const group = byId.productGroups.find((g) => g.name === 'Моккачино')!
-    expect(group.variantsSellable?.length).toBe(1)
-    // В «от» и в размерах остаётся только продаваемый 400 мл.
     const alive = byId.products.find((p) => p.name === 'Моккачино 400 мл')!
-    expect(byId.products.find((p) => p.name === 'Моккачино 250 мл')!.soldOut).toBe(true)
+    expect(group.variants).toEqual([alive.id])
     expect(group.variantsSellable).toEqual([alive.id])
   })
 
-  it('товар без привязки к точке помечается «нет в наличии»', async () => {
+  it('с точкой в витрине нет ни одной непродаваемой позиции', async () => {
     const j = await directory(`?storeId=${STORE_ID}`)
-    const orphan = j.products.find((p) => p.name === 'Сироп тест')!
-    expect(orphan.soldOut).toBe(true)
+    expect(j.products.every((p) => p.soldOut === false)).toBe(true)
+    // Товар без привязки к Эвотору касса не продаст — в витрине точки его нет.
+    expect(j.products.some((p) => p.name === 'Сироп тест')).toBe(false)
+  })
+
+  it('категории без продаваемых позиций не показываются', async () => {
+    // Добавляем категорию с одним товаром, который касса не продаёт.
+    const t = Date.now()
+    const emptyCat = ins(`INSERT INTO categories(name,sort_order,available,created_at,updated_at) VALUES('Пустая',9,1,?,?)`, t, t)
+    ins(`INSERT INTO products(name,price,available,category_id,created_at,updated_at) VALUES('Только тут',100,1,?,?,?)`, emptyCat, t, t)
+    const j = (await (await app.request(`/api/directory?storeId=${STORE_ID}`)).json()) as {
+      categories: { name: string }[]
+    }
+    expect(j.categories.map((c) => c.name)).not.toContain('Пустая')
   })
 
   it('если у витрины нет local_store_id — точка находится по уникальному имени', async () => {

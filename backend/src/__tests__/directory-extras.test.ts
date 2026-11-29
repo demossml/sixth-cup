@@ -112,14 +112,16 @@ describe('нет в наличии', () => {
     await adm('POST', '/products', { id: productId, name: uniq('Капучино'), price: 300, icon: 'Coffee', available: true })
   })
 
-  it('стоп на точке тоже даёт soldOut, товар остаётся в каталоге', async () => {
+  it('стоп на точке убирает товар из витрины этой точки', async () => {
     // Стоп-лист точки: админка пишет сюда же, нам важен результат в витрине.
     db.prepare('INSERT OR REPLACE INTO product_store_availability(product_id, store_uuid, available, updated_at) VALUES(?,?,?,?)')
       .run(productId, STORE_UUID, 0, T)
+    // Касса такую позицию не продаст — витрина точки её не показывает вовсе.
     const j = (await (await app.request(`/api/directory?storeUuid=${STORE_UUID}`)).json()) as any
-    const p = (j.products as any[]).find((x) => Number(x.id) === productId)
-    expect(p).toBeTruthy()
-    expect(p.soldOut).toBe(true)
+    expect((j.products as any[]).some((x) => Number(x.id) === productId)).toBe(false)
+    // Без выбранной точки стоп-лист конкретной кофейни не применяем — товар остаётся в каталоге.
+    const all = (await (await app.request('/api/directory')).json()) as any
+    expect((all.products as any[]).some((x) => Number(x.id) === productId)).toBe(true)
     db.prepare('DELETE FROM product_store_availability WHERE product_id=?').run(productId)
   })
 })

@@ -5,6 +5,7 @@ import { listAddonProductIds, resolveAddonsCategoryIds } from '../catalog/addonS
 import { serverKeys, serverPub } from '../../lib/crypto'
 import { requireDevice } from '../../middleware/device'
 import { guestMenuConfig } from '../catalog/guestMenuConfig'
+import { getCashierMenu } from '../../lib/cashierMenu'
 
 /** Часы по дням из `stores.hours_json` (7 элементов, null — выходной). Битый json → null. */
 function parseHours(raw: string | null): ({ open: string; close: string } | null)[] | null {
@@ -54,7 +55,7 @@ export function publicDirectory(storeUuid?: string | null) {
   }[]
 
   const addonCats = new Set(resolveAddonsCategoryIds(db))
-  const categories = (db.prepare(`
+  let categories = (db.prepare(`
     SELECT id, name, sort_order AS sortOrder
     FROM categories WHERE available=1 ORDER BY sort_order, id
   `).all() as { id: number; name: string; sortOrder: number }[]).filter((c) => !addonCats.has(c.id))
@@ -148,6 +149,13 @@ export function publicDirectory(storeUuid?: string | null) {
     }
   }
 
+  // С выбранной точкой витрина показывает ровно то, что продаст касса: непродаваемые
+  // позиции не отдаём вовсе (раньше приходили серыми «Нет в наличии» и засоряли кэш).
+  // Без точки — прежнее поведение, чтобы старые сборки и офлайн не остались без меню.
+  if (sellableIds) {
+    products = products.filter((p) => sellableIds!.has(Number(p.id)))
+  }
+
   // «От N ₽» должно совпадать с ценами вариантов, которые видит гость.
   // Раньше брали MIN(product_volume_prices), а у SKU-группы там висят устаревшие цены
   // схемы объёмов: «Капучино 250 мл» = 190 ₽, но priceFrom = 220 ₽ (аудит PWA 15.11.2026).
@@ -155,9 +163,8 @@ export function publicDirectory(storeUuid?: string | null) {
   for (const p of products) {
     const gid = p.groupId != null ? Number(p.groupId) : null
     if (gid == null) continue
-    // С точкой считаем «от» только по продаваемым размерам: иначе карточка обещает цену
-    // снятого 200/250 мл, которой на кассе нет.
-    if (sellableIds ? !sellableIds.has(Number(p.id)) : p.soldOut) continue
+    // С точкой снятые размеры уже отфильтрованы выше — «от» считается только по продаваемым.
+    if (p.soldOut) continue
     const price = Number(p.price) || 0
     const cur = groupMinPrice.get(gid)
     if (cur == null || price < cur) groupMinPrice.set(gid, price)
@@ -215,9 +222,8 @@ export function publicDirectory(storeUuid?: string | null) {
         const ids = products
           .filter((p) => Number((p as { groupId?: number }).groupId) === Number(g.id))
           .map((p) => Number(p.id))
-        // С точкой отдаём ещё и продаваемые размеры: витрина показывает их в списке и в «от N ₽»,
-        // а снятые с продажи не предлагает (на кассе их тоже нет).
-        const sellable = sellableIds ? ids.filter((id) => sellableIds!.has(id)) : ids
+        // С точкой products уже отфильтрован по продаваемости, поэтому и размеры здесь только
+        // те, что продаст касса: витрина показывает их в списке и в «от N ₽».
         return {
           id: Number(g.id),
           name: g.name,
@@ -226,12 +232,36 @@ export function publicDirectory(storeUuid?: string | null) {
           description: g.description ?? null,
           sortOrder: g.sortOrder ?? 0,
           variants: ids,
-          variantsSellable: sellable,
+          variantsSellable: ids,
         }
       })
       .filter((g) => g.variants.length > 0)
   } catch {
     productGroups = []
+  }
+
+  // С точкой — только категории, где есть что продать, в порядке и видимости кассы.
+  if (storeUuid) {
+    const used = new Set(
+      products.map((p) => (p.categoryId != null ? Number(p.categoryId) : null)).filter((id): id is number => id != null),
+    )
+    categories = categories.filter((c) => used.has(c.id))
+    try {
+      const menu = getCashierMenu(storeUuid)
+      const norm = (n: string) => n.toLocaleLowerCase('ru-RU')
+      const hidden = new Set(menu.hiddenGroups.map(norm))
+      categories = categories.filter((c) => !hidden.has(norm(c.name)))
+      const byName = new Map(categories.map((c) => [norm(c.name), c]))
+      const ordered: typeof categories = []
+      for (const name of menu.order) {
+        const c = byName.get(norm(name))
+        if (c && !ordered.includes(c)) ordered.push(c)
+      }
+      for (const c of categories) if (!ordered.includes(c)) ordered.push(c)
+      categories = ordered
+    } catch {
+      // Нет настроек меню — остаётся порядок categories.sort_order.
+    }
   }
 
   return {

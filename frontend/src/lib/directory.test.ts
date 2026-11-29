@@ -7,7 +7,7 @@ vi.mock('./db', () => ({
   kvSet: async (k: string, v: unknown) => { store.set(k, v) },
 }))
 
-const { refreshDirectory } = await import('./directory')
+const { loadDirectory, refreshDirectory } = await import('./directory')
 
 const ls = new Map<string, string>()
 const calls: string[] = []
@@ -39,7 +39,7 @@ describe('каталог для точки гостя', () => {
 
     await refreshDirectory()
     expect(calls).toEqual(['/api/directory?storeId=5'])
-    expect(store.has('directory:5')).toBe(true)
+    expect(store.has('directory:v2:5')).toBe(true)
   })
 
   it('единственная кофейня: запоминаем точку и перезапрашиваем витрину с ней', async () => {
@@ -51,7 +51,7 @@ describe('каталог для точки гостя', () => {
     await refreshDirectory()
     expect(calls).toEqual(['/api/directory', '/api/directory?storeId=7'])
     expect(ls.get('sc_store_id')).toBe('7')
-    expect(store.has('directory:7')).toBe(true)
+    expect(store.has('directory:v2:7')).toBe(true)
   })
 
   it('несколько кофеен и точка не выбрана — не угадываем, оставляем как есть', async () => {
@@ -63,5 +63,16 @@ describe('каталог для точки гостя', () => {
     await refreshDirectory()
     expect(calls).toEqual(['/api/directory'])
     expect(ls.get('sc_store_id')).toBeUndefined()
+  })
+
+  it('кеш прошлой версии не подсовывает непродаваемые позиции', async () => {
+    ls.set('sc_store_id', '5')
+    store.set('directory:5', { generatedAt: 1, stores: [{ id: 5 }], products: [{ id: 1, soldOut: true }], productGroups: [] })
+    vi.stubGlobal('fetch', (url: string) => { calls.push(String(url)); return reply(dirWith([{ id: 5 }])) })
+
+    // Старый ключ игнорируем — ключ версионирован, иначе в витрине остались бы серые плитки.
+    expect(await loadDirectory()).toBeNull()
+    await refreshDirectory()
+    expect(store.has('directory:v2:5')).toBe(true)
   })
 })

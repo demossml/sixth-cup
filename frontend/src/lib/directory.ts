@@ -15,7 +15,7 @@ export function selectedStoreId(): number | null {
 }
 
 /** Кеш каталога — свой на точку: после смены кофейни нельзя показывать чужую доступность. */
-const cacheKey = (storeId: number | null) => `directory:${storeId ?? 0}`
+const cacheKey = (storeId: number | null) => `directory:v2:${storeId ?? 0}`
 
 export async function loadDirectory(storeId: number | null = selectedStoreId()): Promise<Directory | null> {
   const own = await kvGet<Directory>(cacheKey(storeId))
