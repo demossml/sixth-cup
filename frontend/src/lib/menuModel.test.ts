@@ -172,6 +172,55 @@ describe('размеры: одна плитка на группу', () => {
   })
 })
 
+describe('размеры: только продаваемые (точка) ', () => {
+  const base = {
+    products: [
+      { id: 1, name: 'Моккачино 250 мл', price: 220, icon: 'Coffee', sortOrder: 1, groupId: 5, variantLabel: '250 мл', variantSort: 0, soldOut: true },
+      { id: 2, name: 'Моккачино 400 мл', price: 300, icon: 'Coffee', sortOrder: 1, groupId: 5, variantLabel: '400 мл', variantSort: 1 },
+      { id: 3, name: 'Моккачино 350 мл', price: 250, icon: 'Coffee', sortOrder: 1, groupId: 5, variantLabel: '350 мл', variantSort: 2, soldOut: true },
+    ],
+    productGroups: [
+      { id: 5, name: 'Моккачино', imageUrl: null, categoryId: 1, description: null, variants: [1, 2, 3], variantsSellable: [2] },
+    ],
+  }
+
+  it('снятые размеры не попадают в список и в цену «от»', () => {
+    const items = buildMenuItems(dir(base))
+    const moka = items.find((i) => i.product.name.startsWith('Моккачино'))!
+    // Продаётся один размер — обычная карточка, цена именно продаваемого.
+    expect(moka.product.price).toBe(300)
+    expect(moka.variants).toBeFalsy()
+    // Снятые 250/350 не всплывают отдельными карточками.
+    expect(items.filter((i) => i.product.name.startsWith('Моккачино'))).toHaveLength(1)
+  })
+
+  it('два продаваемых размера — плитка с вариантами только из них', () => {
+    const items = buildMenuItems(dir({
+      products: [
+        { id: 1, name: 'Латте 200 мл', price: 200, icon: 'Coffee', groupId: 3, variantLabel: '200 мл', variantSort: 0, soldOut: true },
+        { id: 2, name: 'Латте 300 мл', price: 210, icon: 'Coffee', groupId: 3, variantLabel: '300 мл', variantSort: 1 },
+        { id: 3, name: 'Латте 400 мл', price: 300, icon: 'Coffee', groupId: 3, variantLabel: '400 мл', variantSort: 2 },
+      ],
+      productGroups: [{ id: 3, name: 'Латте', imageUrl: null, categoryId: null, description: null, variants: [1, 2, 3], variantsSellable: [2, 3] }],
+    }))
+    expect(items).toHaveLength(1)
+    expect(items[0].variants?.map((v) => v.label)).toEqual(['300 мл', '400 мл'])
+    expect(items[0].product.price).toBe(210)
+  })
+
+  it('ничего не продаётся — карточка «нет в наличии» и не дублируется', () => {
+    const items = buildMenuItems(dir({
+      products: [
+        { id: 1, name: 'Чай зелёный 300 мл', price: 130, icon: 'CupSoda', groupId: 7, variantLabel: '300 мл', soldOut: true },
+        { id: 2, name: 'Чай зелёный 400 мл', price: 160, icon: 'CupSoda', groupId: 7, variantLabel: '400 мл', soldOut: true },
+      ],
+      productGroups: [{ id: 7, name: 'Чай зелёный', imageUrl: null, categoryId: null, description: null, variants: [1, 2], variantsSellable: [] }],
+    }))
+    expect(items).toHaveLength(1)
+    expect(items[0].product.soldOut).toBe(true)
+  })
+})
+
 describe('hoursLabel', () => {
   it('без часов не оставляет висящий разделитель', () => {
     expect(hoursLabel({ open: true, label: '' })).toBe('Открыто')

@@ -53,6 +53,8 @@ export type MenuGroup = {
   description: string | null
   sortOrder?: number
   variants: number[]
+  /** Размеры, которые реально продаются в выбранной точке (есть на кассе). */
+  variantsSellable?: number[]
 }
 
 export type MenuModifier = { id: number; name: string; price: number; groupKey: string; sortOrder?: number }
@@ -152,13 +154,28 @@ export function buildMenuItems(dir: MenuDirectory): MenuItem[] {
 
   // Карточка с размерами: одна плитка на группу, варианты — внутри (2+ размера, иначе обычная позиция).
   for (const g of dir.productGroups ?? []) {
-    const members = (g.variants ?? [])
+    const all = (g.variants ?? [])
       .map((id) => byId.get(id))
       .filter((p): p is MenuProduct => !!p)
       .sort((a, b) => (a.variantSort ?? 0) - (b.variantSort ?? 0) || a.id - b.id)
-    if (members.length < 2) continue
+    // С известной точкой показываем только продаваемые размеры: снятые 200/250 мл
+    // на кассе не пробить, поэтому и в «от N ₽» их быть не должно.
+    const sellableIds = new Set(g.variantsSellable ?? all.map((p) => p.id))
+    const members = all.filter((p) => sellableIds.has(p.id))
+    if (members.length < 2) {
+      // Один продаваемый размер — обычная карточка товара; не продаётся ничего — карточка «нет в наличии».
+      if (members.length === 0) {
+        const rep = all[0]
+        if (!rep) continue
+        for (const m of all) consumed.add(m.id)
+        mkItem({ ...rep, name: g.name || rep.name, imageUrl: g.imageUrl ?? rep.imageUrl, description: g.description ?? rep.description, categoryId: g.categoryId ?? rep.categoryId, soldOut: true }, null, all.map((p) => p.id))
+      } else {
+        for (const p of all) if (p.id !== members[0].id) consumed.add(p.id)
+      }
+      continue
+    }
     const rep = members[0]
-    for (const m of members) consumed.add(m.id)
+    for (const m of all) consumed.add(m.id)
     const variants: MenuVariant[] = members.map((p) => ({
       productId: p.id,
       label: p.variantLabel || formatSize(p) || '',

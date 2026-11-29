@@ -35,7 +35,7 @@ export default function StorePickerPage() {
   const nav = useNavigate()
   const [params] = useSearchParams()
   const fromCart = params.get('from') === 'cart'
-  const { dir: rawDir } = useApp()
+  const { dir: rawDir, sync } = useApp()
   const dir = rawDir as MenuDirectory | null
   const [selected, setSelected] = useState<number | null>(() => {
     try { return Number(localStorage.getItem('sc_store_id')) || null } catch { return null }
@@ -82,6 +82,9 @@ export default function StorePickerPage() {
   const confirm = () => {
     if (selected == null) return
     try { localStorage.setItem('sc_store_id', String(selected)) } catch { /* private mode */ }
+    // Каталог считается по точке: сразу перезапрашиваем витрину, иначе до минуты
+    // показывались размеры и «от» цены другой кофейни.
+    void sync()
     nav(fromCart ? '/cart' : '/menu')
   }
 

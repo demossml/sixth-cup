@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { config } from '../../config'
 import { db } from '../../db'
-import { resolveAddonsCategoryIds } from '../catalog/addonScheme'
+import { listAddonProductIds, resolveAddonsCategoryIds } from '../catalog/addonScheme'
 import { serverKeys, serverPub } from '../../lib/crypto'
 import { requireDevice } from '../../middleware/device'
 import { guestMenuConfig } from '../catalog/guestMenuConfig'
@@ -113,18 +113,55 @@ export function publicDirectory(storeUuid?: string | null) {
   )
   products = products.filter((p) => !groupFolderIds.has(Number(p.id)))
 
+  /**
+   * Продаваемость для витрины точки — те же правила, что у кассы (/api/devices/catalog):
+   * доступность в точке (product_store_availability) + ссылка на товар в Эвоторе (uuid точки)
+   * + не служебный товар (добавка/папка группы). Без storeUuid поведение прежнее: продан/нет
+   * только по флагу доступности.
+   */
+  let sellableIds: Set<number> | null = null
+  if (storeUuid) {
+    let uuidByProduct = new Set<number>()
+    let linkedToStore = new Set<number>()
+    try {
+      const links = db.prepare(
+        'SELECT product_id AS productId, evotor_uuid AS evotorUuid FROM product_store_links WHERE store_uuid=?',
+      ).all(storeUuid) as { productId: number; evotorUuid: string | null }[]
+      for (const l of links) {
+        const id = Number(l.productId)
+        linkedToStore.add(id)
+        if (String(l.evotorUuid ?? '').trim()) uuidByProduct.add(id)
+      }
+    } catch {
+      uuidByProduct = new Set()
+      linkedToStore = new Set()
+    }
+    const addonProductIds = listAddonProductIds(db)
+    sellableIds = new Set<number>()
+    for (const p of products) {
+      const id = Number(p.id)
+      if (addonProductIds.has(id)) continue
+      if (p.soldOut) continue
+      // Товар, привязанный к точке и получивший uuid, продаётся; товар без привязки касса не продаёт.
+      if (!linkedToStore.has(id) || !uuidByProduct.has(id)) continue
+      sellableIds.add(id)
+    }
+  }
+
   // «От N ₽» должно совпадать с ценами вариантов, которые видит гость.
   // Раньше брали MIN(product_volume_prices), а у SKU-группы там висят устаревшие цены
   // схемы объёмов: «Капучино 250 мл» = 190 ₽, но priceFrom = 220 ₽ (аудит PWA 15.11.2026).
   const groupMinPrice = new Map<number, number>()
   for (const p of products) {
     const gid = p.groupId != null ? Number(p.groupId) : null
-    if (gid == null || p.soldOut) continue
+    if (gid == null) continue
+    // С точкой считаем «от» только по продаваемым размерам: иначе карточка обещает цену
+    // снятого 200/250 мл, которой на кассе нет.
+    if (sellableIds ? !sellableIds.has(Number(p.id)) : p.soldOut) continue
     const price = Number(p.price) || 0
     const cur = groupMinPrice.get(gid)
     if (cur == null || price < cur) groupMinPrice.set(gid, price)
   }
-
   const modifiers = db.prepare(`
     SELECT id, name, price, group_key AS groupKey, sort_order AS sortOrder
     FROM modifiers WHERE available=1 ORDER BY sort_order, id
@@ -178,6 +215,9 @@ export function publicDirectory(storeUuid?: string | null) {
         const ids = products
           .filter((p) => Number((p as { groupId?: number }).groupId) === Number(g.id))
           .map((p) => Number(p.id))
+        // С точкой отдаём ещё и продаваемые размеры: витрина показывает их в списке и в «от N ₽»,
+        // а снятые с продажи не предлагает (на кассе их тоже нет).
+        const sellable = sellableIds ? ids.filter((id) => sellableIds!.has(id)) : ids
         return {
           id: Number(g.id),
           name: g.name,
@@ -186,6 +226,7 @@ export function publicDirectory(storeUuid?: string | null) {
           description: g.description ?? null,
           sortOrder: g.sortOrder ?? 0,
           variants: ids,
+          variantsSellable: sellable,
         }
       })
       .filter((g) => g.variants.length > 0)
@@ -200,6 +241,8 @@ export function publicDirectory(storeUuid?: string | null) {
     referralCashbackPercent: config.referralCashbackPercent,
     currency: config.currency,
     generatedAt: now,
+    /** Точка, по которой посчитана доступность (null — общая витрина без точки). */
+    storeUuid: storeUuid ?? null,
     devices: devices.map((d) => ({
       id: d.id, pub: d.pub, revoked: !!d.revoked,
     })),
@@ -250,7 +293,8 @@ export function publicDirectory(storeUuid?: string | null) {
       carbsG: p.carbsG ?? null,
       isPopular: !!Number(p.isPopular ?? 0),
       badge: p.badge ?? null,
-      soldOut: !!p.soldOut,
+      // С известной точкой «нет в наличии» = «касса это не продаст» (нет привязки/uuid или выключен).
+      soldOut: sellableIds ? !sellableIds.has(Number(p.id)) : !!p.soldOut,
       mediaType: p.mediaType === 'video' ? 'video' : 'image',
       videoUrl: absUrl(p.videoUrl as string | null),
       posterUrl: absUrl(p.posterUrl as string | null),
@@ -271,7 +315,33 @@ export function publicDirectory(storeUuid?: string | null) {
 
 export const directoryRoutes = new Hono()
   .get('/', (c) => {
-    const storeUuid = c.req.query('storeUuid') || c.req.query('store') || null
+    // storeUuid — точка Эвотора; storeId — локальная точка PWA (sc_store_id). Гость присылает
+    // именно локальный id, поэтому uuid резолвим здесь, чтобы витрина знала доступность точки.
+    let storeUuid = c.req.query('storeUuid') || c.req.query('store') || null
+    const storeId = Number(c.req.query('storeId') || 0)
+    if (!storeUuid && Number.isInteger(storeId) && storeId > 0) {
+      try {
+        const byLink = db.prepare('SELECT store_uuid AS uuid FROM evotor_stores WHERE local_store_id=? LIMIT 1').get(storeId) as
+          | { uuid: string }
+          | undefined
+        storeUuid = byLink?.uuid ? String(byLink.uuid) : null
+        if (!storeUuid) {
+          // Старые витрины создавались без local_store_id: берём точку по имени, но только если
+          // совпадение однозначное (иначе лучше не угадывать и работать по общей витрине).
+          const local = db.prepare('SELECT name FROM stores WHERE id=?').get(storeId) as { name: string } | undefined
+          const name = String(local?.name ?? '').trim()
+          if (name) {
+            const rows = db.prepare(
+              `SELECT store_uuid AS uuid FROM evotor_stores
+               WHERE local_store_id IS NULL AND LOWER(TRIM(name)) = LOWER(?)`,
+            ).all(name) as { uuid: string }[]
+            if (rows.length === 1) storeUuid = String(rows[0].uuid)
+          }
+        }
+      } catch {
+        storeUuid = null
+      }
+    }
     return c.json(publicDirectory(storeUuid))
   })
   /**

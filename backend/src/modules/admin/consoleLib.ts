@@ -112,6 +112,10 @@ export type ProductPatch = {
   price?: number
   priceDelta?: number
   pricePercent?: number
+  imageUrl?: string | null
+  videoUrl?: string | null
+  posterUrl?: string | null
+  mediaType?: 'image' | 'video'
 }
 
 /** New price for a bulk price action. Rounds to whole units and never goes below zero. */
@@ -126,7 +130,7 @@ export type FieldChange = { field: string; from: unknown; to: unknown }
 
 /** Compare a product row with the patch and list what would really change ("было → стало"). */
 export function diffProduct(
-  row: { price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number },
+  row: { price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null },
   p: ProductPatch,
 ): FieldChange[] {
   const out: FieldChange[] = []
@@ -136,5 +140,10 @@ export function diffProduct(
   if (p.categoryId !== undefined && p.categoryId !== row.category_id) out.push({ field: 'categoryId', from: row.category_id, to: p.categoryId })
   if (p.countsAsCup !== undefined && (p.countsAsCup ? 1 : 0) !== row.counts_as_cup) out.push({ field: 'countsAsCup', from: !!row.counts_as_cup, to: p.countsAsCup })
   if (p.freeEligible !== undefined && (p.freeEligible ? 1 : 0) !== row.free_eligible) out.push({ field: 'freeEligible', from: !!row.free_eligible, to: p.freeEligible })
+  // Медиа: undefined в патче — «не трогать», поэтому сравниваем только присланные поля.
+  if (p.imageUrl !== undefined && (p.imageUrl ?? null) !== (row.image_url ?? null)) out.push({ field: 'imageUrl', from: row.image_url ?? null, to: p.imageUrl })
+  if (p.videoUrl !== undefined && (p.videoUrl ?? null) !== (row.video_url ?? null)) out.push({ field: 'videoUrl', from: row.video_url ?? null, to: p.videoUrl })
+  if (p.posterUrl !== undefined && (p.posterUrl ?? null) !== (row.poster_url ?? null)) out.push({ field: 'posterUrl', from: row.poster_url ?? null, to: p.posterUrl })
+  if (p.mediaType !== undefined && p.mediaType !== (row.media_type ?? 'image')) out.push({ field: 'mediaType', from: row.media_type ?? 'image', to: p.mediaType })
   return out
 }

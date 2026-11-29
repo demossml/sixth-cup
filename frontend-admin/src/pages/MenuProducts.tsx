@@ -34,6 +34,13 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [groupId, setGroupId] = useState<number | null>(draft?.groupId ?? null)
+  /**
+   * Менял ли пользователь медиа. Сохранение без правки фото не должно отправлять imageUrl:
+   * сервер трактует отсутствие поля как «оставить как было», иначе фото карточки/размера стиралось.
+   */
+  const [mediaDirty, setMediaDirty] = useState(false)
+  // Фото группы нужно только когда карточка открыта: лишний запрос на списке не делаем.
+  const groupsApi = useApi<{ groups: { id: number; name: string; imageUrl: string | null }[] }>(draft ? '/product-groups' : null)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
   const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
     Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])),
@@ -54,6 +61,7 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
       : draft?.name
     setD(draft && groupName && groupName !== draft.name ? { ...draft, name: groupName } : draft)
     setErr('')
+    setMediaDirty(false)
     setGroupId(draft?.groupId ?? null)
     setVolumePrices(Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])))
     // Размеры берём из уже загруженного списка: они обычные товары этой же группы.
@@ -145,6 +153,17 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
 
 if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} />
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD({ ...d, [k]: v })
+  /** Правка медиа: помечаем, что поле надо отправить (иначе сервер его не трогает). */
+  const setMedia = <K extends keyof Draft>(k: K, v: Draft[K]) => { setMediaDirty(true); set(k, v) }
+
+  /** Тело сохранения: медиа отправляем только если пользователь его реально менял. */
+  const withMedia = (body: Record<string, unknown>): Record<string, unknown> => {
+    if (!mediaDirty) return body
+    return { ...body, mediaType: d.mediaType ?? 'image', videoUrl: d.videoUrl ?? null, posterUrl: d.posterUrl ?? null }
+  }
+  /** Фото группы: у варианта своего фото может не быть, а карточка показывает общее. */
+  const groupImage = groupId != null ? groupsApi.data?.groups.find((g) => g.id === groupId)?.imageUrl ?? null : null
+  const currentImage = d.imageUrl ?? groupImage
 
   const save = async () => {
     if (!d.name.trim()) { setErr('Введите название'); return }
@@ -159,11 +178,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       try {
         const r = await api<{ id: number }>('/product-groups', {
           method: 'POST',
-          body: {
+          body: withMedia({
             id: groupId ?? undefined,
             name: d.name.trim(), icon: d.icon || 'Coffee', description: d.description || null,
-            categoryId: d.categoryId ?? null, imageUrl: d.imageUrl ?? null, sortOrder: d.sortOrder ?? 0,
-            mediaType: d.mediaType ?? 'image', videoUrl: d.videoUrl ?? null, posterUrl: d.posterUrl ?? null,
+            categoryId: d.categoryId ?? null, sortOrder: d.sortOrder ?? 0,
+            // imageUrl шлём только при правке медиа: иначе сервер оставит текущее фото карточки.
+            ...(mediaDirty ? { imageUrl: d.imageUrl ?? null } : {}),
             modifierSchemeId: d.modifierSchemeId ?? null,
             // null = снять назначение схемы молока (независимо от схемы добавок)
             milkSchemeId: d.milkSchemeId ?? null,
@@ -177,7 +197,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
               sizeValue: v.sizeValue ?? null, sizeUnit: v.sizeValue ? v.sizeUnit : null,
               available: v.available,
             })),
-          },
+          }),
         })
         setGroupId(r.id)
         toast.push(groupId ? 'Размеры сохранены' : 'Товар создан с размерами')
@@ -193,10 +213,11 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       // POST /products rewrites the whole row, so every field is sent back (unchanged ones keep their value).
       const r = await api<{ id: number }>('/products', {
         method: 'POST',
-        body: {
+        body: withMedia({
           id: d.id, expectedUpdatedAt: d.id ? (d.updatedAt ?? null) : undefined, name: d.name.trim(), price: d.price, icon: d.icon || 'Coffee', available: !!d.available,
-          description: d.description || null, categoryId: d.categoryId ?? null, imageUrl: d.imageUrl ?? null,
-          mediaType: d.mediaType ?? 'image', videoUrl: d.videoUrl ?? null, posterUrl: d.posterUrl ?? null,
+          description: d.description || null, categoryId: d.categoryId ?? null,
+          // Фото — только при реальной правке: «не прислали» = «оставь как было» (сервер так и читает).
+          ...(mediaDirty || !d.id ? { imageUrl: d.imageUrl ?? null } : {}),
           sortOrder: d.sortOrder ?? 0, modifierSchemeId: d.modifierSchemeId ?? null, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
           volumeSchemeId: d.volumeSchemeId ?? null, volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
@@ -206,7 +227,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           isPopular: !!d.isPopular, badge: d.badge ?? null,
           tax: d.tax || undefined, measure: d.measure || undefined, costPriceKopecks: d.costPriceKopecks ?? undefined,
           seasonStartAt: d.seasonStartAt ?? null, seasonEndAt: d.seasonEndAt ?? null, evotorExtraJson: d.evotorExtraJson ?? null,
-        },
+        }),
       })
       await api(`/products/${r.id}/stores`, { method: 'PUT', body: { storeUuids: d.storeUuids } })
       toast.push(d.id ? 'Товар сохранён' : 'Товар создан')
@@ -493,7 +514,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             <button
               key={k}
               type="button"
-              onClick={() => set('mediaType', k)}
+              onClick={() => setMedia('mediaType', k)}
               aria-pressed={(d.mediaType ?? 'image') === k}
               className={`min-h-8 px-3 rounded-full text-[13px] font-semibold transition-colors ${
                 (d.mediaType ?? 'image') === k ? 'bg-brand text-white' : 'text-ink-secondary'
@@ -504,7 +525,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           ))}
         </div>
         {(() => {
-          const poster = d.posterUrl || d.imageUrl
+          const poster = d.posterUrl || currentImage
           if (!poster && !d.videoUrl) {
             return <p className="text-sm text-ink-secondary mb-2">Медиа ещё нет — в меню будет нейтральная заглушка.</p>
           }
@@ -520,10 +541,10 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
                   type="button"
                   variant="ghost"
                   onClick={() => {
-                    set('imageUrl', null)
-                    set('videoUrl', null)
-                    set('posterUrl', null)
-                    set('mediaType', 'image')
+                    setMedia('imageUrl', null)
+                    setMedia('videoUrl', null)
+                    setMedia('posterUrl', null)
+                    setMedia('mediaType', 'image')
                   }}
                 >
                   Удалить медиа
@@ -533,15 +554,15 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           )
         })()}
         <Input
-          value={d.mediaType === 'video' ? (d.videoUrl ?? '') : (d.imageUrl ?? '')}
-          onChange={(e) => set(d.mediaType === 'video' ? 'videoUrl' : 'imageUrl', e.target.value || null)}
+          value={d.mediaType === 'video' ? (d.videoUrl ?? '') : (d.imageUrl ?? groupImage ?? '')}
+          onChange={(e) => setMedia(d.mediaType === 'video' ? 'videoUrl' : 'imageUrl', e.target.value || null)}
           placeholder="https://… или /uploads/…"
           aria-label={d.mediaType === 'video' ? 'Адрес видео' : 'Адрес фото'}
         />
         {d.mediaType === 'video' ? (
           <div className="mt-2">
             <Field label="Кадр-обложка" hint="Показывается в сетке меню и до старта видео">
-              <Input value={d.posterUrl ?? ''} onChange={(e) => set('posterUrl', e.target.value || null)} placeholder="/uploads/…" />
+              <Input value={d.posterUrl ?? ''} onChange={(e) => setMedia('posterUrl', e.target.value || null)} placeholder="/uploads/…" />
             </Field>
           </div>
         ) : null}
@@ -559,12 +580,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             try {
               const j = await uploadFile(f)
               if (f.type.startsWith('video/')) {
-                set('videoUrl', j.url)
-                set('mediaType', 'video')
-                if (!d.posterUrl && d.imageUrl) set('posterUrl', d.imageUrl)
+                setMedia('videoUrl', j.url)
+                setMedia('mediaType', 'video')
+                if (!d.posterUrl && (d.imageUrl || groupImage)) setMedia('posterUrl', (d.imageUrl ?? groupImage) as string)
               } else {
-                set('imageUrl', j.url)
-                if (d.mediaType === 'video' && !d.posterUrl) set('posterUrl', j.url)
+                setMedia('imageUrl', j.url)
+                if (d.mediaType === 'video' && !d.posterUrl) setMedia('posterUrl', j.url)
               }
               toast.push(f.type.startsWith('video/') ? 'Видео загружено' : 'Фото загружено')
             } catch (err) {

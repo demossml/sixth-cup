@@ -156,14 +156,23 @@ const patchFields = z.object({
   price: z.number().int().min(0).optional(),
   priceDelta: z.number().int().optional(),
   pricePercent: z.number().min(-90).max(500).optional(),
+  /** Медиа карточки: undefined — не трогать, null — убрать, строка — заменить. */
+  imageUrl: z.string().max(500).nullable().optional(),
+  videoUrl: z.string().max(500).nullable().optional(),
+  posterUrl: z.string().max(500).nullable().optional(),
+  mediaType: z.enum(['image', 'video']).optional(),
 })
 const priceModes = (p: z.infer<typeof patchFields>) => [p.price, p.priceDelta, p.pricePercent].filter((x) => x !== undefined).length
 
-type ProductRow = { id: number; name: string; price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; updated_at: number | null }
-const PRODUCT_COLS = `id, name, price, available, category_id, counts_as_cup, free_eligible, updated_at`
+type ProductRow = { id: number; name: string; price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; updated_at: number | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null }
+const PRODUCT_COLS = `id, name, price, available, category_id, counts_as_cup, free_eligible, updated_at, image_url, video_url, poster_url, media_type`
 
 function setProductFields(id: number, changes: FieldChange[], now: number) {
-  const col: Record<string, string> = { price: 'price', available: 'available', categoryId: 'category_id', countsAsCup: 'counts_as_cup', freeEligible: 'free_eligible' }
+  const col: Record<string, string> = {
+    price: 'price', available: 'available', categoryId: 'category_id', countsAsCup: 'counts_as_cup',
+    freeEligible: 'free_eligible', imageUrl: 'image_url', videoUrl: 'video_url', posterUrl: 'poster_url',
+    mediaType: 'media_type',
+  }
   const sets: string[] = []
   const vals: unknown[] = []
   for (const ch of changes) {

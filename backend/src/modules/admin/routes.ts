@@ -1083,7 +1083,11 @@ export const adminRoutes = new Hono()
       }
       db.prepare(`
         UPDATE products SET name=?, price=?, icon=?, available=?, description=?,
-          category_id=?, image_url=?, sort_order=?, updated_at=?,
+          category_id=?,
+          -- Медиа: undefined = «не трогать» (иначе сохранение цены стирало фото),
+          -- null = осознанно убрать.
+          image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+          sort_order=?, updated_at=?,
           -- undefined = «не трогать» — как у схем молока и объёмов
           modifier_scheme_id=CASE WHEN ?=1 THEN ? ELSE modifier_scheme_id END, recipe_text=?, recipe_cost_rub=?, recipe_seconds=?,
           counts_as_cup=COALESCE(?, counts_as_cup), free_eligible=COALESCE(?, free_eligible),
@@ -1102,7 +1106,10 @@ export const adminRoutes = new Hono()
         WHERE id=?
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
-        p.description ?? null, p.categoryId ?? null, p.imageUrl ?? null,
+        p.description ?? null, p.categoryId ?? null,
+        // undefined = «не трогать»: сохранение без медиа не должно стирать загруженное фото.
+        p.imageUrl === undefined ? 0 : 1,
+        p.imageUrl ?? null,
         p.sortOrder, t,
         p.modifierSchemeId === undefined ? 0 : 1,
         p.modifierSchemeId ?? null,
@@ -1260,11 +1267,16 @@ export const adminRoutes = new Hono()
       const exists = db.prepare('SELECT id FROM product_groups WHERE id=?').get(groupId)
       if (!exists) throw bad('Group not found', 404)
       db.prepare(`
-        UPDATE product_groups SET name=?, image_url=?, category_id=?, description=?,
+        UPDATE product_groups SET name=?,
+          -- undefined = «не трогать»: правка названия/цен не должна стирать фото карточки.
+          image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+          category_id=?, description=?,
           modifier_scheme_id=?, counts_as_cup=?, free_eligible=?, sort_order=?, updated_at=?
         WHERE id=?
       `).run(
-        p.name, p.imageUrl ?? null, p.categoryId ?? null, p.description ?? null,
+        p.name,
+        p.imageUrl === undefined ? 0 : 1, p.imageUrl ?? null,
+        p.categoryId ?? null, p.description ?? null,
         p.modifierSchemeId ?? null,
         p.countsAsCup === undefined ? null : (p.countsAsCup ? 1 : 0),
         p.freeEligible === undefined ? null : (p.freeEligible ? 1 : 0),
@@ -1302,7 +1314,9 @@ export const adminRoutes = new Hono()
         if (!exists) throw bad('Product not found', 404)
         db.prepare(`
           UPDATE products SET name=?, price=?, icon=?, available=?, description=?, category_id=?,
-            image_url=?, sort_order=?, updated_at=?, modifier_scheme_id=?,
+            -- undefined = «не трогать»: сохранение размеров без фото не стирает фото варианта/группы.
+            image_url=CASE WHEN ?=1 THEN ? ELSE image_url END,
+            sort_order=?, updated_at=?, modifier_scheme_id=?,
             counts_as_cup=COALESCE(?, counts_as_cup), free_eligible=COALESCE(?, free_eligible),
             tax=COALESCE(?, tax), measure=COALESCE(?, measure),
             size_value=?, size_unit=?, calories=?, group_id=?, variant_label=?, variant_sort=?,
@@ -1314,7 +1328,8 @@ export const adminRoutes = new Hono()
           WHERE id=?
         `).run(
           name, v.price, p.icon, available, p.description ?? null, p.categoryId ?? null,
-          p.imageUrl ?? null, p.sortOrder, t, p.modifierSchemeId ?? null,
+          p.imageUrl === undefined ? 0 : 1, p.imageUrl ?? null,
+          p.sortOrder, t, p.modifierSchemeId ?? null,
           cup, free, p.tax ?? null, p.measure ?? null,
           sizeValue, sizeUnit, calories, groupId, label, i,
           p.milkSchemeId === undefined ? 0 : 1, p.milkSchemeId ?? null,
