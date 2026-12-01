@@ -11,16 +11,43 @@ import {
   type RestoreResult,
   type WriteOffResult,
 } from '../../../modules/admin/stockWriteOff'
+import { recordSalesForDocument, type RecordSalesResult } from '../../../modules/admin/salesLines'
+import { log } from '../../../lib/logBuffer'
 
 export type StockApplyResult =
   | ({ kind: 'sell' } & WriteOffResult)
   | ({ kind: 'payback' } & RestoreResult)
   | { kind: 'skipped'; reason: string }
 
+/**
+ * Запись отчётных продаж (`sales_lines`), изолированная от склада и лояльности.
+ *
+ * Продажа — факт чека, поэтому пишется до списания: если склад упадёт, выручка всё равно
+ * попадёт в отчёты. Ошибка отчёта логируется и **не** пробрасывается наружу — ровно так же
+ * `PollService` изолирует склад от лояльности (D-04).
+ */
+function recordSalesSafely(
+  db: Database.Database,
+  storeUuid: string,
+  docId: string,
+  doc: Record<string, unknown>,
+  recordSales: (db: Database.Database, storeUuid: string, doc: Record<string, unknown>) => RecordSalesResult,
+): void {
+  try {
+    const res = recordSales(db, storeUuid, doc)
+    if (res.inserted > 0) {
+      log.info('evotor sales recorded', { doc: s.documentIdOf(doc)?.slice(0, 8), inserted: res.inserted })
+    }
+  } catch (e) {
+    log.warn('evotor sales report failed', { doc: docId.slice(0, 8), error: String(e).slice(0, 200) })
+  }
+}
+
 export function applyStockForDocument(
   db: Database.Database,
   storeUuid: string,
   doc: Record<string, unknown>,
+  deps: { recordSales?: (db: Database.Database, storeUuid: string, doc: Record<string, unknown>) => RecordSalesResult } = {},
 ): StockApplyResult {
   const type = String(doc.type ?? '')
   const docId = s.documentIdOf(doc)
@@ -32,6 +59,11 @@ export function applyStockForDocument(
     .filter((p) => p.productUuid && p.qty > 0)
 
   if (type === 'SELL') {
+    // P03: сначала факт продажи (отчёт), затем списание. Порядок важен: ошибка отчёта
+    // не должна отменять склад, а падение склада не должно терять выручку.
+    const recordSales = deps.recordSales
+      ?? ((d: Database.Database, st: string, dc: Record<string, unknown>) => recordSalesForDocument(d as never, st, dc))
+    recordSalesSafely(db, storeUuid, docId, doc, recordSales)
     return { kind: 'sell', ...writeOffSellByNorms(db, storeUuid, docId, positions) }
   }
   if (type === 'PAYBACK') {

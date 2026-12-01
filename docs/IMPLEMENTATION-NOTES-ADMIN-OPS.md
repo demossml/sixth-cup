@@ -205,3 +205,66 @@ curl -s -X POST https://admin.67coffee.ru/api/admin/sales-lines/backfill \
 - Тесты зелёные ✅ (`sales-lines*.ts` 25/25, полный backend 1255/1255, `tsc --noEmit` чистый)
 - Hot path не тронут ✅ (grep по `salesLines|backfillSalesLines` в `PollService`, `StockHandler`, `stockWriteOff` пуст)
 
+
+---
+
+## P03 — Live-запись `sales_lines` из StockHandler (изолированно)
+
+**Коммит:** `TBD` (hash дописывается сразу после коммита)
+
+### Точка вызова (file:line)
+
+| Место | Что происходит |
+|---|---|
+| `backend/src/integrations/evotor/processing/StockHandler.ts:66` | `recordSalesSafely(...)` — вызывается для `type === 'SELL'`, **до** `writeOffSellByNorms` |
+| `StockHandler.ts:29-45` | `recordSalesSafely` — единственное место с `try/catch`: `log.info` при успехе, `log.warn('evotor sales report failed', {doc, error})` при сбое, наружу **не пробрасывает** |
+| `backend/src/modules/admin/salesLines.ts` | +`recordSalesForDocument(db, storeUuid, doc)` — разбор через общие хелперы P02 (`salesLinesFromDocument` → `sellInternals` + `moneyScaleForStore`) и запись через `upsertSalesLinesFromSellDoc`. Второго парсера нет |
+
+**Почему до списания:** продажа — факт чека. Если склад упадёт (или сеть/БД отвалится на FEFO),
+выручка всё равно должна попасть в отчёты; при обратном порядке падение склада потеряло бы продажу.
+Порядок «отчёт → склад» плюс независимые `try/catch` дают независимость в обе стороны.
+
+**Дата продажи:** `closed_at` берётся из `evotor_docs.close_date_ms` (строка документа пишется раньше
+обработки), затем из поля самого документа по правилам `PollService.closeDateMs`, в крайнем случае —
+`Date.now()`. Без этого `NULL` сделал бы строку невидимой для отчётов (`WHERE closed_at >= ?`).
+
+### Поведение при ошибке
+
+- Ошибка записи отчёта → `log.warn` + продолжение списания. Пользователь не видит ничего, склад не страдает.
+- Ошибка склада (как и раньше) → уходит в `PollService`: `disputes(kind='stock_writeoff_failed')`, `evotor_docs.last_error`, статус документа остаётся `PROCESSED`. Продажи при этом уже записаны.
+- Пропущенные из-за сбоя продажи добираются ручным бэкфиллом (P02) — он идемпотентен.
+
+### Идемпотентность
+
+Двойная: `sales_lines` UNIQUE + `INSERT OR IGNORE`, склад — существующая проверка
+`stock_movements.doc_type='evotor_sell' AND doc_id`. Тест на повторную обработку подтверждает: и строки,
+и движения, и партия остаются прежними.
+
+### Что НЕ менялось
+
+`writeOffSellByNorms`, `consumeFefo`/FEFO, `restoreByPayback`, нормы, cost, frontend — без правок.
+`PollService` не тронут: он и раньше вызывал `applyStockForDocument`, новый вызов живёт внутри него.
+Автобэкфилла при старте нет.
+
+### Тесты
+
+`backend/src/__tests__/sales-lines-live.test.ts` (5) — на in-memory SQLite с реальными таблицами склада:
+
+1. SELL → 2 строки продаж (`product_id` резолвится по точке, `closed_at` = `close_date_ms`), склад списан (0.4 кг, партия 9.6);
+2. повторная обработка того же `doc_id` → `duplicate`, строк 2, движений 1, партия та же;
+3. инъекция `recordSales`, бросающего исключение → вызывается, но списание выполнено, исключение не вышло, продаж 0;
+4. SELL без позиций — не падает, строк 0;
+5. PAYBACK — продаж не создаёт (возврат идёт своим документом).
+
+Прогон: `npx vitest run` → **163 файла / 1260 тестов зелёные** (существующие stock/writeoff-тесты
+не менялись и проходят), `npx tsc --noEmit` чистый.
+
+### Риски
+
+1. **Порядок вызовов:** отчёт теперь идёт перед списанием. Если списание упадёт и чек будет
+   переобработан позже, продажи не удвоятся (UNIQUE), склад доедет со второй попытки — это ожидаемо.
+2. **Дополнительный запрос на чек** (`SELECT close_date_ms` + `INSERT ... OR IGNORE`): доли миллисекунды
+   на нашем объёме (десятки чеков в день), вне транзакции склада — блокировок не добавляет.
+3. **`product_id = NULL`** для позиций без связи с каталогом: в отчётах такие строки видны только
+   в сводке по названию (Фолбэк `menu-engineering` уже умеет).
+

@@ -226,6 +226,54 @@ export function salesLinesFromDocument(
   return { docId: sellInternals.documentIdOf(doc), lines }
 }
 
+/**
+ * Время закрытия чека для `sales_lines.closed_at` (мс, как `evotor_docs.close_date_ms`):
+ * сначала сохранённый документ в БД (он пишется раньше обработки), затем поле самого
+ * документа по тем же правилам, что `PollService.closeDateMs`, в крайнем случае «сейчас».
+ */
+function closedAtOf(db: Db, storeUuid: string, docId: string, doc: Record<string, unknown>): number {
+  try {
+    const row = db
+      .prepare('SELECT close_date_ms AS closeMs FROM evotor_docs WHERE store_uuid=? AND doc_id=?')
+      .get(storeUuid, docId) as { closeMs: number | null } | undefined
+    if (row?.closeMs != null && Number(row.closeMs) > 0) return Number(row.closeMs)
+  } catch {
+    /* таблицы нет (юнит-контекст) — падать не из-за отчётности */
+  }
+  const raw = doc.closeDate ?? doc.close_date
+  if (typeof raw === 'number') return raw > 1e12 ? raw : raw * 1000
+  if (typeof raw === 'string') {
+    const t = Date.parse(raw.replace(' ', 'T'))
+    if (!Number.isNaN(t)) return t
+  }
+  return Date.now()
+}
+
+export type RecordSalesResult = UpsertDocResult & { docId: string | null }
+
+/**
+ * P03: запись продаж из обработки чека (вызывается из `StockHandler` в изоляции).
+ * Возвращает статистику; сам не бросает — вызывающий всё равно оборачивает в try/catch.
+ */
+export function recordSalesForDocument(
+  db: Db,
+  storeUuid: string,
+  doc: Record<string, unknown>,
+): RecordSalesResult {
+  ensureSalesLinesTable(db)
+  const docId = sellInternals.documentIdOf(doc)
+  if (!docId) return { docId: null, inserted: 0, skipped: 0, total: 0 }
+  const parsed = salesLinesFromDocument(db, storeUuid, doc)
+  if (!parsed.lines.length) return { docId, inserted: 0, skipped: 0, total: 0 }
+  const applied = upsertSalesLinesFromSellDoc(db, {
+    storeUuid,
+    docId,
+    closedAt: closedAtOf(db, storeUuid, docId, doc),
+    lines: parsed.lines,
+  })
+  return { docId, ...applied }
+}
+
 export type BackfillError = { docId: string; error: string }
 
 export type BackfillResult = {
