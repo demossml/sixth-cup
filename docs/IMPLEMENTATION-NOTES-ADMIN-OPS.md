@@ -131,3 +131,77 @@ npx tsc --noEmit                                                  → без о�
 - Нет: модуль никем не вызывается, поведение системы не меняется.
 - Единственная «необратимая» особенность: `OR IGNORE` не обновляет существующие строки. Осознанно.
 
+
+---
+
+## P02 — Бэкфилл `sales_lines` из `evotor_docs.wl_json`
+
+**Коммит:** `TBD` (hash дописывается сразу после коммита)
+
+### Что сделано
+
+| Файл | Изменение |
+|---|---|
+| `backend/src/integrations/evotor/processing/SellHandler.ts` | Извлечены и экспортированы хелперы, которые уже использовала обработка чека: `positionsOf(txs)`, `docUsesKopecks(positions, scale)`, `positionSumKopecks(tx, alreadyKopecks)`, `positionName(tx)`. `amountKopecks` теперь использует их же. Поведение не менялось — существующие тесты `evotor-position-fields`, `loyalty-bonus-sell` зелёные |
+| `backend/src/modules/admin/salesLines.ts` | +`salesLinesFromDocument(db, storeUuid, doc)` — разбор позиций **тем же** путём (`sellInternals` + `moneyScaleForStore`); +`backfillSalesLines(db, { fromMs, toMs, dryRun, limit })` |
+| `backend/src/modules/admin/salesLinesRoutes.ts` | `POST /api/admin/sales-lines/backfill` — только админ-токен (монтируется внутрь `/api/admin`, где уже стоит `adminAuth` + аудит) |
+| `backend/src/modules/admin/routes.ts` | монтирование роутера (`adminRoutes.route('/', adminSalesLines)`) |
+| `backend/src/__tests__/sales-lines.test.ts` | +11 тестов P02 (разбор, масштаб, dryRun, идемпотентность, битый json, период/limit, пустой чек) |
+| `backend/src/__tests__/sales-lines-backfill-api.test.ts` | 6 тестов эндпоинта (403 без токена, dryRun по умолчанию, запись, повтор, errors, валидация периода) |
+
+Итого по модулю: **25 тестов** (`sales-lines*.ts`), полный backend — **1255 зелёных**, `tsc --noEmit` чистый.
+
+### Почему это «тот же парсер», а не второй
+
+`amountKopecks` умел считать только сумму всего чека. Для строк нужна сумма по позиции, но с **тем же**
+масштабом денег (у части точек Эвотор отдаёт копейки, у части рубли, плюс явная настройка точки
+`moneyScaleForStore`). Поэтому масштаб вынесен в один экспортируемый хелпер и используется и лояльностью,
+и отчётом: расхождение «×100» между модулями технически невозможно. Тест «явная настройка точки `rub`
+главнее эвристики ≥1000» это фиксирует.
+
+### Как запускать
+
+```bash
+# 1. Посчитать, ничего не записывая (по умолчанию dryRun: true)
+curl -s -X POST https://admin.67coffee.ru/api/admin/sales-lines/backfill \
+  -H "X-Admin-Token: $ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{}' | jq
+# → { "ok": true, "dryRun": true, "docsScanned": N, "docsSkipped": 0,
+#      "linesUpserted": M, "linesSkipped": 0, "errors": [] }
+
+# 2. Период: только последние 90 дней
+-d '{"from":"2026-09-01T00:00:00Z","dryRun":true}'
+
+# 3. Записать (явно false)
+-d '{"dryRun":false}'
+```
+
+Повторный запуск безопасен: `linesUpserted` = 0, `linesSkipped` = все строки (UNIQUE + `INSERT OR IGNORE`).
+Ошибка разбора одного чека не останавливает остальные: она в `errors[]` (первые 10) и в `docsSkipped`.
+
+### Что НЕ сделано (по промпту)
+
+- `StockHandler` и `PollService` не тронуты — live-запись это P03 (grep пуст);
+- старые `sales_lines` не удаляются автоматически (бэкфилл только добавляет);
+- frontend не менялся;
+- на прод ничего не запускалось.
+
+### Ограничения и риски
+
+1. **`OR IGNORE` не обновляет уже записанные строки.** Если чек был записан с ошибкой масштаба, повтор
+   бэкфилла его не исправит — нужна ручная чистка (`DELETE FROM sales_lines WHERE ...`), это осознанно.
+2. **Лимит** по умолчанию 5 000 документов за вызов (максимум 50 000). При большом архиве — несколько
+   вызовов с `from`/`to` (порядок по `close_date_ms ASC`, повтор безопасен). Так запрос не держит
+   SQLite на минуты.
+3. **`product_id` для позиций с неизвестным uuid остаётся `NULL`** — в отчётах такие строки попадут
+   только в сводку по названию (фолбэк `menu-engineering` уже это умеет).
+4. **Позиции без uuid** получают ключ `noid:<индекс>` — выручка не теряется, но к товару не привязана.
+5. Никакой связи с реальными деньгами: таблица отчётная, касса/склад/чеки не читают её для операций.
+
+### Проверка критерия готовности
+
+- Идемпотентность ✅ (повтор → 0 новых, тесты и на модуле, и на эндпоинте)
+- `dryRun` ✅ (по умолчанию true — даже если забыть флаг, ничего не запишется)
+- Тесты зелёные ✅ (`sales-lines*.ts` 25/25, полный backend 1255/1255, `tsc --noEmit` чистый)
+- Hot path не тронут ✅ (grep по `salesLines|backfillSalesLines` в `PollService`, `StockHandler`, `stockWriteOff` пуст)
+

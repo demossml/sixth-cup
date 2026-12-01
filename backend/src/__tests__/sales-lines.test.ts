@@ -145,3 +145,164 @@ describe('sales_lines: разбор чека', () => {
     expect(rows(db)).toHaveLength(2)
   })
 })
+
+/* ─────────── P02: бэкфилл из evotor_docs ─────────── */
+
+import { backfillSalesLines, salesLinesFromDocument } from '../modules/admin/salesLines'
+
+const EVOTOR_STORE = 'evotor-store-1'
+const SELL_DOC = {
+  uuid: 'doc-sell-1',
+  type: 'SELL',
+  closeDate: 1764000000000,
+  // Живая форма облака: цены уже в копейках (unit price ≥ 1000).
+  transactions: [
+    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-a', commodityName: 'Латте', quantity: 2, price: 15000, sum: 30000 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-b', commodityName: 'Флэт уайт', quantity: 1, price: 18000, sum: 18000 },
+  ],
+}
+/** Та же форма, но цены в рублях (физическая касса): 150 ₽, а не 15000 коп. */
+const SELL_DOC_RUB = {
+  uuid: 'doc-sell-2',
+  type: 'SELL',
+  transactions: [
+    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-a', commodityName: 'Латте', quantity: 2, price: 150, sum: 300 },
+  ],
+}
+
+function makeDocsDb() {
+  const d = makeDb()
+  d.exec(`
+    CREATE TABLE evotor_docs (
+      store_uuid TEXT NOT NULL, doc_id TEXT NOT NULL, type TEXT NOT NULL,
+      device_uuid TEXT, session_id TEXT, number INTEGER, close_date_ms INTEGER NOT NULL,
+      source TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT, wl_json TEXT, received_at INTEGER NOT NULL, processed_at INTEGER,
+      PRIMARY KEY (store_uuid, doc_id)
+    );
+    CREATE TABLE stores (id INTEGER PRIMARY KEY, name TEXT, money_scale TEXT);
+    CREATE TABLE evotor_stores (store_uuid TEXT PRIMARY KEY, name TEXT, local_store_id INTEGER, updated_at INTEGER);
+    INSERT INTO stores(id, name, money_scale) VALUES(5, 'Тестовая', 'auto');
+    INSERT INTO evotor_stores(store_uuid, name, local_store_id, updated_at) VALUES('evotor-store-1','Тестовая',5,0);
+  `)
+  return d
+}
+
+function addDoc(d: Db, docId: string, doc: unknown, opts: { store?: string; closedAt?: number; status?: string; raw?: string } = {}) {
+  d.prepare(
+    `INSERT INTO evotor_docs(store_uuid, doc_id, type, close_date_ms, source, status, wl_json, received_at)
+     VALUES(?,?,'SELL',?,'poll',?,?,?)`,
+  ).run(
+    opts.store ?? EVOTOR_STORE,
+    docId,
+    opts.closedAt ?? CLOSED,
+    opts.status ?? 'PROCESSED',
+    opts.raw ?? JSON.stringify(doc),
+    CLOSED,
+  )
+}
+
+describe('P02: разбор чека тем же путём, что у лояльности', () => {
+  it('позиции и суммы в копейках, названия для снимка', () => {
+    const d = makeDocsDb()
+    const parsed = salesLinesFromDocument(d, EVOTOR_STORE, SELL_DOC as Record<string, unknown>)
+    expect(parsed.docId).toBe('doc-sell-1')
+    expect(parsed.lines).toEqual([
+      { evotorProductUuid: 'uuid-a', qty: 2, sumKopecks: 30000, nameSnapshot: 'Латте' },
+      { evotorProductUuid: 'uuid-b', qty: 1, sumKopecks: 18000, nameSnapshot: 'Флэт уайт' },
+    ])
+  })
+
+  it('рублевый масштаб точки не даёт «выручку ×100»', () => {
+    const d = makeDocsDb()
+    const parsed = salesLinesFromDocument(d, EVOTOR_STORE, SELL_DOC_RUB as Record<string, unknown>)
+    expect(parsed.lines).toEqual([
+      { evotorProductUuid: 'uuid-a', qty: 2, sumKopecks: 30000, nameSnapshot: 'Латте' },
+    ])
+  })
+
+  it('явная настройка точки «rub» главнее эвристики ≥1000', () => {
+    const d = makeDocsDb()
+    d.prepare(`UPDATE stores SET money_scale='rub' WHERE id=5`).run()
+    // price=150 уже рубли; при неверном масштабе получилось бы 15000.
+    const parsed = salesLinesFromDocument(d, EVOTOR_STORE, {
+      uuid: 'doc-x',
+      transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'uuid-a', quantity: 1, price: 150, sum: 150 }],
+    })
+    expect(parsed.lines[0].sumKopecks).toBe(15000)
+  })
+})
+
+describe('P02: бэкфилл', () => {
+  it('чека с двумя позициями достаточно для двух строк', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-sell-1', SELL_DOC)
+    const r = backfillSalesLines(d, { dryRun: false })
+    expect(r).toMatchObject({ docsScanned: 1, docsSkipped: 0, linesUpserted: 2, linesSkipped: 0, errors: [] })
+    expect(rows(d)).toHaveLength(2)
+    expect(rows(d)[0].closed_at).toBe(CLOSED)
+  })
+
+  it('dryRun считает, но ничего не пишет', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-sell-1', SELL_DOC)
+    const r = backfillSalesLines(d, { dryRun: true })
+    expect(r).toMatchObject({ dryRun: true, docsScanned: 1, linesUpserted: 2, linesSkipped: 0 })
+    expect(rows(d)).toHaveLength(0)
+  })
+
+  it('повторный бэкфилл добавляет 0 строк', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-sell-1', SELL_DOC)
+    backfillSalesLines(d, { dryRun: false })
+    const again = backfillSalesLines(d, { dryRun: false })
+    expect(again).toMatchObject({ docsScanned: 1, linesUpserted: 0, linesSkipped: 2 })
+    expect(rows(d)).toHaveLength(2)
+  })
+
+  it('повторный dryRun после записи показывает 0 новых', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-sell-1', SELL_DOC)
+    backfillSalesLines(d, { dryRun: false })
+    const dry = backfillSalesLines(d, { dryRun: true })
+    expect(dry).toMatchObject({ linesUpserted: 0, linesSkipped: 2 })
+  })
+
+  it('битый wl_json — ошибка в списке, остальные чеки обрабатываются', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-broken', SELL_DOC, { raw: '{not json' })
+    addDoc(d, 'doc-sell-1', SELL_DOC)
+    const r = backfillSalesLines(d, { dryRun: false })
+    expect(r.docsScanned).toBe(2)
+    expect(r.docsSkipped).toBe(1)
+    expect(r.linesUpserted).toBe(2)
+    expect(r.errors).toEqual([{ docId: 'doc-broken', error: 'bad_json' }])
+    expect(rows(d).map((x) => x.doc_id)).toEqual(['doc-sell-1', 'doc-sell-1'])
+  })
+
+  it('фильтр по периоду и limit', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-old', { ...SELL_DOC, uuid: 'doc-old' }, { closedAt: 1000 })
+    addDoc(d, 'doc-sell-3', { ...SELL_DOC, uuid: 'doc-sell-3' }, { closedAt: CLOSED })
+    const onlyNew = backfillSalesLines(d, { dryRun: false, fromMs: CLOSED - 1 })
+    expect(onlyNew.docsScanned).toBe(1)
+    expect(rows(d).every((x) => x.doc_id === 'doc-sell-3')).toBe(true)
+
+    const limited = backfillSalesLines(d, { dryRun: true, limit: 1 })
+    expect(limited.docsScanned).toBe(1)
+  })
+
+  it('чек без позиций не падает и считается пропущенным', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-empty', { uuid: 'doc-empty', type: 'SELL', transactions: [] })
+    const r = backfillSalesLines(d, { dryRun: false })
+    expect(r).toMatchObject({ docsScanned: 1, docsSkipped: 1, linesUpserted: 0 })
+  })
+
+  it('other-типы и не-PROCESSED чеки не берутся', () => {
+    const d = makeDocsDb()
+    addDoc(d, 'doc-sell-1', SELL_DOC, { status: 'FAILED' })
+    const r = backfillSalesLines(d, { dryRun: false })
+    expect(r.docsScanned).toBe(0)
+  })
+})

@@ -87,20 +87,54 @@ export function moneyScaleForStore(db: Database.Database, storeUuid: string): 'r
   }
 }
 
-function amountKopecks(doc: Record<string, unknown>, txs: Tx[], scale: 'rub' | 'kopecks' | 'auto' = 'auto'): number {
-  /**
-   * Evotor money scale is store-dependent:
-   * - cloud / some stores: price=15000 for 150.00 RUB (already kopecks)
-   * - some physical stores: price=150 for 150 RUB (rubles)
-   * Detect by REGISTER_POSITION unit price: >= 1000 ⇒ already kopecks.
-   */
-  const positions = txs.filter((tx) => {
+/**
+ * Позиции продажи в чеке. Один фильтр на весь контур (лояльность, склад, отчётные продажи):
+ * если он изменится, суммы и списание поменяются синхронно.
+ */
+export function positionsOf(txs: Tx[]): Tx[] {
+  return txs.filter((tx) => {
     const t = String(tx.type ?? '')
     return t === 'REGISTER_POSITION' || t === 'POSITION' || productUuid(tx) != null
   })
+}
+
+/**
+ * Деньги документа уже в копейках?
+ *
+ * Evotor money scale is store-dependent:
+ * - cloud / some stores: price=15000 for 150.00 RUB (already kopecks)
+ * - some physical stores: price=150 for 150 RUB (rubles)
+ * Detect by REGISTER_POSITION unit price: >= 1000 ⇒ already kopecks.
+ * Явная настройка точки (`moneyScaleForStore`) главнее эвристики.
+ */
+export function docUsesKopecks(positions: Tx[], scale: 'rub' | 'kopecks' | 'auto' = 'auto'): boolean {
+  if (scale === 'kopecks') return true
+  if (scale === 'rub') return false
   const unitPrices = positions.map((tx) => number(tx.price ?? tx.resultPrice ?? tx.result_price)).filter((p) => p > 0)
-  // Явная настройка точки главнее эвристики: «≥1000» ломается на дорогих позициях в рублях.
-  const alreadyKopecks = scale === 'kopecks' ? true : scale === 'rub' ? false : unitPrices.some((p) => p >= 1000)
+  return unitPrices.some((p) => p >= 1000)
+}
+
+/**
+ * Сумма одной позиции в копейках тем же масштабом, что и весь чек.
+ * Нужна отчётам продаж (`sales_lines`): считать масштаб по-своему нельзя — получится «выручка ×100».
+ */
+export function positionSumKopecks(tx: Tx, alreadyKopecks: boolean): number {
+  const raw = number(tx.resultSum ?? tx.result_sum ?? tx.sum ?? 0)
+  const sum = raw > 0
+    ? raw
+    : number(tx.price ?? tx.resultPrice ?? tx.result_price) * number(tx.quantity ?? tx.qty ?? 0)
+  return Math.round(alreadyKopecks ? sum : sum * 100)
+}
+
+/** Название позиции для снимка `sales_lines.name_snapshot`. */
+export function positionName(tx: Tx): string | null {
+  const value = tx.commodityName ?? tx.commodity_name ?? tx.productName ?? tx.name
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function amountKopecks(doc: Record<string, unknown>, txs: Tx[], scale: 'rub' | 'kopecks' | 'auto' = 'auto'): number {
+  const positions = positionsOf(txs)
+  const alreadyKopecks = docUsesKopecks(positions, scale)
 
   const body = obj(doc.body)
   const candidates = [
@@ -265,7 +299,11 @@ function cupsForDocument(db: Database.Database, storeUuid: string, txs: Tx[]): n
 }
 
 /** Pure helpers, exported so tests exercise the real code (not copies). */
-export const sellInternals = { documentIdOf, productUuid, number, amountKopecks, transactions, getSc, cupsForDocument, qty, baseDocumentIdOf }
+export const sellInternals = {
+  documentIdOf, productUuid, number, amountKopecks, transactions, getSc, cupsForDocument, qty, baseDocumentIdOf,
+  // P02: тот же разбор позиций и денег для отчётных продаж (sales_lines).
+  positionsOf, docUsesKopecks, positionSumKopecks, positionName,
+}
 
 export function handleSell(db: Database.Database, storeUuid: string, doc: Record<string, unknown>): { processed: boolean; reason?: string } {
   const docId = documentIdOf(doc)

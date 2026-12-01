@@ -1,4 +1,5 @@
 import { adminAssignments } from './assignments'
+import { adminSalesLines } from './salesLinesRoutes'
 import { adminConsole } from './console'
 import { staffAdminRoutes } from '../staff/adminRoutes'
 import { appUsersAdmin } from '../staff/appUsersAdmin'
@@ -2156,6 +2157,7 @@ export const adminRoutes = new Hono()
   .route('/', adminEvotorTokens)
 
 adminRoutes.route('/', adminAssignments)
+adminRoutes.route('/', adminSalesLines) // P02: ручной бэкфилл отчётных продаж (/sales-lines/backfill)
 adminRoutes.route('/', adminAnalytics)
 adminRoutes.route('/', adminAi)
 adminRoutes.route('/', adminConsole)

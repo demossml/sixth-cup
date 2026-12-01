@@ -16,6 +16,8 @@
  * Вызовов из hot path (PollService/StockHandler/routes) на этом шаге нет — это отдельные промпты.
  */
 
+import { moneyScaleForStore, sellInternals } from '../../integrations/evotor/processing/SellHandler'
+
 type Db = {
   prepare: (sql: string) => {
     get: (...args: unknown[]) => Record<string, unknown> | undefined
@@ -189,4 +191,151 @@ export function upsertSalesLinesFromSellDoc(
     })
     return { inserted, skipped, total }
   })
+}
+
+/* ─────────────── P02: разбор документа и бэкфилл ─────────────── */
+
+export type ParsedDocLines = {
+  docId: string | null
+  /** Позиции в том виде, в котором их ждёт `upsertSalesLinesFromSellDoc`. */
+  lines: SellDocLine[]
+}
+
+/**
+ * Позиции чека для отчётных продаж — **тем же** разбором, что у лояльности и склада:
+ * `sellInternals` (фильтр позиций, uuid, количество, название) + масштаб денег точки
+ * (`moneyScaleForStore` / `docUsesKopecks`). Второго парсера здесь нет намеренно.
+ */
+export function salesLinesFromDocument(
+  db: Db,
+  storeUuid: string,
+  doc: Record<string, unknown>,
+): ParsedDocLines {
+  const txs = sellInternals.transactions(doc)
+  const positions = sellInternals.positionsOf(txs)
+  const alreadyKopecks = sellInternals.docUsesKopecks(positions, moneyScaleForStore(db as never, storeUuid))
+  const lines = positions
+    .map((tx) => ({
+      evotorProductUuid: sellInternals.productUuid(tx),
+      qty: sellInternals.qty(tx),
+      sumKopecks: sellInternals.positionSumKopecks(tx, alreadyKopecks),
+      nameSnapshot: sellInternals.positionName(tx),
+    }))
+    // Позиции без количества — не продажа (нулевая строка/удалённая позиция).
+    .filter((l) => l.qty > 0)
+  return { docId: sellInternals.documentIdOf(doc), lines }
+}
+
+export type BackfillError = { docId: string; error: string }
+
+export type BackfillResult = {
+  dryRun: boolean
+  docsScanned: number
+  docsSkipped: number
+  linesUpserted: number
+  linesSkipped: number
+  errors: BackfillError[]
+}
+
+/** Сколько ошибок хранить в ответе: остальные попадают только в счётчик. */
+const MAX_REPORTED_ERRORS = 10
+
+/**
+ * Бэкфилл `sales_lines` из уже сохранённых чеков (`evotor_docs.wl_json`).
+ *
+ * Идемпотентен: повторный прогон не создаёт дублей (UNIQUE + `INSERT OR IGNORE`).
+ * `dryRun: true` — считает, что было бы записано, ничего не меняя.
+ * Ошибка разбора одного документа не останавливает остальные: она попадает в `errors`.
+ *
+ * Вызывается только вручную (админ-эндпоинт), из hot path не вызывается.
+ */
+export function backfillSalesLines(
+  db: Db,
+  opts: { fromMs?: number | null; toMs?: number | null; dryRun?: boolean; limit?: number } = {},
+): BackfillResult {
+  ensureSalesLinesTable(db)
+  const dryRun = opts.dryRun !== false // безопасное поведение по умолчанию
+  const limit = Math.min(50_000, Math.max(1, Number(opts.limit) || 5_000))
+  const where: string[] = [`type='SELL'`, `status='PROCESSED'`, `wl_json IS NOT NULL`]
+  const args: unknown[] = []
+  if (opts.fromMs != null && Number.isFinite(Number(opts.fromMs))) {
+    where.push('close_date_ms >= ?')
+    args.push(Number(opts.fromMs))
+  }
+  if (opts.toMs != null && Number.isFinite(Number(opts.toMs))) {
+    where.push('close_date_ms <= ?')
+    args.push(Number(opts.toMs))
+  }
+  const docs = db
+    .prepare(
+      `SELECT store_uuid AS storeUuid, doc_id AS docId, close_date_ms AS closeMs, wl_json AS wlJson
+         FROM evotor_docs
+        WHERE ${where.join(' AND ')}
+        ORDER BY close_date_ms ASC
+        LIMIT ?`,
+    )
+    .all(...args, limit) as { storeUuid: string; docId: string; closeMs: number | null; wlJson: string }[]
+
+  const result: BackfillResult = {
+    dryRun,
+    docsScanned: docs.length,
+    docsSkipped: 0,
+    linesUpserted: 0,
+    linesSkipped: 0,
+    errors: [],
+  }
+  const existsStmt = db.prepare(
+    `SELECT 1 AS x FROM sales_lines WHERE store_uuid=? AND doc_id=? AND evotor_product_uuid=? LIMIT 1`,
+  )
+
+  for (const row of docs) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(String(row.wlJson))
+    } catch {
+      result.docsSkipped += 1
+      if (result.errors.length < MAX_REPORTED_ERRORS) {
+        result.errors.push({ docId: String(row.docId), error: 'bad_json' })
+      }
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      result.docsSkipped += 1
+      if (result.errors.length < MAX_REPORTED_ERRORS) {
+        result.errors.push({ docId: String(row.docId), error: 'not_an_object' })
+      }
+      continue
+    }
+    try {
+      const storeUuid = String(row.storeUuid)
+      const { lines } = salesLinesFromDocument(db, storeUuid, parsed as Record<string, unknown>)
+      if (!lines.length) {
+        result.docsSkipped += 1
+        continue
+      }
+      if (dryRun) {
+        lines.forEach((line, index) => {
+          const key = String(line.evotorProductUuid ?? '').trim() || `noid:${index}`
+          const already = existsStmt.get(storeUuid, String(row.docId), key)
+          if (already) result.linesSkipped += 1
+          else result.linesUpserted += 1
+        })
+        continue
+      }
+      const applied = upsertSalesLinesFromSellDoc(db, {
+        storeUuid,
+        docId: String(row.docId),
+        closedAt: row.closeMs == null ? null : Number(row.closeMs),
+        lines,
+      })
+      result.linesUpserted += applied.inserted
+      result.linesSkipped += applied.skipped
+    } catch (e) {
+      result.docsSkipped += 1
+      if (result.errors.length < MAX_REPORTED_ERRORS) {
+        result.errors.push({ docId: String(row.docId), error: String((e as Error)?.message ?? e).slice(0, 200) })
+      }
+    }
+  }
+  return result
 }
