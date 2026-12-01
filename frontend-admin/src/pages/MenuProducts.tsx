@@ -9,6 +9,8 @@ import { FIELD_LABEL, filterProducts, showChangeValue, sortProducts, syncState, 
 import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
+import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
+import type { TechCardLike } from '../lib/techCardSummary'
 import { setParams } from '../lib/query'
 import { Badge, Banner, Button, Card, Check, ConfirmDialog, DataTable, Drawer, ErrorBox, Field, Input, Select, Spinner, Tabs, Toggle, useToast } from '../ui/kit'
 import type { Column } from '../ui/kit'
@@ -770,6 +772,9 @@ export default function MenuProducts() {
   const milkSchemes = useApi<{ schemes: MilkScheme[] }>('/milk-schemes')
   const choiceSchemes = useApi<{ schemes: ChoiceScheme[] }>('/choice-schemes')
   const volumeSchemes = useApi<{ schemes: VolumeScheme[] }>('/volume-schemes')
+  // P05: «техкарта / фудкост / маржа» — только чтение существующего расчёта себестоимости.
+  // Ошибка/пустота здесь не должна мешать каталогу: колонка показывает «—».
+  const techCards = useApi<{ cards: TechCardLike[] }>('/cost/tech-cards')
   const { stores: syncStores } = useSyncStores()
   const tab = (sp.get('tab') ?? 'all') as MenuTab
   const q = sp.get('q') ?? ''
@@ -784,6 +789,7 @@ export default function MenuProducts() {
 
   const all = products.data?.products ?? []
   const categories = cats.data?.categories ?? []
+  const cardByProduct = useMemo(() => techCardsByProduct(techCards.data?.cards), [techCards.data])
   const counts = useMemo(() => tabCounts(all), [all])
   const rows = useMemo(
     () => sortProducts(filterProducts(all, { tab, q, categoryId: group === 'all' ? 'all' : Number(group) }), sort.key, sort.dir),
@@ -838,6 +844,17 @@ export default function MenuProducts() {
       render: (p) => <span onClick={(e) => e.stopPropagation()}><Toggle checked={!!p.available} disabled={busyId === p.id} label={`В продаже: ${p.name}`} onChange={(v) => quick(p, { available: v })} /></span>,
     },
     { key: 'cup', header: 'Чашка', hideOnPhone: true, render: (p) => (p.countsAsCup ? <Badge tone="brand" icon={false}>считается</Badge> : <span className="text-ink-tertiary">нет</span>) },
+    {
+      // P05: данные уже считает сервер (`/cost/tech-cards`); клиент ничего не пересчитывает.
+      // Нет карты/цены — «—», это норма, а не ошибка.
+      key: 'techcard', header: 'Техкарта · фудкост', hideOnPhone: true,
+      render: (p) => {
+        const b = techCardBadge(cardByProduct.get(p.id))
+        return b.hasCard
+          ? <span title={b.title}><Badge tone={b.tone === 'ok' ? 'ok' : b.tone === 'warn' ? 'warn' : 'neutral'} icon={false}>{b.label}</Badge></span>
+          : <span title={b.title} className="text-ink-tertiary">—</span>
+      },
+    },
     { key: 'sync', header: 'Касса', render: (p) => { const s = SYNC[syncState(p)]; return <Badge tone={s.tone}>{s.label}</Badge> } },
     {
       key: 'act', header: '', align: 'right',
