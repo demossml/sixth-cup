@@ -7,7 +7,7 @@ import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
-import { consumeFefo } from './stockFefo'
+import { consumeFefo, hasMovementCostColumns } from './stockFefo'
 
 const now = () => Date.now()
 
@@ -732,6 +732,8 @@ export const adminStock = new Hono()
       }[]
     if (!lines.length) throw bad('Нет строк накладной', 400)
     const t = now()
+    // Колонки стоимости появились в миграции 081; на старой базе пишем как раньше.
+    const movementCost = hasMovementCostColumns(db)
     db.transaction(() => {
       for (const l of lines) {
         const b = db
@@ -753,10 +755,18 @@ export const adminStock = new Hono()
           )
         const batchId = Number(b.lastInsertRowid)
         db.prepare(`UPDATE purchase_invoice_lines SET batch_id=? WHERE id=?`).run(batchId, l.id)
-        db.prepare(
-          `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at)
-           VALUES(?,?,?,?,'purchase_in','purchase_invoice',?,?,?)`,
-        ).run(l.stockItemId, batchId, inv.storeUuid, l.qty, id, 'Приход по накладной', t)
+        // P08: стоимость в самом движении — из цены строки накладной (cogs со знаком qty).
+        if (movementCost) {
+          db.prepare(
+            `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at, unit_cost_kop, cogs_kop)
+             VALUES(?,?,?,?,'purchase_in','purchase_invoice',?,?,?,?,?)`,
+          ).run(l.stockItemId, batchId, inv.storeUuid, l.qty, id, 'Приход по накладной', t, Math.round(l.unitCostKop), Math.round(l.unitCostKop * l.qty))
+        } else {
+          db.prepare(
+            `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at)
+             VALUES(?,?,?,?,'purchase_in','purchase_invoice',?,?,?)`,
+          ).run(l.stockItemId, batchId, inv.storeUuid, l.qty, id, 'Приход по накладной', t)
+        }
         // F4: история цен — из неё живёт средневзвешенная себестоимость техкарт.
         db.prepare(
           `INSERT INTO stock_item_cost_history(stock_item_id, at, cost_kop, source, ref_id)

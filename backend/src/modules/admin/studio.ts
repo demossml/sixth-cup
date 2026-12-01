@@ -914,7 +914,24 @@ export const adminStudio = new Hono()
       const avgCost = one<{ c: number }>(
         `SELECT CASE WHEN SUM(qty_left)>0 THEN SUM(qty_left*unit_cost_kop)/SUM(qty_left) ELSE 0 END c FROM stock_batches WHERE stock_item_id=? AND qty_left>0`, id)?.c ?? 0
       const lastCost = one<{ c: number }>(`SELECT unit_cost_kop c FROM purchase_invoice_lines WHERE stock_item_id=? ORDER BY id DESC LIMIT 1`, id)?.c ?? 0
-      return { ...it, total: stockQty(id), byStore, consumed24, lastCount, batches, avgCostKop: Math.round(Number(avgCost)) || Number(lastCost) }
+      // P08: оценка остатка в копейках по партиям + честный признак «цена известна».
+      // Излишки инвентаризации создаются с unit_cost_kop=0, поэтому ненулевой суммы мало:
+      // показываем `costKnown`, чтобы UI не выдавал ноль за «бесплатный склад».
+      const value = one<{ v: number; priced: number }>(
+        `SELECT COALESCE(SUM(qty_left*unit_cost_kop),0) v,
+                COALESCE(SUM(CASE WHEN unit_cost_kop>0 THEN 1 ELSE 0 END),0) priced
+           FROM stock_batches WHERE stock_item_id=? AND qty_left>0`, id)
+      return {
+        ...it,
+        total: stockQty(id),
+        byStore,
+        consumed24,
+        lastCount,
+        batches,
+        avgCostKop: Math.round(Number(avgCost)) || Number(lastCost),
+        stockValueKop: Math.round(Number(value?.v) || 0),
+        costKnown: Number(value?.priced) > 0,
+      }
     })
     // Признаки того, что учёт склада вообще запущен: без приходов нулевые остатки —
     // это не «пропажа», а отсутствие документов (аудит 14.11.2026).
