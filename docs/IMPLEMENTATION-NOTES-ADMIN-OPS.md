@@ -273,7 +273,7 @@ curl -s -X POST https://admin.67coffee.ru/api/admin/sales-lines/backfill \
 
 ## P04 — Верификация `sales_lines` и регресс склада
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `ad0d625` — `test(admin-ops): P04 verify sales_lines numbers and stock regression`
 **Новых колонок и UI нет.** Код изменён только в тестах (один новый тест сверки на фикстуре).
 
 ### Регресс склада и кассового контура: **НЕТ**
