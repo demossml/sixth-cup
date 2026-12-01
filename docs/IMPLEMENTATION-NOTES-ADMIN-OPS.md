@@ -136,7 +136,7 @@ npx tsc --noEmit                                                  → без о�
 
 ## P02 — Бэкфилл `sales_lines` из `evotor_docs.wl_json`
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `d0ecca7` — `feat(admin-ops): P02 sales_lines backfill from stored receipts`
 
 ### Что сделано
 
