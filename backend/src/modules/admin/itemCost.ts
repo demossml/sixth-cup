@@ -1,0 +1,81 @@
+/**
+ * Учётная цена ОДНОЙ позиции склада — без новой модели себестоимости.
+ *
+ * Зачем отдельный модуль: инвентаризация (излишек) и склад должны брать цену из того же
+ * расчёта, что «Себестоимость» и техкарты (`weightedCostKop` + окно `priceWindowStart`
+ * от последней полной инвентаризации). Импортировать `costTechCards` из `stock.ts` нельзя —
+ * там встречный импорт (`stockItemLinks`), получился бы цикл модулей; поэтому общий расчёт
+ * для одной позиции живёт здесь и используется обеими сторонами.
+ *
+ * Значения возвращаются как есть: `costKop: null` означает «цены нет» (нет накладных,
+ * нет истории, ручная цена не задана). Ноль вместо null не подставляем — это разные вещи.
+ */
+import type Database from 'better-sqlite3'
+import { priceWindowStart, weightedCostKop } from './costCalc'
+import type { PricePoint, PurchasePoint, UnitCost } from './costCalc'
+
+const DAY_MS = 24 * 3600_000
+
+/** Дата последней ПОЛНОЙ проведённой инвентаризации (тот же критерий, что в costTechCards). */
+export function lastFullInventoryAt(db: Database.Database): number | null {
+  try {
+    const row = db
+      .prepare(`SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full'`)
+      .get() as { at: number | null } | undefined
+    return row?.at ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Учётная цена позиции (копейки за базовую единицу).
+ * `windowDays` — как у `unitCostMap` в техкартах: 90 дней или с последней полной инвентаризации.
+ */
+export function itemCostKop(
+  db: Database.Database,
+  stockItemId: number,
+  opts: { at?: number; windowDays?: number } = {},
+): UnitCost {
+  const at = Number(opts.at ?? Date.now())
+  const windowDays = Number(opts.windowDays ?? 90)
+  const since = priceWindowStart(at, lastFullInventoryAt(db), windowDays)
+
+  let purchases: PurchasePoint[] = []
+  try {
+    purchases = (
+      db
+        .prepare(
+          `SELECT i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
+             FROM purchase_invoice_lines l
+             JOIN purchase_invoices i ON i.id = l.invoice_id
+            WHERE i.status = 'posted' AND i.posted_at >= ? AND l.stock_item_id = ?`,
+        )
+        .all(since, stockItemId) as PurchasePoint[]
+    ).map((p) => ({ at: Number(p.at), qty: Number(p.qty), unitCostKop: Number(p.unitCostKop) }))
+  } catch {
+    purchases = []
+  }
+
+  let history: PricePoint[] = []
+  let manualKop: number | null = null
+  let priceMode: 'auto' | 'manual' = 'auto'
+  try {
+    history = (
+      db
+        .prepare('SELECT at, cost_kop AS costKop, source FROM stock_item_cost_history WHERE stock_item_id = ?')
+        .all(stockItemId) as PricePoint[]
+    ).filter((p) => p.source !== 'manual')
+    const item = db
+      .prepare('SELECT manual_cost_kop AS manualCostKop, price_mode AS priceMode FROM stock_items WHERE id = ?')
+      .get(stockItemId) as { manualCostKop: number | null; priceMode: 'auto' | 'manual' } | undefined
+    manualKop = item?.manualCostKop == null ? null : Number(item.manualCostKop)
+    priceMode = item?.priceMode === 'manual' ? 'manual' : 'auto'
+  } catch {
+    /* старые базы без истории цен — считаем по накладным */
+  }
+
+  return weightedCostKop(purchases, { since, history, manualKop, priceMode })
+}
+
+export const itemCostInternals = { DAY_MS }

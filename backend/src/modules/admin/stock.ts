@@ -8,6 +8,8 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { consumeFefo, hasMovementCostColumns } from './stockFefo'
+import { itemCostKop } from './itemCost'
+import { log } from '../../lib/logBuffer'
 
 const now = () => Date.now()
 
@@ -1016,6 +1018,8 @@ export const adminStock = new Hono()
     if (!lines.length) throw bad('В документе нет строк', 400)
     if (lines.some((l) => l.factQty == null)) throw bad('Заполните факт по всем строкам', 400)
     const t = now()
+    // Колонки стоимости (миграция 081) могут отсутствовать на старой базе.
+    const movementCost = hasMovementCostColumns(db)
     db.transaction(() => {
       // Захват статуса: защищает от двойного проведения (D-11).
       const claimed = db
@@ -1034,16 +1038,35 @@ export const adminStock = new Hono()
         if (Math.abs(delta) < 1e-6) continue
         if (delta > 0) {
           // Излишек: партия + движение, привязанное к ней (Q-09).
+          // P09: цена излишка = учётная цена позиции (тот же расчёт, что в себестоимости).
+          // Раньше писали 0, из-за чего излишек обнулял оценку остатка. Нет цены — 0 + предупреждение.
+          const costKop = itemCostKop(db, l.stockItemId, { at: t }).costKop
+          const unitCost = costKop != null && Number.isFinite(costKop) && costKop > 0 ? Math.round(costKop) : 0
+          if (!unitCost) {
+            log.warn('inventory surplus without known cost', {
+              doc: id,
+              item: l.stockItemId,
+              qty: delta,
+            })
+          }
           const b = db
             .prepare(
               `INSERT INTO stock_batches(stock_item_id, store_uuid, lot_code, qty_in, qty_left, unit_cost_kop, expires_at, source_type, source_id, created_at)
-               VALUES(?,?,NULL,?,?,0,NULL,'inventory',?,?)`,
+               VALUES(?,?,NULL,?,?,?,NULL,'inventory',?,?)`,
             )
-            .run(l.stockItemId, doc.storeUuid, delta, delta, id, t)
-          db.prepare(
-            `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at)
-             VALUES(?,?,?,?,'inventory_adj','inventory',?,?,?)`,
-          ).run(l.stockItemId, Number(b.lastInsertRowid), doc.storeUuid, delta, id, 'Инвентаризация', t)
+            .run(l.stockItemId, doc.storeUuid, delta, delta, unitCost, id, t)
+          const batchId = Number(b.lastInsertRowid)
+          if (movementCost) {
+            db.prepare(
+              `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at, unit_cost_kop, cogs_kop)
+               VALUES(?,?,?,?,'inventory_adj','inventory',?,?,?,?,?)`,
+            ).run(l.stockItemId, batchId, doc.storeUuid, delta, id, 'Инвентаризация', t, unitCost || null, unitCost ? Math.round(unitCost * delta) : null)
+          } else {
+            db.prepare(
+              `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at)
+               VALUES(?,?,?,?,'inventory_adj','inventory',?,?,?)`,
+            ).run(l.stockItemId, batchId, doc.storeUuid, delta, id, 'Инвентаризация', t)
+          }
           continue
         }
         consumeFefo(db, {
