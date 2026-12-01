@@ -210,7 +210,7 @@ curl -s -X POST https://admin.67coffee.ru/api/admin/sales-lines/backfill \
 
 ## P03 — Live-запись `sales_lines` из StockHandler (изолированно)
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `ad077d2` — `feat(admin-ops): P03 record sales_lines from the SELL pipeline`
 
 ### Точка вызова (file:line)
 
