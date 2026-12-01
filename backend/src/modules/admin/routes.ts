@@ -1,5 +1,6 @@
 import { adminAssignments } from './assignments'
 import { adminSalesLines } from './salesLinesRoutes'
+import { adminStockItemCard } from './stockItemCard'
 import { adminConsole } from './console'
 import { staffAdminRoutes } from '../staff/adminRoutes'
 import { appUsersAdmin } from '../staff/appUsersAdmin'
@@ -2158,6 +2159,7 @@ export const adminRoutes = new Hono()
 
 adminRoutes.route('/', adminAssignments)
 adminRoutes.route('/', adminSalesLines) // P02: ручной бэкфилл отчётных продаж (/sales-lines/backfill)
+adminRoutes.route('/', adminStockItemCard) // P07: карточка позиции учёта (/stock/items/:id/movements|usage)
 adminRoutes.route('/', adminAnalytics)
 adminRoutes.route('/', adminAi)
 adminRoutes.route('/', adminConsole)

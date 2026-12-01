@@ -7,6 +7,7 @@ import {
   ErrorBox, Skeleton, Tabs, useToast, cx, ConfirmDialog,
 } from '../ui/kit'
 import { AlertTriangle, Clock, Plus, RefreshCw } from 'lucide-react'
+import { StockItemCard } from '../components/stock/StockItemCard'
 import { HelpLink } from '../components/HelpLink'
 import { csvName, downloadCsv } from '../lib/csv'
 import { deactivatedHint, entityStatusLabel } from '../lib/format'
@@ -48,6 +49,8 @@ export default function Stock() {
   const toast = useToast()
   const navigate = useNavigate()
   const [tab, setTab] = useState<'balances' | 'expiry' | 'items' | 'norms' | 'recipes' | 'writeoffs' | 'risk'>('balances')
+  // P07: read-only карточка позиции (остатки/партии · движения · где используется).
+  const [cardItem, setCardItem] = useState<{ id: number; name: string } | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<'raw' | 'unit'>('raw')
@@ -288,6 +291,9 @@ export default function Stock() {
         </Card>
       )}
 
+      {/* P07: карточка позиции учёта — только чтение (движения, партии, где используется). */}
+      <StockItemCard item={cardItem} onClose={() => setCardItem(null)} />
+
       <ConfirmDialog
         open={!!itemDel}
         danger
@@ -416,6 +422,14 @@ export default function Stock() {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {levelBadge(it.level)}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Открыть карточку позиции ${it.name}`}
+                      onClick={() => setCardItem({ id: Number(it.id), name: it.name })}
+                    >
+                      Карточка
+                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"
