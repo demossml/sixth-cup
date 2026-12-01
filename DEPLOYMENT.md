@@ -112,6 +112,43 @@ Backend по заголовку `Host`:
 - начинается с `admin.` **или** равен `ADMIN_HOST` → `frontend-admin/dist`  
 - иначе → `frontend/dist`
 
+## Кэш статики PWA (обновление после деплоя)
+
+Заголовки ставит **сам backend** (`backend/src/lib/staticCache.ts`, раздача `dist` в `app.ts`),
+Caddy их не переписывает. Правило специально для того, чтобы после выкладки гость получал новый
+интерфейс **без** «очистить кэш»:
+
+| Путь | `Cache-Control` | Почему |
+|---|---|---|
+| `/sw.js`, `/push-sw.js`, `/workbox-*.js` | `no-cache` | через них приходит обновление: с `max-age=86400` новый service worker не подхватывался сутки |
+| `/index.html`, SPA-маршруты | `no-cache` | оболочка ссылается на новые хэши ассетов |
+| `/assets/*`, любые файлы с хэшем в имени | `public, max-age=31536000, immutable` | имя меняется вместе с содержимым |
+| `/manifest.webmanifest` | `public, max-age=3600` | меняется редко, но и сутки ждать не нужно |
+| `/uploads/*` (имя `<время>-<random>-<hash>.<ext>`) | `public, max-age=31536000, immutable` | новое фото = новое имя |
+| остальные файлы в корне (`icon-192.png` и т.п.) | `public, max-age=86400` | без хэша в имени |
+
+Проверка после деплоя:
+
+```bash
+curl -sI https://app.67coffee.ru/sw.js | grep -i cache-control      # no-cache
+curl -sI https://app.67coffee.ru/ | grep -i cache-control           # no-cache
+curl -sI "https://app.67coffee.ru/assets/$(ls frontend/dist/assets | grep '^index-.*\.js$' | head -1)" \
+  | grep -i cache-control                                            # … immutable
+```
+
+Если когда-нибудь статика будет отдаваться напрямую Caddy, эквивалент:
+
+```caddyfile
+app.example.com {
+  encode zstd gzip
+  @sw path /sw.js /push-sw.js /workbox-*.js
+  header @sw Cache-Control "no-cache"
+  @imm path /assets/* /uploads/*
+  header @imm Cache-Control "public, max-age=31536000, immutable"
+  reverse_proxy 127.0.0.1:3000
+}
+```
+
 ## Caddy
 
 ```text

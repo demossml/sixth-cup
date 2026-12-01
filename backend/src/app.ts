@@ -5,6 +5,7 @@ import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
 import { HTTPException } from 'hono/http-exception'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { cacheControlForFile, cacheControlForUpload } from './lib/staticCache'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
@@ -119,7 +120,8 @@ app.get('/uploads/:file', async (c) => {
     : ext === 'webm' ? 'video/webm'
     : 'image/jpeg'
   const size = statSync(path).size
-  const cache = 'public, max-age=86400'
+  // Имя файла уникально (время + random + хэш) → содержимое неизменяемо, можно кэшировать на год.
+  const cache = cacheControlForUpload(file)
   const range = c.req.header('range')
   if (range) {
     const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
@@ -252,12 +254,8 @@ if (!config.isDev) {
         mp4: 'video/mp4',
         webm: 'video/webm',
       }
-      const isHashedAsset =
-        rel.startsWith('assets/') || /-[a-f0-9]{8,}\.[a-z0-9]+$/i.test(rel.split('/').pop() || '')
-      const cache =
-        ext === 'html' ? 'no-cache'
-        : isHashedAsset ? 'public, max-age=31536000, immutable'
-        : 'public, max-age=86400'
+      // sw.js и воркбокс — no-cache: иначе новый service worker не подхватится (сутки старого UI).
+      const cache = cacheControlForFile(rel)
       return new Response(data, {
         headers: {
           'Content-Type': types[ext ?? ''] ?? 'application/octet-stream',

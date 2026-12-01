@@ -36,12 +36,37 @@ export default defineConfig({
         globIgnores: ['**/GamePage*.js', '**/phaser*.js', '**/alpaca/**/*.js'],
         // Новые иконки/лого: старые записи precache удаляем при обновлении SW.
         cleanupOutdatedCaches: true,
+        // Новый воркер активируется сразу и забирает открытые вкладки: иначе обновление ждёт,
+        // пока гость закроет все окна, и «после деплоя нужно чистить кэш».
+        skipWaiting: true,
+        clientsClaim: true,
         navigateFallback: '/index.html',
         // /barista/* — отдельное приложение (интерфейс бариста). Без этого service worker гостевой
         // PWA подменял бы экран очереди гостевым index.html у тех, кто установил PWA.
         navigateFallbackDenylist: [/^\/api\//, /^\/barista(\/|$)/],
         // Обработчик push живёт отдельным файлом: подписка и показ уведомления «заказ готов».
         importScripts: ['push-sw.js'],
+        /**
+         * Картинки и видео из `/uploads`: имя файла уникально при загрузке (время + random + хэш),
+         * поэтому содержимое по одному URL не меняется — берём из кэша, в сеть не ходим.
+         *
+         * `/api/*` намеренно НЕ кэшируем в service worker: каталог меню живёт в IndexedDB
+         * (`directory:v2:<storeId>`), заказы/оплата — только сеть. Два кэша разъехались бы.
+         */
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
+              sameOrigin && url.pathname.startsWith('/uploads/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'uploads-v1',
+              expiration: { maxEntries: 500, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              // Range-запросы видео иначе не совпадают с кэшем — это ожидаемо, они пойдут в сеть.
+              matchOptions: { ignoreSearch: true },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
     }),
   ],
