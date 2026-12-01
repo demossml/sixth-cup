@@ -79,7 +79,7 @@ SQL
 
 ## P01 — Хелперы записи `sales_lines` (без вызова из Poll/Stock)
 
-**Коммит:** см. `git log --grep="P01"` (hash дописан в конце секции).
+**Коммит:** `c08f2bf` — `feat(admin-ops): P01 sales_lines write helpers (not wired yet)`
 
 ### Что сделано
 
