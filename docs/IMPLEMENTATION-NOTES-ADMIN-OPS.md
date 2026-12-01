@@ -738,7 +738,7 @@ cd frontend-admin && npx vite build → успешно
 
 ## P11 — `write_off_mode` реально влияет на списание (feature-flag)
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `906eb3f` — `feat(admin-ops): P11 honour product write-off mode behind a flag`
 **По умолчанию флаг выключен** — поведение списания изменяется только при `STOCK_RESPECT_WRITE_OFF_MODE=1`.
 
 ### Что хранится в `product_recipe_modes.mode`
