@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Database = require('better-sqlite3')
 import { applyStockForDocument } from '../integrations/evotor/processing/StockHandler'
-import { ensureSalesLinesTable } from '../modules/admin/salesLines'
+import { backfillSalesLines, ensureSalesLinesTable } from '../modules/admin/salesLines'
 
 const STORE = 'evotor-store-live'
 const DOC_ID = 'doc-live-1'
@@ -154,5 +154,50 @@ describe('P03: ошибка отчёта не ломает склад', () => {
     })
     expect(res.kind).toBe('payback')
     expect(salesRows(db)).toHaveLength(0)
+  })
+})
+
+describe('P04: сверка цифр на фикстуре (live + backfill)', () => {
+  it('COUNT(*) и SUM(sum_kopecks) по дню сходятся с wl_json', () => {
+    const db = makeDb()
+    // 1) чек, обработанный «живьём» через StockHandler: Латте ×2 (30000) + Стакан ×1 (5000)
+    applyStockForDocument(db, STORE, SELL_DOC as Record<string, unknown>)
+
+    // 2) чек, который есть только в архиве документов — его добирает бэкфилл
+    const archived = {
+      uuid: 'doc-live-2',
+      type: 'SELL',
+      transactions: [
+        { type: 'REGISTER_POSITION', commodityUuid: 'u-capp', commodityName: 'Капучино', quantity: 1, price: 25000, sum: 25000 },
+      ],
+    }
+    db.prepare(
+      `INSERT INTO evotor_docs(store_uuid, doc_id, type, close_date_ms, source, status, wl_json, received_at)
+       VALUES(?,?,'SELL',?,'poll','PROCESSED',?,?)`,
+    ).run(STORE, 'doc-live-2', CLOSED + 3600_000, JSON.stringify(archived), CLOSED)
+
+    const bf = backfillSalesLines(db as never, { dryRun: false })
+    expect(bf).toMatchObject({ docsScanned: 1, linesUpserted: 1, linesSkipped: 0 })
+
+    // Ожидание из wl_json: 3 строки, 30 000 + 5 000 + 25 000 = 60 000 копеек за одну дату.
+    const byDay = db
+      .prepare(
+        `SELECT date(closed_at / 1000, 'unixepoch') AS day, COUNT(*) AS lines, SUM(sum_kopecks) AS total
+           FROM sales_lines GROUP BY 1 ORDER BY 1`,
+      )
+      .all() as { day: string; lines: number; total: number }[]
+    expect(byDay).toHaveLength(1)
+    expect(byDay[0].lines).toBe(3)
+    expect(byDay[0].total).toBe(60000)
+
+    // Повторный бэкфилл после live-записи не добавляет ничего (идемпотентность на стыке путей).
+    const again = backfillSalesLines(db as never, { dryRun: false })
+    const after = db.prepare('SELECT COUNT(*) AS n, SUM(sum_kopecks) AS total FROM sales_lines').get() as {
+      n: number
+      total: number
+    }
+    expect(again.linesUpserted).toBe(0)
+    expect(after.n).toBe(3)
+    expect(after.total).toBe(60000)
   })
 })

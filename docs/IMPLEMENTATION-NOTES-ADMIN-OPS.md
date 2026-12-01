@@ -268,3 +268,81 @@ curl -s -X POST https://admin.67coffee.ru/api/admin/sales-lines/backfill \
 3. **`product_id = NULL`** для позиций без связи с каталогом: в отчётах такие строки видны только
    в сводке по названию (Фолбэк `menu-engineering` уже умеет).
 
+
+---
+
+## P04 — Верификация `sales_lines` и регресс склада
+
+**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Новых колонок и UI нет.** Код изменён только в тестах (один новый тест сверки на фикстуре).
+
+### Регресс склада и кассового контура: **НЕТ**
+
+Полный прогон backend (`npx vitest run`): **163 файла / 1261 тест — все зелёные**, `npx tsc --noEmit` — без ошибок.
+
+| Набор тестов | Файлы | Результат |
+|---|---|---|
+| Списание по чеку / возврат / ошибки / ручное списание | `wh-sell-stock`, `wh-payback-stock`, `wh-stock-errors`, `wh-manual-writeoff` | 4 файла / **31 passed** |
+| Остатки, номенклатура, инвентаризация, флаг учёта | `stock-items-inventory`, `stock-accounting-flag` | 2 файла / **5 passed** |
+| Обработка чеков Эвотора (poll) | `poll-service` | 1 файл / **4 passed** |
+| Предзаказы | `preorder-benefit`, `preorder-lifecycle`, `preorder-service`, `sc-preorder-canon` | 4 файла / **51 passed** |
+| ЮKassa (P2) | `yookassa-payment` | 1 файл / **11 passed** |
+| Отчётные продажи (P01–P03) | `sales-lines`, `sales-lines-backfill-api`, `sales-lines-live` | 3 файла / **30 passed** |
+| Всё остальное (лояльность, каталог, админка, техкарты, PWA-контракты…) | остальные 148 файлов | зелёные (входит в общий прогон) |
+| **Итого** | **163 файла** | **1261 passed, 0 failed** |
+
+### Сверка цифр на фикстуре
+
+Новый тест `P04: COUNT(*) и SUM(sum_kopecks) по дню сходятся с wl_json`
+(`backend/src/__tests__/sales-lines-live.test.ts`) собирает **оба пути в одну базу**:
+
+1. чек `doc-live-1` обработан «живьём» через `applyStockForDocument` → 2 строки: 30 000 + 5 000 копеек;
+2. чек `doc-live-2` лежит только в `evotor_docs` → его добирает `backfillSalesLines` → 1 строка 25 000 копеек;
+3. проверка `SELECT date(closed_at/1000,'unixepoch') day, COUNT(*), SUM(sum_kopecks) GROUP BY 1`:
+   **1 день, 3 строки, 60 000 копеек** — ровно ожидание из `wl_json`;
+4. повторный бэкфилл после live-записи → `linesUpserted = 0`, `COUNT`/`SUM` не меняются
+   (идемпотентность на стыке двух путей проверена явно).
+
+Ранее покрытое (ссылки): `sales-lines.test.ts` — идемпотентность upsert/бэкфилла, масштаб `rub`/`kopecks`,
+битый `wl_json`, период/лимит; `sales-lines-live.test.ts` — склад списан вместе с продажами, повторная
+обработка не дублирует, сбой отчёта не ломает списание.
+
+### SQL для прода (владелец выполняет сам; на прод **не** запускалось)
+
+```sql
+-- 0) было/стало
+SELECT COUNT(*) AS lines, MIN(closed_at) AS from_ts, MAX(closed_at) AS to_ts FROM sales_lines;
+
+-- 1) после деплоя P02+P03 и одного backfill: строки и выручка по дням
+SELECT date(closed_at, 'unixepoch') AS d, COUNT(*) AS lines, SUM(sum_kopecks) AS total_kop
+  FROM sales_lines
+ GROUP BY 1 ORDER BY 1 DESC LIMIT 14;
+
+-- 2) контроль «выручка ×100»: выручка по дням vs карточные чеки (подмножество всех продаж)
+SELECT date(sl.closed_at, 'unixepoch') AS d,
+       SUM(sl.sum_kopecks) / 100.0 AS sales_rub,
+       (SELECT COALESCE(SUM(result_rub),0) FROM loyalty_ops lo
+         WHERE lo.kind='SELL' AND date(lo.created_at, 'unixepoch') = date(sl.closed_at, 'unixepoch')) AS card_rub
+  FROM sales_lines sl
+ GROUP BY 1 ORDER BY 1 DESC LIMIT 14;
+
+-- 3) сколько позиций осталось без привязки к каталогу (ожидаемо: стакан/пакет/доставка)
+SELECT COUNT(*) AS without_product FROM sales_lines WHERE product_id IS NULL;
+
+-- 4) пропуски: чеки, которые есть в архиве, но не попали в отчёт
+SELECT COUNT(*) AS docs_not_in_sales
+  FROM evotor_docs d
+ WHERE d.type='SELL' AND d.status='PROCESSED' AND d.wl_json IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sales_lines s WHERE s.store_uuid=d.store_uuid AND s.doc_id=d.doc_id);
+```
+
+Как читать:
+- (2) `sales_rub` **не может быть меньше** `card_rub` (карточные чеки — часть всех). Если меньше в 100 раз —
+  проверьте `stores.money_scale` для точки; если больше в 100 — наоборот.
+- (4) → 0 после бэкфилла. Ненулевое значение = чеки с нулевыми позициями или битым `wl_json` (см. `errors[]`).
+
+### Что не делалось
+
+- UI не добавлялся, колонок нет.
+- На прод SQL не запускался (нет доступа к серверу), бэкфилл не запускался.
+
