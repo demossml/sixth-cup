@@ -8,6 +8,7 @@ import {
 } from '../ui/kit'
 import { AlertTriangle, Clock, Plus, RefreshCw } from 'lucide-react'
 import { StockItemCard } from '../components/stock/StockItemCard'
+import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import { HelpLink } from '../components/HelpLink'
 import { csvName, downloadCsv } from '../lib/csv'
 import { deactivatedHint, entityStatusLabel } from '../lib/format'
@@ -76,7 +77,20 @@ export default function Stock() {
   // D-14: количество нормы задаётся в единице выбранной позиции — показываем её рядом с полем.
   const normUnit = (items.data?.items ?? []).find((it) => String(it.id) === normItemId)?.unit ?? ''
   const risk = useApi<{ products: NoNorm[] }>('/stock/products-without-norms')
-  const norms = useApi<{ norms: { id: number; productId: number; stockItemId: number; qty: number; productName?: string; itemName?: string; unit?: string }[] }>('/stock/norms')
+  // P10: `source` — откуда норма ('techcard'|'manual'|null), `techCardName` — карта товара.
+  const norms = useApi<{
+    norms: {
+      id: number
+      productId: number
+      stockItemId: number
+      qty: number
+      productName?: string
+      itemName?: string
+      unit?: string
+      source?: 'techcard' | 'manual' | null
+      techCardName?: string | null
+    }[]
+  }>('/stock/norms')
   const productsList = useApi<{ products: { id: number; name: string }[] }>('/products')
 
   const reloadAll = () => {
@@ -479,6 +493,13 @@ export default function Stock() {
                 <Button loading={busy} onClick={saveNorm} disabled={!normProductId || !normItemId}>Сохранить</Button>
               </div>
             </div>
+            {/* P10: не блокируем, только предупреждаем — норму перезапишет публикация карты. */}
+            {(() => {
+              const warn = manualNormWarning(
+                norms.data?.norms.find((n) => String(n.productId) === normProductId)?.techCardName ?? null,
+              )
+              return warn ? <Banner tone="warn">{warn}</Banner> : null
+            })()}
           </div>
           {norms.loading && <div className="p-4"><Skeleton className="h-20" /></div>}
           {norms.error && <div className="p-4"><ErrorBox message={norms.error} /></div>}
@@ -494,6 +515,10 @@ export default function Stock() {
                     <span className="text-ink-tertiary"> → </span>
                     <span>{n.itemName ?? n.stockItemId}</span>
                     <span className="ml-2 font-mono text-ink-secondary">{n.qty} {n.unit ?? ''}</span>
+                    {(() => {
+                      const b = normSourceBadge(n.source ?? null, n.techCardName ?? null)
+                      return <span className="ml-2" title={b.title}><Badge tone={b.tone} icon={false}>{b.label}</Badge></span>
+                    })()}
                   </div>
                   <Button size="sm" variant="ghost" loading={busy} onClick={() => deleteNorm(n.id)}>Удалить</Button>
                 </li>

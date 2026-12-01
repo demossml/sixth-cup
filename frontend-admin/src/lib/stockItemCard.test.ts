@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  manualNormWarning,
+  normSourceBadge,
   movementKindLabel,
   movementSign,
   movementSummary,
@@ -73,5 +75,31 @@ describe('P07: где используется', () => {
       qtyBrutto: 0.5, outputQty: 0, outputUnit: null,
     }
     expect(usagePerUnit(row)).toBe('0,5')
+  })
+})
+
+describe('P10: источник нормы', () => {
+  it('бейдж «из техкарты» с именем карты', () => {
+    const b = normSourceBadge('techcard', 'Латте')
+    expect(b.label).toBe('из техкарты')
+    expect(b.tone).toBe('brand')
+    expect(b.title).toContain('Латте')
+  })
+
+  it('ручная норма предупреждает о перезаписи, если есть карта', () => {
+    const b = normSourceBadge('manual', 'Латте')
+    expect(b.label).toBe('ручная')
+    expect(b.title).toContain('перезаписана')
+  })
+
+  it('неизвестный источник — нейтрально, без ошибки', () => {
+    expect(normSourceBadge(null).label).toBe('источник неизвестен')
+    expect(normSourceBadge(null).tone).toBe('neutral')
+  })
+
+  it('предупреждение только при наличии техкарты', () => {
+    expect(manualNormWarning('Латте')).toContain('перезаписана')
+    expect(manualNormWarning(null)).toBeNull()
+    expect(manualNormWarning('   ')).toBeNull()
   })
 })

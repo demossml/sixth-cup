@@ -103,3 +103,48 @@ export function usagePerUnit(row: StockUsageRow): string {
   const text = Math.round(per * 1000) / 1000
   return String(text).replace('.', ',')
 }
+
+/* ─────────── P10: источник нормы списания ─────────── */
+
+export type NormSource = 'techcard' | 'manual' | null
+
+export type NormSourceBadge = {
+  label: string
+  title: string
+  tone: 'neutral' | 'brand' | 'warn'
+}
+
+/**
+ * Бейдж «откуда норма». `techCardName` — имя карты товара из API: если оно есть,
+ * ручную норму перезапишет ближайшая публикация карты.
+ */
+export function normSourceBadge(source: NormSource, techCardName?: string | null): NormSourceBadge {
+  if (source === 'techcard') {
+    return {
+      label: 'из техкарты',
+      title: techCardName ? `Норма спроецирована техкартой «${techCardName}»` : 'Норма спроецирована техкартой',
+      tone: 'brand',
+    }
+  }
+  if (source === 'manual') {
+    return {
+      label: 'ручная',
+      title: techCardName
+        ? `Ручная норма. При публикации карты «${techCardName}» будет перезаписана`
+        : 'Ручная норма',
+      tone: 'neutral',
+    }
+  }
+  return {
+    label: 'источник неизвестен',
+    title: 'Норма создана до появления метки источника',
+    tone: 'neutral',
+  }
+}
+
+/** Предупреждение при ручной правке: показываем только если у товара есть техкарта. */
+export function manualNormWarning(techCardName?: string | null): string | null {
+  const name = String(techCardName ?? '').trim()
+  if (!name) return null
+  return `У товара есть техкарта «${name}»: ручная правка будет перезаписана при публикации карты.`
+}

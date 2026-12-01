@@ -5,14 +5,18 @@ import { Badge, Button, Card, Drawer, EmptyState, ErrorBox, Field, Select, Skele
 import type { Tone } from '../../ui/kit'
 import { Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ImportPanel from '../../components/cost/ImportPanel'
+import { manualNormWarning, normSourceBadge } from '../../lib/stockItemCard'
+import { Banner } from '../../ui/kit'
 
-type Component = { stockItemId: number; qty: number; itemName: string; unit: string }
+type Component = { stockItemId: number; qty: number; itemName: string; unit: string; source?: 'techcard' | 'manual' | null }
 type Recipe = {
   productId: number
   product: string
   group: string | null
   mode: 'raw' | 'piece' | 'none' | 'unset'
   sold30d: number
+  /** P10: имя техкарты товара — для предупреждения о перезаписи ручной нормы. */
+  techCardName?: string | null
   components: Component[]
 }
 type StockItem = { id: number; name: string; unit: string }
@@ -136,6 +140,11 @@ export default function RecipesTab({
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="hidden text-[12px] text-ink-tertiary sm:inline">продаж за 30 дней: {r.sold30d}</span>
+                      {/* P10: откуда норма — из техкарты или ручная (только чтение). */}
+                      {(() => {
+                        const src = normSourceBadge(r.components[0]?.source ?? null, r.techCardName ?? null)
+                        return <span title={src.title}><Badge tone={src.tone} icon={false}>{src.label}</Badge></span>
+                      })()}
                       <Badge tone={m.tone}>{m.label}</Badge>
                       <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => open(r)}>
                         Изменить
@@ -168,6 +177,11 @@ export default function RecipesTab({
           </Select>
         </Field>
         <p className="mb-3 text-xs text-ink-secondary">{MODE[mode].hint}</p>
+        {/* P10: сохранять не мешаем — только предупреждаем, что карта перезапишет норму. */}
+        {(() => {
+          const warn = manualNormWarning(edit?.techCardName ?? null)
+          return warn ? <Banner tone="warn">{warn}</Banner> : null
+        })()}
 
         {mode !== 'none' && (
           <div className="space-y-2">

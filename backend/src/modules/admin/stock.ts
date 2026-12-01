@@ -434,15 +434,20 @@ export const adminStock = new Hono()
   /* ───── Norms ───── */
   .get('/stock/norms', (c) => {
     const productId = c.req.query('productId')
+    // P10: `source` — откуда норма ('techcard'|'manual'|NULL), `techCardName` — имя карты товара,
+    // чтобы UI предупредил «будет перезаписано при публикации». Только чтение, без блокировок.
+    const cols = `n.id, n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty, n.source,
+                  (SELECT c.name FROM tech_cards c
+                    WHERE c.product_id = n.product_id AND COALESCE(c.status,'') <> 'archived'
+                    ORDER BY c.id DESC LIMIT 1) AS techCardName,
+                  p.name AS productName, i.name AS itemName, i.unit`
     const sql = productId
-      ? `SELECT n.id, n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty,
-                p.name AS productName, i.name AS itemName, i.unit
+      ? `SELECT ${cols}
          FROM product_stock_norms n
          LEFT JOIN products p ON p.id = n.product_id
          LEFT JOIN stock_items i ON i.id = n.stock_item_id
          WHERE n.product_id=?`
-      : `SELECT n.id, n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty,
-                p.name AS productName, i.name AS itemName, i.unit
+      : `SELECT ${cols}
          FROM product_stock_norms n
          LEFT JOIN products p ON p.id = n.product_id
          LEFT JOIN stock_items i ON i.id = n.stock_item_id
@@ -472,8 +477,8 @@ export const adminStock = new Hono()
       if (!item) throw bad('Позиция склада не найдена', 404)
       assertNormSane(item.unit, p.qty)
       db.prepare(
-        `INSERT INTO product_stock_norms(product_id, stock_item_id, qty) VALUES(?,?,?)
-         ON CONFLICT(product_id, stock_item_id) DO UPDATE SET qty=excluded.qty`,
+        `INSERT INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?,?,?,'manual')
+         ON CONFLICT(product_id, stock_item_id) DO UPDATE SET qty=excluded.qty, source='manual'`,
       ).run(p.productId, p.stockItemId, p.qty)
       return c.json({ ok: true })
     },

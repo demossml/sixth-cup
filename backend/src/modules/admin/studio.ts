@@ -820,8 +820,17 @@ export const adminStudio = new Hono()
       `SELECT p.id, p.name, p.price, g.name AS groupName FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
        WHERE p.available=1 ORDER BY p.name COLLATE NOCASE`).map((p) => p)
     const norms = all<{ productId: number }>(
-      `SELECT n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty, i.name AS itemName, i.unit
+      `SELECT n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty, n.source,
+              i.name AS itemName, i.unit
        FROM product_stock_norms n JOIN stock_items i ON i.id=n.stock_item_id`)
+    // P10: имя техкарты товара — для предупреждения «норма придёт из карты».
+    const cardByProduct = new Map(
+      all<{ productId: number; name: string }>(
+        `SELECT product_id AS productId, name FROM tech_cards
+          WHERE product_id IS NOT NULL AND COALESCE(status,'') <> 'archived'
+          ORDER BY id DESC`,
+      ).map((r) => [Number(r.productId), r.name]),
+    )
     const modes = new Map(all<{ product_id: number; mode: string }>(`SELECT product_id, mode FROM product_recipe_modes`).map((m) => [m.product_id, m.mode]))
     const sold = new Map(all<{ product_id: number; q: number }>(
       `SELECT product_id, SUM(qty) q FROM sales_lines WHERE product_id IS NOT NULL AND closed_at >= ? GROUP BY product_id`, now() - 30 * DAY,
@@ -832,7 +841,15 @@ export const adminStudio = new Hono()
       recipes: products.map((p) => {
         const comps = by.get(p.id) ?? []
         const mode = modes.get(p.id) ?? (comps.length ? 'raw' : 'unset')
-        return { productId: p.id, product: p.name, group: p.groupName, mode, sold30d: sold.get(p.id) ?? 0, components: comps }
+        return {
+          productId: p.id,
+          product: p.name,
+          group: p.groupName,
+          mode,
+          sold30d: sold.get(p.id) ?? 0,
+          techCardName: cardByProduct.get(p.id) ?? null,
+          components: comps,
+        }
       }),
     })
   })
@@ -852,7 +869,10 @@ export const adminStudio = new Hono()
         db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, updated_at) VALUES(?,?,?)
                     ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`).run(pid, p.mode, now())
         db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(pid)
-        const ins = db.prepare(`INSERT INTO product_stock_norms(product_id, stock_item_id, qty) VALUES(?,?,?)`)
+        // P10: ручная норма — источник 'manual' (публикация карты перезапишет на 'techcard').
+        const ins = db.prepare(
+          `INSERT INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?,?,?,'manual')`,
+        )
         if (p.mode !== 'none') for (const l of p.components) {
           const item = one<{ id: number; unit: string }>(`SELECT id, unit FROM stock_items WHERE id=?`, l.stockItemId)
           if (!item) throw bad(`Позиция ${l.stockItemId} не найдена`, 404)

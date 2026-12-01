@@ -10,6 +10,7 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
+import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
 import { setParams } from '../lib/query'
 import { Badge, Banner, Button, Card, Check, ConfirmDialog, DataTable, Drawer, ErrorBox, Field, Input, Select, Spinner, Tabs, Toggle, useToast } from '../ui/kit'
@@ -102,7 +103,16 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     return () => { cancelled = true }
   }, [draft?.id])
 
-  type StockNormRow = { id: number; stockItemId: number; qty: number; itemName?: string; unit?: string }
+  // P10: `source` — откуда норма, `techCardName` — имя техкарты этого товара (если есть).
+  type StockNormRow = {
+    id: number
+    stockItemId: number
+    qty: number
+    itemName?: string
+    unit?: string
+    source?: 'techcard' | 'manual' | null
+    techCardName?: string | null
+  }
   type StockItemOpt = { id: number; name: string; unit: string }
   const [stockNorms, setStockNorms] = useState<StockNormRow[]>([])
   const [stockItems, setStockItems] = useState<StockItemOpt[]>([])
@@ -639,6 +649,10 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
                     <span>
                       <span className="font-medium">{n.itemName ?? n.stockItemId}</span>
                       <span className="ml-2 font-mono text-ink-secondary">{n.qty} {n.unit ?? ''}</span>
+                      {(() => {
+                        const src = normSourceBadge(n.source ?? null, n.techCardName ?? null)
+                        return <span className="ml-2" title={src.title}><Badge tone={src.tone} icon={false}>{src.label}</Badge></span>
+                      })()}
                     </span>
                     <Button size="sm" variant="ghost" loading={normBusy} onClick={() => removeNorm(n.id)}>Удалить</Button>
                   </li>
@@ -648,6 +662,11 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             {!stockNorms.length && (
               <p className="text-[12px] text-warn">Норм нет — позиция в риске на складе.</p>
             )}
+            {/* P10: не блокируем правку — только предупреждаем про перезапись картой. */}
+            {(() => {
+              const warn = manualNormWarning(stockNorms[0]?.techCardName ?? null)
+              return warn ? <Banner tone="warn">{warn}</Banner> : null
+            })()}
             <div className="grid gap-2 sm:grid-cols-3">
               <Field label="Позиция склада">
                 <Select value={normItemId} onChange={(e) => setNormItemId(e.target.value)}>

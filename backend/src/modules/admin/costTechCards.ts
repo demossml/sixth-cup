@@ -778,7 +778,10 @@ export function projectCard(cardId: number): { norms: number; costKop: number | 
   db.transaction(() => {
     if (card.productId) {
       db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(card.productId)
-      const ins = db.prepare(`INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty) VALUES(?,?,?)`)
+      // P10: метка источника нормы — спроецировано техкартой (не блокирует ручную правку).
+      const ins = db.prepare(
+        `INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?,?,?,'techcard')`,
+      )
       for (const [itemId, qty] of stockUsage) ins.run(card.productId, itemId, qty)
       const mode =
         card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
@@ -2278,8 +2281,8 @@ export function mergeStockItems(keepId: number, rawMergeIds: number[]): {
       .run(keepId, ...ids).changes
     // Нормы склада: сначала переносим (UNIQUE(product_id, stock_item_id)), потом убираем старые.
     db.prepare(
-      `INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty)
-       SELECT product_id, ?, qty FROM product_stock_norms WHERE stock_item_id IN (${placeholders})`,
+      `INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty, source)
+       SELECT product_id, ?, qty, source FROM product_stock_norms WHERE stock_item_id IN (${placeholders})`,
     ).run(keepId, ...ids)
     db.prepare(`DELETE FROM product_stock_norms WHERE stock_item_id IN (${placeholders})`).run(...ids)
     // Документы тоже переводим на оставшуюся позицию: иначе DELETE упрётся в FK,
