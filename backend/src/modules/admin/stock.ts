@@ -798,6 +798,9 @@ export const adminStock = new Hono()
         }
       }
     })()
+    // P12: после приёмки стоимость могла измениться — только подсказка в лог, без авто-пересчёта
+    // и без пуша в Эвотор (пересчёт запускается вручную: /cost/recalculate-product-costs).
+    log.info('cost recalculation recommended', { reason: `invoice:${id}`, items: lines.length })
     return c.json({ ok: true, postedAt: t })
   })
 
