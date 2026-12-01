@@ -351,7 +351,7 @@ SELECT COUNT(*) AS docs_not_in_sales
 
 ## P05 — UI: техкарта / фудкост / маржа в каталоге (только чтение)
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `01dd837` — `feat(admin-ops): P05 show techcard, foodcost and margin in the catalog`
 **Только чтение.** Записи нет: `projectCard` не вызывается, `POST /products`, медиа и `cost_price` не тронуты, PWA и касса не тронуты.
 
 ### Источник данных (уже существующий API)
