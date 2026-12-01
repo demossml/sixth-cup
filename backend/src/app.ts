@@ -24,7 +24,7 @@ import { uploadRoutes } from './modules/upload/routes'
 import { clientLogRoutes } from './modules/logs/routes'
 import { gameRoutes } from './modules/game/routes'
 import { runnerRoutes } from './modules/game/runner'
-import { publicRoutes } from './modules/public/routes'
+import { publicLegalRoutes, publicRoutes } from './modules/public/routes'
 import { publicMenuShare } from './modules/public/menuShare'
 import { pushRoutes } from './modules/push/routes'
 import { orderGuestRoutes, orderDeviceRoutes } from './modules/orders/routes'
@@ -172,6 +172,7 @@ const routes = app
   .route('/api/game', gameRoutes)
   .route('/api/game/runner', runnerRoutes)
   .route('/api/public', publicRoutes)
+  .route('/api/public', publicLegalRoutes)
   .route('/api/public/menu-share', publicMenuShare)
   .route('/api/push', pushRoutes)
   .route('/api/orders', orderGuestRoutes)

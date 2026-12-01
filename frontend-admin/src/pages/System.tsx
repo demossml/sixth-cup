@@ -253,6 +253,9 @@ function Danger() {
 /* ───────── organizations (R-04) ───────── */
 type Organization = {
   id: number; name: string; legalName: string; inn: string; kpp: string | null
+  /** Реквизиты для клиентского приложения (ст. 10 ЗоЗПП). */
+  ogrn: string | null; legalAddress: string | null; phone: string | null
+  email: string | null; website: string | null; bankDetails: string | null
   taxRegime: string; vatRate: number; active: number
 }
 
@@ -263,8 +266,16 @@ const TAX_REGIMES = [
   { value: 'patent', label: 'Патент' },
 ] as const
 
-type OrgForm = { id?: number; name: string; legalName: string; inn: string; kpp: string; taxRegime: string; vatRate: string; active: boolean }
-const emptyOrg = (): OrgForm => ({ name: '', legalName: '', inn: '', kpp: '', taxRegime: 'usn_income', vatRate: '0', active: true })
+type OrgForm = {
+  id?: number; name: string; legalName: string; inn: string; kpp: string
+  ogrn: string; legalAddress: string; phone: string; email: string; website: string; bankDetails: string
+  taxRegime: string; vatRate: string; active: boolean
+}
+const emptyOrg = (): OrgForm => ({
+  name: '', legalName: '', inn: '', kpp: '',
+  ogrn: '', legalAddress: '', phone: '', email: '', website: '', bankDetails: '',
+  taxRegime: 'usn_income', vatRate: '0', active: true,
+})
 
 function Organizations() {
   const toast = useToast()
@@ -274,7 +285,12 @@ function Organizations() {
   const [busy, setBusy] = useState(false)
 
   const open = (o?: Organization) => setForm(o
-    ? { id: o.id, name: o.name, legalName: o.legalName, inn: o.inn, kpp: o.kpp ?? '', taxRegime: o.taxRegime, vatRate: String(o.vatRate), active: !!o.active }
+    ? {
+        id: o.id, name: o.name, legalName: o.legalName, inn: o.inn, kpp: o.kpp ?? '',
+        ogrn: o.ogrn ?? '', legalAddress: o.legalAddress ?? '', phone: o.phone ?? '',
+        email: o.email ?? '', website: o.website ?? '', bankDetails: o.bankDetails ?? '',
+        taxRegime: o.taxRegime, vatRate: String(o.vatRate), active: !!o.active,
+      }
     : emptyOrg())
 
   const save = async () => {
@@ -286,6 +302,13 @@ function Organizations() {
         legalName: form.legalName.trim(),
         inn: form.inn.trim(),
         kpp: form.kpp.trim() || null,
+        // Пустая строка = осознанно стереть реквизит (null), иначе поле не меняется.
+        ogrn: form.ogrn.trim() || null,
+        legalAddress: form.legalAddress.trim() || null,
+        phone: form.phone.trim() || null,
+        email: form.email.trim() || null,
+        website: form.website.trim() || null,
+        bankDetails: form.bankDetails.trim() || null,
         taxRegime: form.taxRegime,
         vatRate: Number(form.vatRate) || 0,
         active: form.active,
@@ -320,7 +343,12 @@ function Organizations() {
   const cols: Column<Organization>[] = [
     { key: 'n', header: 'Юрлицо', primary: true, render: (o) => <span className="font-medium">{o.name}</span> },
     { key: 'ln', header: 'Полное название', render: (o) => <span className="text-ink-secondary">{o.legalName}</span>, hideOnPhone: true },
-    { key: 'inn', header: 'ИНН', render: (o) => <span className="font-mono text-[12px]">{o.inn}</span> },
+    { key: 'inn', header: 'ИНН / ОГРН', render: (o) => (
+      <span className="font-mono text-[12px]">
+        {o.inn}
+        {o.ogrn ? <span className="block text-ink-tertiary">{o.ogrn}</span> : <span className="block text-ink-tertiary">ОГРН не задан</span>}
+      </span>
+    ) },
     { key: 'tax', header: 'СНО', render: (o) => TAX_REGIMES.find((t) => t.value === o.taxRegime)?.label ?? o.taxRegime, hideOnPhone: true },
     { key: 'vat', header: 'НДС', align: 'right', render: (o) => `${o.vatRate}%` },
     { key: 'st', header: 'Статус', render: (o) => (o.active ? <Badge tone="ok">активно</Badge> : <Badge tone="neutral">выкл</Badge>) },
@@ -368,9 +396,44 @@ function Organizations() {
               <Input type="number" min={0} max={22} value={form.vatRate} onChange={(e) => setForm({ ...form, vatRate: e.target.value })} />
             </Field>
           </div>
+
+          <div className="mt-4 rounded-xl border border-line p-3">
+            <div className="text-[13px] font-semibold">Реквизиты для клиентского приложения</div>
+            <p className="mb-2 text-[12px] text-ink-secondary">
+              Показываются гостю в разделе «Реквизиты продавца» (требование ст. 10 ЗоЗПП).
+              Если не заполнены — приложение показывает текст-заглушку.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="ОГРН / ОГРНИП" hint="ОГРН — 13 цифр, ОГРНИП — 15">
+                <Input value={form.ogrn} onChange={(e) => setForm({ ...form, ogrn: e.target.value })} placeholder="123456789012345" inputMode="numeric" />
+              </Field>
+              <Field label="Юридический адрес">
+                <Input value={form.legalAddress} onChange={(e) => setForm({ ...form, legalAddress: e.target.value })} placeholder="г. Смоленск, ул. …" />
+              </Field>
+              <Field label="Телефон">
+                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+7 …" />
+              </Field>
+              <Field label="E-mail">
+                <Input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="hi@example.ru" />
+              </Field>
+              <Field label="Сайт">
+                <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://67coffee.ru" />
+              </Field>
+              <Field label="Банковские реквизиты" hint="необязательно">
+                <Input value={form.bankDetails} onChange={(e) => setForm({ ...form, bankDetails: e.target.value })} placeholder="р/с …, банк …, БИК …, к/с …" />
+              </Field>
+            </div>
+          </div>
           <div className="mt-2"><Check checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="Активно" /></div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button loading={busy} onClick={save} disabled={!form.name.trim() || !form.legalName.trim() || form.inn.trim().length < 10}>Сохранить</Button>
+            <Button
+              loading={busy}
+              onClick={save}
+              disabled={
+                !form.name.trim() || !form.legalName.trim() || form.inn.trim().length < 10 ||
+                (form.ogrn.trim() !== '' && !/^\d{13}$|^\d{15}$/.test(form.ogrn.trim()))
+              }
+            >Сохранить</Button>
             <Button variant="ghost" onClick={() => setForm(null)}>Отмена</Button>
           </div>
         </Card>

@@ -191,6 +191,33 @@ const adminAuth = createMiddleware(async (c, next) => {
 
 const taxRegimeZ = z.enum(TAX_REGIMES)
 
+/**
+ * Юрлицо: данные для кассы (ИНН, СНО, НДС) + реквизиты для клиентского приложения
+ * (ОГРН/ОГРНИП, адрес, контакты). Реквизиты необязательны — их заполняет владелец,
+ * и без них приложение показывает свободный текст (см. `/api/public/legal`).
+ */
+const orgWriteZ = z.object({
+  name: z.string().min(1).max(120),
+  legalName: z.string().min(1).max(200),
+  inn: z.string().min(10).max(12),
+  kpp: z.string().max(9).optional().nullable(),
+  /** ОГРН (13 цифр) или ОГРНИП (15 цифр). */
+  ogrn: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^\d{13}$|^\d{15}$/.test(v), 'ОГРН — 13 цифр, ОГРНИП — 15')
+    .optional()
+    .nullable(),
+  legalAddress: z.string().max(300).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+  email: z.string().max(120).optional().nullable(),
+  website: z.string().max(200).optional().nullable(),
+  bankDetails: z.string().max(500).optional().nullable(),
+  taxRegime: taxRegimeZ.default('usn_income'),
+  vatRate: z.number().int().min(0).max(22).default(0),
+  active: z.boolean().default(true),
+})
+
 /** «08:00» / «21:30» — часы работы точки для витрины и «Открыто/Закрыто». */
 const storeTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Время в формате ЧЧ:ММ')
 
@@ -276,8 +303,10 @@ export const adminRoutes = new Hono()
   // —— Organizations ——
   .get('/organizations', (c) => {
     const rows = db.prepare(`
-      SELECT id, name, legal_name AS legalName, inn, kpp, tax_regime AS taxRegime,
-             vat_rate AS vatRate, active, created_at AS createdAt, updated_at AS updatedAt
+      SELECT id, name, legal_name AS legalName, inn, kpp, ogrn,
+             legal_address AS legalAddress, phone, email, website, bank_details AS bankDetails,
+             tax_regime AS taxRegime, vat_rate AS vatRate, active,
+             created_at AS createdAt, updated_at AS updatedAt
       FROM organizations ORDER BY id
     `).all()
     return c.json({ organizations: rows })
@@ -286,54 +315,66 @@ export const adminRoutes = new Hono()
   .get('/organizations/:id', (c) => {
     const id = Number(c.req.param('id'))
     const row = db.prepare(`
-      SELECT id, name, legal_name AS legalName, inn, kpp, tax_regime AS taxRegime,
-             vat_rate AS vatRate, active, created_at AS createdAt, updated_at AS updatedAt
+      SELECT id, name, legal_name AS legalName, inn, kpp, ogrn,
+             legal_address AS legalAddress, phone, email, website, bank_details AS bankDetails,
+             tax_regime AS taxRegime, vat_rate AS vatRate, active,
+             created_at AS createdAt, updated_at AS updatedAt
       FROM organizations WHERE id=?
     `).get(id)
     if (!row) throw bad('Organization not found', 404)
     return c.json({ organization: row })
   })
 
-  .post('/organizations', zValidator('json', z.object({
-    name: z.string().min(1).max(120),
-    legalName: z.string().min(1).max(200),
-    inn: z.string().min(10).max(12),
-    kpp: z.string().max(9).optional().nullable(),
-    taxRegime: taxRegimeZ.default('usn_income'),
-    vatRate: z.number().int().min(0).max(22).default(0),
-    active: z.boolean().default(true),
-  })), (c) => {
-    const p = { ...c.req.valid('json') }
+  .post('/organizations', zValidator('json', orgWriteZ), (c) => {
+    const p = c.req.valid('json') as z.infer<typeof orgWriteZ>
     const t = Date.now()
     const r = db.prepare(`
-      INSERT INTO organizations(name, legal_name, inn, kpp, tax_regime, vat_rate, active, created_at, updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?)
-    `).run(p.name, p.legalName, p.inn, p.kpp ?? null, p.taxRegime, p.vatRate, p.active ? 1 : 0, t, t)
+      INSERT INTO organizations(name, legal_name, inn, kpp, ogrn, legal_address, phone, email, website, bank_details,
+                                tax_regime, vat_rate, active, created_at, updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(
+      p.name,
+      p.legalName,
+      p.inn,
+      p.kpp ?? null,
+      p.ogrn ?? null,
+      p.legalAddress ?? null,
+      p.phone ?? null,
+      p.email ?? null,
+      p.website ?? null,
+      p.bankDetails ?? null,
+      p.taxRegime,
+      p.vatRate,
+      p.active ? 1 : 0,
+      t,
+      t,
+    )
     return c.json({ id: Number(r.lastInsertRowid) })
   })
 
-  .patch('/organizations/:id', zValidator('json', z.object({
-    name: z.string().min(1).max(120).optional(),
-    legalName: z.string().min(1).max(200).optional(),
-    inn: z.string().min(10).max(12).optional(),
-    kpp: z.string().max(9).optional().nullable(),
-    taxRegime: taxRegimeZ.optional(),
-    vatRate: z.number().int().min(0).max(22).optional(),
-    active: z.boolean().optional(),
-  })), (c) => {
+  .patch('/organizations/:id', zValidator('json', orgWriteZ.partial()), (c) => {
     const id = Number(c.req.param('id'))
     const cur = db.prepare('SELECT id FROM organizations WHERE id=?').get(id)
     if (!cur) throw bad('Organization not found', 404)
-    const p = c.req.valid('json')
+    const p = c.req.valid('json') as Partial<z.infer<typeof orgWriteZ>>
     const row = db.prepare('SELECT * FROM organizations WHERE id=?').get(id) as Record<string, unknown>
+    // Поля реквизитов можно очистить: `null` — осознанно пусто; отсутствие поля — не трогаем.
+    const pick = <T>(next: T | undefined, current: unknown): T | unknown => (next === undefined ? current : next)
     db.prepare(`
-      UPDATE organizations SET name=?, legal_name=?, inn=?, kpp=?, tax_regime=?, vat_rate=?, active=?, updated_at=?
+      UPDATE organizations SET name=?, legal_name=?, inn=?, kpp=?, ogrn=?, legal_address=?, phone=?, email=?,
+             website=?, bank_details=?, tax_regime=?, vat_rate=?, active=?, updated_at=?
       WHERE id=?
     `).run(
       p.name ?? row.name,
       p.legalName ?? row.legal_name,
       p.inn ?? row.inn,
-      p.kpp !== undefined ? p.kpp : row.kpp,
+      pick(p.kpp, row.kpp),
+      pick(p.ogrn, row.ogrn),
+      pick(p.legalAddress, row.legal_address),
+      pick(p.phone, row.phone),
+      pick(p.email, row.email),
+      pick(p.website, row.website),
+      pick(p.bankDetails, row.bank_details),
       p.taxRegime ?? row.tax_regime,
       p.vatRate ?? row.vat_rate,
       p.active !== undefined ? (p.active ? 1 : 0) : row.active,
