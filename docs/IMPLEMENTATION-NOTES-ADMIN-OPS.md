@@ -415,7 +415,7 @@ cd backend && npx vitest run            → 163 файла / 1261 тест зе�
 
 ## P06 — UI: складские сигналы в «Сегодня»
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `edf9eaf` — `feat(admin-ops): P06 stock signals in the Today dashboard`
 **Только чтение.** PollService, списание, `projectCard`/cost projection не тронуты.
 
 ### Что добавлено
