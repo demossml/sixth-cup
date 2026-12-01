@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { clientIp } from '../../lib/clientIp'
 import { bad } from '../../lib/errors'
+import { stockExceptions } from './stockSignals'
 import { config } from '../../config'
 import { log } from '../../lib/logBuffer'
 import { createTemplate, grantVoucher, listTemplates, templateCreateZ, templatePatchZ, updateTemplate } from '../vouchers/service'
@@ -286,6 +287,8 @@ export const adminConsole = new Hono<Env>()
     if (push.failing > 0) {
       exceptions.push({ id: 'push', level: 'warn', title: 'Push-подписки с ошибками доставки', href: '/customers', count: push.failing })
     }
+    // P06: складские сигналы (read-only, каждый в своём try/catch — дашборд не падает без таблиц).
+    exceptions.push(...stockExceptions(db as never, now))
     const revenueSource = 'loyalty_ops_and_evotor_docs'
     const coverageNote = 'Выручка и средний чек считаются по документам/операциям, полученным интеграцией 6.7, а не по полной кассе Эвотор.'
     return c.json({
