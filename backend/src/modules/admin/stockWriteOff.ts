@@ -19,6 +19,22 @@ export type WriteOffResult = {
   skippedNoProduct: number
   /** Товар найден, но норм у него нет. */
   skippedNoNorms: number
+  /** P11: позиции, у которых режим `none` — списание пропущено (только при включённом флаге). */
+  skippedModeNone: number
+}
+
+/**
+ * P11: учитывать ли режим списания товара (`product_recipe_modes.mode`).
+ *
+ * По умолчанию **выключено**: поведение списания остаётся ровно как было (полное
+ * регрессионное совпадение). Включается осознанно: `STOCK_RESPECT_WRITE_OFF_MODE=1`.
+ *
+ * Реализовано только `none` («не списывать»): остальные режимы (`raw`, `piece`) и сейчас
+ * означают «списывать по нормам», поэтому флаг на них не влияет. Семантика `semi`/
+ * `semi_then_ingredients` пока не определена (нужны остатки заготовок) — см. отчёт P11.
+ */
+export function respectsWriteOffMode(): boolean {
+  return process.env.STOCK_RESPECT_WRITE_OFF_MODE === '1'
 }
 
 /** Списание по нормам для одного документа продажи. Бросает ошибки — их ловит вызывающий. */
@@ -28,8 +44,10 @@ export function writeOffSellByNorms(
   docId: string,
   positions: { productUuid: string | null; qty: number }[],
 ): WriteOffResult {
-  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0 }
+  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0 }
   if (!positions.length) return res
+  // P11: режим читается только при флаге; без флага — прежнее поведение байт-в-байт.
+  const respectMode = respectsWriteOffMode()
 
   const findProduct = db.prepare(
     `SELECT p.id FROM products p
@@ -42,6 +60,10 @@ export function writeOffSellByNorms(
   const normsFor = db.prepare(
     `SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=?`,
   )
+  // Ленивый prepare: на базе без таблицы режимов (старая схема/юнит-фикстуры) без флага
+  // этот запрос вообще не нужен, а преждевременный prepare упал бы.
+  type GetStmt = { get: (...args: unknown[]) => unknown }
+  let modeOf: GetStmt | null = null
 
   db.transaction(() => {
     const exists = db
@@ -60,6 +82,15 @@ export function writeOffSellByNorms(
       if (!prod) {
         res.skippedNoProduct++
         continue
+      }
+      // P11: режим `none` означает «продажа не уменьшает склад» — уважаем его только при флаге.
+      if (respectMode) {
+        modeOf ??= db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=?`) as never
+        const mode = (modeOf.get(prod.id) as { mode: string } | undefined)?.mode
+        if (mode === 'none') {
+          res.skippedModeNone++
+          continue
+        }
       }
       const norms = normsFor.all(prod.id) as { stockItemId: number; qty: number }[]
       if (!norms.length) {
