@@ -808,7 +808,7 @@ cd backend && npx tsc --noEmit      → чисто
 
 ## P12 — Пакетный пересчёт `cost_price_kopecks` (dry-run + flag, без автопуша)
 
-**Коммит:** `TBD` (hash дописывается сразу после коммита)
+**Коммит:** `e075b05` — `feat(admin-ops): P12 batch cost_price recalculation (dry-run + flag)`
 **Без флага прод-поведение не меняется:** `cost_price_kopecks` обновляется только публикацией карты, как раньше.
 
 ### Эндпоинт
