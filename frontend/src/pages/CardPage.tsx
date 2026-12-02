@@ -175,7 +175,7 @@ export default function CardPage() {
         {heroBackground?.imageUrl ? (
           <>
             {media(heroBackground, 'absolute inset-0 z-0 w-full h-full object-cover')}
-            <div className="absolute inset-0 z-0 bg-gradient-to-b from-[var(--c-fg-ink)]/50 via-transparent to-[var(--c-blue)]/40" aria-hidden="true" />
+
           </>
         ) : null}
         <div className="relative z-10">

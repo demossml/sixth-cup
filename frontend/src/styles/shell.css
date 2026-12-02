@@ -4,15 +4,14 @@
    «бумага» приложения, нижняя навигация-пилюля. Маршруты и логика —
    прежние, поэтому правки живут отдельным слоем поверх Tailwind.
 
-   Ширина колонки намеренно оставлена 480 px: все экраны сверстаны
-   под неё, а смена ширины сдвинула бы существующие сетки (регресс).
+   Ширина колонки — 520 px, как в эталоне (handoff §8.1).
    ============================================================ */
 
-/* styles.css объявляет фон `#FFFFFF !important` — каркас перекрывает его осознанно. */
+/* Чёрная «рамка устройства» Steel: фон под «бумагой» приложения. */
 html,
 body,
 #root {
-  background: var(--c-app) !important;
+  background: var(--c-app);
 }
 
 /* Телефонная колонка: на десктопе — макет 480 px с рамкой, как в эталоне §8.1. */
@@ -25,7 +24,7 @@ body,
 
 .app-sheet {
   width: 100%;
-  max-width: 480px;
+  max-width: 520px;
   min-height: 100dvh;
   background: var(--c-sheet);
   /* Верхние углы «бумаги» + нижний отступ под плавающую навигацию (handoff §6). */
@@ -39,16 +38,16 @@ body,
   .app-sheet { corner-shape: squircle; }
 }
 
-/* Главная раньше получала холодную тонировку #F3F7FD — на кремовой бумаге
-   она «спорит» с тёплым фоном. Тонировка остаётся, но в тёплой гамме. */
-.app-sheet.page-tint { background: #F1EDE5; }
+/* Тонировки главной больше нет: в Steel ровно две поверхности —
+   «лист» (--c-sheet) и «бумага» (--c-paper). Третий фон не вводим. */
+.app-sheet.page-tint { background: var(--c-sheet); }
 
 @media (min-width: 600px) {
   .app-frame { padding: 16px 0; align-items: flex-start; }
   .app-sheet {
     min-height: min(calc(100dvh - 32px), 940px);
     border-radius: calc(var(--r-outer) * var(--sq-k));
-    box-shadow: 0 0 0 10px #0B0B0D, 0 30px 80px rgba(0, 0, 0, .6);
+    box-shadow: 0 0 0 10px var(--c-app-2), 0 30px 80px rgba(0, 0, 0, .6);
   }
 }
 
@@ -88,8 +87,8 @@ body,
   align-items: center;
   justify-content: center;
   gap: 2px;
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   color: var(--c-fg-secondary);
   text-decoration: none;
@@ -204,7 +203,7 @@ body,
 
 /* ───── Плашка установки над навигацией ───── */
 .install-above-nav {
-  bottom: calc(96px + var(--safe-bottom)) !important;
+  bottom: calc(96px + var(--safe-bottom));
 }
 
 /* Движение: только transform/opacity, никакого layout-трюка (§12). */

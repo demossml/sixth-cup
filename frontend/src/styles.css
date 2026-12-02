@@ -28,6 +28,13 @@ html, body, #root {
 }
 
 @layer base {
+  /* Все `border` по умолчанию — кольцо Steel, а не серый Tailwind (#E5E7EB). */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--c-line);
+  }
+
   body {
     @apply bg-page text-ink antialiased font-sans;
     font-size: var(--ui-body);

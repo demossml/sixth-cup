@@ -100,7 +100,7 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
 
   return (
     <div className="fixed inset-0 z-50 bg-page overflow-y-auto" role="dialog" aria-modal="true" aria-label="Заказ">
-      <div className="max-w-[480px] mx-auto px-4 pb-10" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
+      <div className="max-w-[520px] mx-auto px-4 pb-10" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <div className="flex items-center justify-between gap-3">
           <p className="text-[13px] leading-4 text-ink-secondary">Заказ</p>
           <button

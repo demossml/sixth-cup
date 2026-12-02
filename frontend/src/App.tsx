@@ -65,7 +65,7 @@ function RequireSession() {
   if (fail) {
     const limited = fail === 'rate_limited'
     return (
-      <div className="max-w-[480px] mx-auto min-h-screen bg-page p-6 flex flex-col justify-center items-center text-center">
+      <div className="max-w-[520px] mx-auto min-h-screen bg-page p-6 flex flex-col justify-center items-center text-center">
         <div className="w-28 h-28 rounded-3xl bg-white ring-1 ring-black/5 flex items-center justify-center mb-4">
           <img src="/logo-mark.png" alt="" className="w-24 h-24 object-contain" />
         </div>
@@ -96,7 +96,7 @@ function RequireSession() {
 
   if (!ready) {
     return (
-      <div className="max-w-[480px] mx-auto min-h-screen bg-page flex flex-col items-center justify-center gap-3" role="status" aria-label="Открываем карту">
+      <div className="max-w-[520px] mx-auto min-h-screen bg-page flex flex-col items-center justify-center gap-3" role="status" aria-label="Открываем карту">
         <img src="/logo-mark.png" alt="" className="w-14 h-14 rounded-2xl" />
         <p className="text-[15px] font-semibold text-ink">Обновляем данные…</p>
         <p className="text-[13px] text-ink-secondary">Это займёт несколько секунд</p>
