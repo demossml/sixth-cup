@@ -2606,9 +2606,9 @@ html, body, #root {
    Правим элементы, а не 296 «сырых» кнопок: инпуты и таблицы получают
    единый вид независимо от того, собраны они китом или вручную.
    ============================================================ */
-.main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-.main select,
-.main textarea {
+:where(.main) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+:where(.main) :where(select),
+:where(.main) :where(textarea) {
   min-height: var(--ui-control);
   border-radius: var(--r-control);
   border: var(--ui-ring) solid var(--c-line);
@@ -2619,15 +2619,15 @@ html, body, #root {
   line-height: var(--ui-body-lh);
   padding: 0 12px;
 }
-.main textarea { padding: 10px 12px; }
-.main input:focus, .main select:focus, .main textarea:focus {
+:where(.main) :where(textarea) { padding: 10px 12px; }
+:where(.main) :where(input, select, textarea):focus {
   outline: none;
   border-color: var(--c-blue);
   box-shadow: 0 0 0 1px var(--c-blue);
 }
 
 .main table { border-collapse: collapse; width: 100%; }
-.main table thead th {
+:where(.main) :where(table thead th) {
   height: 44px;
   padding: 10px 16px;
   text-align: left;
@@ -2640,7 +2640,7 @@ html, body, #root {
   border-bottom: 1px solid var(--c-line-strong);
   white-space: nowrap;
 }
-.main table tbody td {
+:where(.main) :where(table tbody td) {
   height: var(--ui-row);
   padding: 10px 16px;
   font-size: var(--ui-body);
@@ -2649,8 +2649,8 @@ html, body, #root {
   border-bottom: 1px solid var(--c-line-strong);
   vertical-align: middle;
 }
-.main table tbody tr:last-child td { border-bottom: 0; }
-.main table tbody tr:hover { background: rgba(0, 0, 0, .03); }
+:where(.main) :where(table tbody tr:last-child td) { border-bottom: 0; }
+:where(.main) :where(table tbody tr:hover) { background: rgba(0, 0, 0, .03); }
 .main table td .num, .main table .is-num { font-variant-numeric: tabular-nums; }
 
 /* Заголовки внутри страниц — вес 500/600, без 700 */
@@ -2751,3 +2751,51 @@ html, body, #root {
   .page-h { margin-top: 8px; }
   .main-scroll { padding-top: 8px; }
 }
+
+/* ───── S0b: не перебивать utility-классы и привести сегменты к Steel ─────
+   Глобальные правила элементов получают нулевую специфичность через :where(),
+   поэтому `pl-8`, `st-input` и прочие классы снова выигрывают. */
+:where(.main) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])),
+:where(.main) :where(select),
+:where(.main) :where(textarea) {
+  min-height: var(--ui-control);
+  border-radius: var(--r-control);
+  border: var(--ui-ring) solid var(--c-line);
+  background: #fff;
+  color: var(--c-fg-ink);
+  font-family: var(--font-ui);
+  font-size: var(--ui-body);
+  line-height: var(--ui-body-lh);
+  padding: 0 12px;
+}
+:where(.main) :where(textarea) { padding: 10px 12px; }
+:where(.main) :where(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--c-blue);
+  box-shadow: 0 0 0 1px var(--c-blue);
+}
+
+/* Сегменты страниц (не кит): пилюля-группа со скроллом на телефоне */
+@media (max-width: 760px) {
+  .seg-wrap, .seg {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .seg-wrap::-webkit-scrollbar, .seg::-webkit-scrollbar { display: none; }
+  .seg-wrap > *, .seg > * { flex: 0 0 auto; }
+}
+.seg-item, .seg button {
+  border-radius: var(--r-pill);
+  font-weight: 500;
+}
+
+/* Иконка внутри поля: страницы задают pl-*, но Steel-класс поля перебивал утилиту */
+input.pl-6 { padding-left: 24px; }
+input.pl-8 { padding-left: 32px; }
+input.pl-9 { padding-left: 36px; }
+input.pl-10 { padding-left: 40px; }
+input.pl-11 { padding-left: 44px; }
+input.pl-12 { padding-left: 48px; }
