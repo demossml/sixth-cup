@@ -167,7 +167,7 @@ export default function Analytics() {
         {!!storeRows.length && (
           <div className="admin-scroll-x">
             <table className="w-full min-w-[480px] text-left text-[13px]">
-              <thead className="border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
+              <thead className="border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
                 <tr>
                   <th className="px-4 py-2.5 font-semibold">Точка</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Чеки</th>

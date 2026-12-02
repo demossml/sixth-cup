@@ -63,7 +63,7 @@ export default {
       },
       boxShadow: {
         card: 'var(--shadow-card)',
-        lift: 'var(--shadow-sheet)',
+        lift: 'var(--shadow-card)',
         soft: 'var(--shadow-card)',
       },
       fontSize: {

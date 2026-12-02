@@ -56,23 +56,23 @@ export default function OverviewTab({
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Карт</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">Карт</div>
           <div className="text-lg font-bold">{data.cardsTotal}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Средний фудкост по картам</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">Средний фудкост по картам</div>
           <div className="text-lg font-bold">{pct(data.avgFoodCostPct)}</div>
           <div className="text-[12px] text-ink-tertiary">простое среднее, без веса продаж</div>
         </Card>
         {data.overheadEnabled && (
           <Card className="px-3 py-2">
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полный фудкост по картам</div>
+            <div className="text-[12px] font-medium text-ink-tertiary">Полный фудкост по картам</div>
             <div className="text-lg font-bold">{pct(data.avgFullFoodCostPct)}</div>
             <div className="text-[12px] text-ink-tertiary">простое среднее, без веса продаж</div>
           </Card>
         )}
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">С замечаниями</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">С замечаниями</div>
           <div className="text-lg font-bold">{data.problems}</div>
         </Card>
         <Button variant="secondary" className="ml-auto" onClick={load} aria-label="Обновить сводку">
@@ -150,7 +150,7 @@ export default function OverviewTab({
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-line text-left text-[12px] uppercase tracking-wide text-ink-tertiary">
+              <tr className="border-b border-line text-left text-[12px] font-medium text-ink-tertiary">
                 <th className="px-3 py-2">Техкарта</th>
                 <th className="px-3 py-2">Себестоимость</th>
                 {data.overheadEnabled && <th className="px-3 py-2">Полная</th>}

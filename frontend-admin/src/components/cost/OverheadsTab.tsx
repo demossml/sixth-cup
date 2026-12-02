@@ -128,22 +128,22 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
 
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Постоянные за месяц</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">Постоянные за месяц</div>
           <div className="text-lg font-bold">{money(state.totalRub)}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">База распределения</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">База распределения</div>
           <div className="text-sm font-semibold">{state.basisLabel}</div>
           <div className="text-[12px] text-ink-tertiary">
             {state.allocation === 'units' ? 'поровну на единицу' : 'пропорционально выручке'}
           </div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">На одну порцию</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">На одну порцию</div>
           <div className="text-lg font-bold">{money(state.perUnitRub)}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Применяется сейчас</div>
+          <div className="text-[12px] font-medium text-ink-tertiary">Применяется сейчас</div>
           <div className="text-lg font-bold">{state.enabled ? money(state.appliedPerUnitRub) : '—'}</div>
         </Card>
       </div>

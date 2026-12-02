@@ -880,7 +880,7 @@ function TechCardEditor({
 
       <Card>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-[12px] uppercase tracking-wide text-ink-tertiary">Цена продажи</span>
+          <span className="text-[12px] font-medium text-ink-tertiary">Цена продажи</span>
           <div className="seg-wrap" role="group" aria-label="Как задаётся цена продажи">
             {(Object.keys(RETAIL_MODE_LABELS) as RetailMode[]).map((mode) => (
               <button
@@ -943,7 +943,7 @@ function TechCardEditor({
             </Field>
           )}
           <div>
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">
+            <div className="text-[12px] font-medium text-ink-tertiary">
               {kind === 'semi' && portionMode === 'whole_batch' ? 'Себестоимость партии' : 'Себестоимость порции'}
             </div>
             <div className="text-lg font-bold">
@@ -957,11 +957,11 @@ function TechCardEditor({
             <div className="text-[12px] text-ink-tertiary">{computed.missing ? 'часть сырья без цены' : 'все цены есть'}</div>
           </div>
           <div>
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Фудкост</div>
+            <div className="text-[12px] font-medium text-ink-tertiary">Фудкост</div>
             <div className={cx('text-lg font-bold', computed.foodCost != null && computed.foodCost > 35 && 'text-bad')}>{pct(computed.foodCost)}</div>
           </div>
           <div>
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Маржа</div>
+            <div className="text-[12px] font-medium text-ink-tertiary">Маржа</div>
             <div className="text-lg font-bold">{money(computed.margin)}</div>
           </div>
         </div>
@@ -978,19 +978,19 @@ function TechCardEditor({
         {card?.overheadEnabled && card.overheadPerUnitRub != null && (
           <div className="mt-3 grid gap-2 border-t border-line pt-3 sm:grid-cols-4">
             <div>
-              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Постоянные на порцию</div>
+              <div className="text-[12px] font-medium text-ink-tertiary">Постоянные на порцию</div>
               <div className="text-sm font-semibold">{money(card.overheadPerUnitRub)}</div>
             </div>
             <div>
-              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полная себестоимость</div>
+              <div className="text-[12px] font-medium text-ink-tertiary">Полная себестоимость</div>
               <div className="text-sm font-semibold">{money(card.fullCostPerUnitRub)}</div>
             </div>
             <div>
-              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полный фудкост</div>
+              <div className="text-[12px] font-medium text-ink-tertiary">Полный фудкост</div>
               <div className="text-sm font-semibold">{pct(card.fullFoodCostPct)}</div>
             </div>
             <div>
-              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Маржа с расходами</div>
+              <div className="text-[12px] font-medium text-ink-tertiary">Маржа с расходами</div>
               <div className="text-sm font-semibold">{money(card.fullMarginRub)}</div>
             </div>
             {(card.overheadBreakdownRub.length > 0 || card.overheadSharePct != null) && (

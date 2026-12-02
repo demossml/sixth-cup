@@ -202,7 +202,7 @@ export function StockItemCard({ item, onClose }: { item: { id: number; name: str
 function Kpi({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line p-3">
-      <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">{label}</div>
+      <div className="text-[12px] font-medium text-ink-tertiary">{label}</div>
       <div className="mt-0.5 font-semibold tabular-nums">{value}</div>
     </div>
   )

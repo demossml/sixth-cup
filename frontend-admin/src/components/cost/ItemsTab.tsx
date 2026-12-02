@@ -407,7 +407,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
       <Drawer open={history !== null} onClose={() => setHistory(null)} title={`История цены: ${history?.item.name ?? ''}`}>
         {history && history.purchases.length > 0 ? (
           <div className="grid gap-1.5">
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Поставки</div>
+            <div className="text-[12px] font-medium text-ink-tertiary">Поставки</div>
             {history.purchases.map((p, i) => (
               <div key={i} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
                 <span>{new Date(p.at).toLocaleDateString('ru-RU')}</span>
@@ -421,7 +421,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
         )}
         {history && history.rows.length > 0 && (
           <div className="mt-4 grid gap-1.5">
-            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Снимки цены</div>
+            <div className="text-[12px] font-medium text-ink-tertiary">Снимки цены</div>
             {history.rows.slice(-8).map((h, i) => (
               <div key={i} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-[13px]">
                 <span>{new Date(h.at).toLocaleDateString('ru-RU')}</span>
