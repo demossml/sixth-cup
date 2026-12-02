@@ -33,7 +33,7 @@ export default function PromosPage() {
   return (
     <div className="pb-4">
       <div className="px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
-        <h1 className="text-[22px] leading-7 font-semibold text-ink">Акции</h1>
+        <h1 className="text-[21px] leading-7 font-semibold text-ink">Акции</h1>
         <p className="text-ink-secondary text-sm mt-1">Новинки и предложения</p>
       </div>
 
@@ -71,7 +71,7 @@ export default function PromosPage() {
               <div className="flex items-start justify-between gap-2">
                 <b className="text-sm text-ink">{text.title}</b>
                 {p.sponsor && (
-                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-warn-bg text-warn font-medium">
+                  <span className="shrink-0 text-[12px] px-1.5 py-0.5 rounded bg-warn-bg text-warn font-medium">
                     реклама
                   </span>
                 )}

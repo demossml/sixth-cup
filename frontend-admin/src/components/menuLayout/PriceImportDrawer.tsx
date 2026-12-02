@@ -50,7 +50,7 @@ export default function PriceImportDrawer({ open, onClose, onImport }: Props) {
       layer={68}
       footer={
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[11.5px] text-ink-tertiary">
+          <span className="min-w-0 flex-1 text-[12px] text-ink-tertiary">
             {parsed ? `Готово к вставке: ${parsed.okCount}${parsed.errorCount ? `, с ошибками: ${parsed.errorCount}` : ''}` : 'Файл не выбран'}
           </span>
           <Button
@@ -68,13 +68,13 @@ export default function PriceImportDrawer({ open, onClose, onImport }: Props) {
         </div>
       }
     >
-      <p className="mb-3 text-[12.5px] text-ink-secondary">
+      <p className="mb-3 text-[12px] text-ink-secondary">
         Колонки: <span className="font-mono">название; цена; объём</span> (объём необязателен). Разделитель «;» или
         «,», заголовок можно оставить — он распознаётся. Позиции добавляются текстовыми блоками и не меняют каталог.
       </p>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[12.5px] font-semibold text-brand hover:border-brand">
+        <label className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[12px] font-semibold text-brand hover:border-brand">
           <Upload size={14} /> Выбрать файл
           <input
             type="file"
@@ -90,9 +90,9 @@ export default function PriceImportDrawer({ open, onClose, onImport }: Props) {
         <Button size="sm" variant="secondary" onClick={() => setPasteOpen((v) => !v)}>
           {pasteOpen ? 'Скрыть вставку' : 'Вставить текст'}
         </Button>
-        {fileName && <span className="text-[11.5px] text-ink-tertiary">{fileName}</span>}
+        {fileName && <span className="text-[12px] text-ink-tertiary">{fileName}</span>}
         {(text || fileName) && (
-          <button type="button" onClick={reset} className="text-[11.5px] text-ink-tertiary hover:text-bad">
+          <button type="button" onClick={reset} className="text-[12px] text-ink-tertiary hover:text-bad">
             очистить
           </button>
         )}
@@ -114,12 +114,12 @@ export default function PriceImportDrawer({ open, onClose, onImport }: Props) {
         </Field>
       )}
 
-      {parsed && parsed.rows.length === 0 && <p className="text-[12.5px] text-ink-tertiary">В файле нет строк с данными.</p>}
+      {parsed && parsed.rows.length === 0 && <p className="text-[12px] text-ink-tertiary">В файле нет строк с данными.</p>}
 
       {parsed && parsed.rows.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-line">
           <table className="w-full text-left text-[12px]">
-            <thead className="bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+            <thead className="bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
               <tr>
                 <th className="px-2 py-1 font-semibold">#</th>
                 <th className="px-2 py-1 font-semibold">Позиция</th>
@@ -141,13 +141,13 @@ export default function PriceImportDrawer({ open, onClose, onImport }: Props) {
             </tbody>
           </table>
           {parsed.rows.length > 200 && (
-            <p className="px-2 py-1 text-[11px] text-ink-tertiary">Показаны первые 200 строк из {parsed.rows.length}.</p>
+            <p className="px-2 py-1 text-[12px] text-ink-tertiary">Показаны первые 200 строк из {parsed.rows.length}.</p>
           )}
         </div>
       )}
 
       {ready.length > 0 && (
-        <p className="mt-2 text-[11px] text-ink-tertiary">
+        <p className="mt-2 text-[12px] text-ink-tertiary">
           На листе будет: {ready.slice(0, 3).map((r) => priceRowText(r)).join(' · ')}
           {ready.length > 3 ? ` и ещё ${ready.length - 3}` : ''}
         </p>

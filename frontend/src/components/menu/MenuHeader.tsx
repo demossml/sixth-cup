@@ -57,7 +57,7 @@ export default function MenuHeader({ store, searchOpen, query, onQuery, onToggle
             onChange={(e) => onQuery(e.target.value)}
             placeholder="Найти в меню"
             aria-label="Найти в меню"
-            className="w-full min-h-11 px-4 rounded-xl border border-line bg-white text-[16px] text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-brand-mid focus:ring-2 focus:ring-brand-tint [&::-webkit-search-cancel-button]:hidden"
+            className="w-full min-h-11 px-4 rounded-xl border border-line bg-white text-[15px] text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-brand-mid focus:ring-2 focus:ring-brand-tint [&::-webkit-search-cancel-button]:hidden"
           />
         </div>
       )}

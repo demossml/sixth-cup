@@ -36,7 +36,7 @@ export default function SeasonHero({ item, title, body, imageUrl, onOpen }: Prop
             <img src="/logo-mark.png" alt="" className="w-16 h-16 opacity-40" aria-hidden="true" />
           </div>
         )}
-        <span className="absolute left-3 bottom-3 inline-flex items-center rounded-full bg-white/90 text-brand px-2.5 py-1 text-[11px] leading-4 font-semibold uppercase tracking-wide">
+        <span className="absolute left-3 bottom-3 inline-flex items-center rounded-full bg-white/90 text-brand px-2.5 py-1 text-[12px] leading-4 font-semibold uppercase tracking-wide">
           Сезон
         </span>
       </div>

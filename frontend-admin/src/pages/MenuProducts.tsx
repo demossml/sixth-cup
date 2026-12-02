@@ -271,7 +271,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           <p className="text-xs text-ink-secondary mt-0.5 mb-2">
             На кассе каждый размер — отдельная позиция со своей ценой. Гость в приложении и бариста видят одну карточку.
           </p>
-          <div className="grid grid-cols-[1fr_84px_58px_24px] gap-2 text-[11px] text-ink-tertiary mb-1">
+          <div className="grid grid-cols-[1fr_84px_58px_24px] gap-2 text-[12px] text-ink-tertiary mb-1">
             <span>Объём</span><span>Цена, ₽</span><span>Ед.</span><span />
           </div>
           <div className="space-y-2">
@@ -850,7 +850,7 @@ export default function MenuProducts() {
       hideOnPhone: true,
       render: (row) => row.imageUrl
         ? <img src={row.imageUrl} alt="" className="h-10 w-10 rounded-lg object-cover bg-surface-secondary" />
-        : <div className="h-10 w-10 rounded-lg bg-surface-secondary text-[10px] text-brand/40 flex items-center justify-center font-semibold">6.7</div>,
+        : <div className="h-10 w-10 rounded-lg bg-surface-secondary text-[12px] text-brand/40 flex items-center justify-center font-semibold">6.7</div>,
     },
     { key: 'name', header: 'Название', primary: true, sortKey: 'name', render: (p) => <span className={p.available ? '' : 'text-ink-tertiary'}>{p.name}{p.variantLabel ? <span className="text-ink-tertiary"> · {p.variantLabel}</span> : null}</span> },
     { key: 'group', header: 'Группа', sortKey: 'category', render: (p) => p.categoryName ?? <span className="text-ink-tertiary">—</span> },

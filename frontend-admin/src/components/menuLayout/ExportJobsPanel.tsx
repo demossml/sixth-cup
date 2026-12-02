@@ -23,8 +23,8 @@ export default function ExportJobsPanel({
         <div key={job.id} className="rounded-xl border border-line bg-white p-3 shadow-soft">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[12.5px] font-semibold text-ink">{job.label}</p>
-              <p className={cx('text-[11px]', job.status === 'error' || job.status === 'blocked' ? 'text-bad' : 'text-ink-tertiary')}>
+              <p className="truncate text-[12px] font-semibold text-ink">{job.label}</p>
+              <p className={cx('text-[12px]', job.status === 'error' || job.status === 'blocked' ? 'text-bad' : 'text-ink-tertiary')}>
                 {progressText(job)}
                 {job.error ? ` · ${job.error}` : ''}
               </p>
@@ -60,7 +60,7 @@ export default function ExportJobsPanel({
               <a
                 href={job.url}
                 download={job.filename}
-                className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2 text-[11.5px] font-semibold text-white hover:opacity-90"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2 text-[12px] font-semibold text-white hover:opacity-90"
               >
                 <Download size={13} aria-hidden /> Скачать
               </a>
@@ -69,7 +69,7 @@ export default function ExportJobsPanel({
               <button
                 type="button"
                 onClick={() => onCancel(job.id)}
-                className="h-7 rounded-md px-2 text-[11.5px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-bad"
+                className="h-7 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-bad"
               >
                 Отменить
               </button>
@@ -78,13 +78,13 @@ export default function ExportJobsPanel({
               <button
                 type="button"
                 onClick={() => onForce(job.request)}
-                className="h-7 rounded-md px-2 text-[11.5px] font-semibold text-brand hover:bg-surface-2"
+                className="h-7 rounded-md px-2 text-[12px] font-semibold text-brand hover:bg-surface-2"
               >
                 Скачать как есть
               </button>
             )}
             {job.status === 'done' && job.durationMs != null && (
-              <span className="text-[11px] text-ink-tertiary">{(job.durationMs / 1000).toFixed(1)} с</span>
+              <span className="text-[12px] text-ink-tertiary">{(job.durationMs / 1000).toFixed(1)} с</span>
             )}
           </div>
         </div>

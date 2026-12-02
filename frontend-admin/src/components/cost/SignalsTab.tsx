@@ -81,7 +81,7 @@ export default function SignalsTab({ onOpenCard }: { onOpenCard: (id: number) =>
             {items.map((i) => (
               <div key={i.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
                 <span className="font-medium">{i.name}</span>
-                <span className="text-[11px] text-ink-tertiary">
+                <span className="text-[12px] text-ink-tertiary">
                   {money(i.costRub)}/{UNIT_LABELS[i.unit]} · {COST_SOURCE_LABELS[i.costSource]}
                 </span>
                 {i.problems.map((p) => (
@@ -117,7 +117,7 @@ export default function SignalsTab({ onOpenCard }: { onOpenCard: (id: number) =>
                   >
                     Сохранить
                   </Button>
-                  <span className="text-[11px] text-ink-tertiary">в картах: {i.cards}</span>
+                  <span className="text-[12px] text-ink-tertiary">в картах: {i.cards}</span>
                 </div>
               </div>
             ))}

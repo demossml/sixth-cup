@@ -212,11 +212,11 @@ export default function Inventory() {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Card className="p-4">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">Документов</div>
+          <div className="text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">Документов</div>
           <div className="mt-1 font-mono text-2xl font-bold">{list.data?.docs.length ?? '—'}</div>
         </Card>
         <Card className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">
             <ClipboardList size={12} /> Открытых
           </div>
           <div className={cx('mt-1 font-mono text-2xl font-bold', openDocs.length ? 'text-warn' : '')}>{openDocs.length}</div>
@@ -324,7 +324,7 @@ export default function Inventory() {
               </div>
               <div className="admin-scroll-x max-h-[420px] overflow-y-auto">
                 <table className="w-full min-w-[400px] text-left text-[13px]">
-                  <thead className="sticky top-0 border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                  <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
                     <tr>
                       <th className="w-8 px-2 py-2 font-semibold" aria-label="Выбрать для пересчёта" />
                       <th className="px-3 py-2 font-semibold">Позиция</th>
@@ -346,7 +346,7 @@ export default function Inventory() {
                             {!closed && (
                               <input
                                 type="checkbox"
-                                className="h-4 w-4 accent-[#0B4A8D]"
+                                className="h-4 w-4 accent-[var(--c-blue)]"
                                 aria-label={`Выбрать «${l.itemName}» для пересчёта`}
                                 checked={recountIds.includes(l.stockItemId)}
                                 onChange={() =>

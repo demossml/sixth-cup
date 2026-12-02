@@ -218,7 +218,7 @@ export default function StoreProfile({ store, linkOptions = [], onSaved }: Props
           {d.photoUrl ? (
             <img src={d.photoUrl} alt="" className="h-24 w-32 rounded-xl object-cover border border-line bg-surface-secondary" />
           ) : (
-            <div className="h-24 w-32 rounded-xl border border-dashed border-line bg-surface-secondary flex items-center justify-center text-[11px] text-ink-tertiary">
+            <div className="h-24 w-32 rounded-xl border border-dashed border-line bg-surface-secondary flex items-center justify-center text-[12px] text-ink-tertiary">
               нет фото
             </div>
           )}

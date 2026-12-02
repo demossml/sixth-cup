@@ -101,7 +101,7 @@ export default function StorePickerPage() {
         >
           <ArrowLeft size={18} strokeWidth={1.75} />
         </button>
-        <h1 className="mt-3 font-display text-[26px] leading-8 font-semibold text-ink">Выберите кофейню</h1>
+        <h1 className="mt-3 font-display text-[24px] leading-8 font-semibold text-ink">Выберите кофейню</h1>
         <p className="mt-1 text-[14px] leading-5 text-ink-secondary">Сначала выберите кофейню, где заберёте заказ</p>
 
         <button
@@ -119,7 +119,7 @@ export default function StorePickerPage() {
         {stores.length > 0 && (
           <div className="mt-3">
             <StoreMapEmbed stores={stores} selectedId={selected} onSelect={setSelected} />
-            <p className="mt-1 text-[11px] leading-4 text-ink-tertiary">
+            <p className="mt-1 text-[12px] leading-4 text-ink-tertiary">
               Карта Яндекса
               {provider === 'apple' ? ' · маршрут откроется в Apple Картах' : provider === 'google' ? ' · маршрут откроется в Google Картах' : ''}
             </p>
@@ -182,7 +182,7 @@ export default function StorePickerPage() {
                       <span className="mt-0.5 block text-[12px] leading-4 text-ink-tertiary truncate">{s.entranceHint}</span>
                     ) : null}
                   </span>
-                  {active && <span className="text-brand text-[18px] leading-5 shrink-0">✓</span>}
+                  {active && <span className="text-brand text-[17px] leading-5 shrink-0">✓</span>}
                 </button>
               </li>
             )
@@ -235,7 +235,7 @@ export default function StorePickerPage() {
           <div className="fixed inset-0 z-50 bg-black/40 flex items-end" role="dialog" aria-modal="true" aria-label="Как найти кофейню">
             <div className="w-full max-w-[480px] mx-auto bg-white rounded-t-3xl p-4 pb-8 max-h-[85vh] overflow-y-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[18px] leading-6 font-semibold text-ink">Как найти</h2>
+                <h2 className="text-[17px] leading-6 font-semibold text-ink">Как найти</h2>
                 <button type="button" onClick={() => setFindOpen(false)} aria-label="Закрыть" className="w-9 h-9 rounded-full bg-pale flex items-center justify-center text-ink">
                   <X size={16} strokeWidth={2} />
                 </button>
@@ -245,7 +245,7 @@ export default function StorePickerPage() {
               ) : (
                 <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">Фото точки пока нет — ориентируйтесь на адрес.</p>
               )}
-              <p className="mt-3 text-[16px] leading-6 font-semibold text-ink">{chosen.name}</p>
+              <p className="mt-3 text-[15px] leading-6 font-semibold text-ink">{chosen.name}</p>
               <p className="text-[14px] leading-5 text-ink-secondary">{chosen.address}</p>
               {chosen.entranceHint ? (
                 <p className="mt-1 text-[14px] leading-5 text-ink">{chosen.entranceHint}</p>

@@ -4,7 +4,7 @@ export type ChartPoint = { t: string; value: number }
 export function SimpleBarChart({
   points,
   height = 140,
-  color = '#002FA7',
+  color = 'var(--c-blue)',
   label,
 }: {
   points: ChartPoint[]
@@ -29,7 +29,7 @@ export function SimpleBarChart({
             <g key={p.t + i}>
               <rect x={x} y={y} width={bw} height={Math.max(1, h)} rx={3} fill={color} opacity={0.85} />
               {points.length <= 14 && (
-                <text x={x + bw / 2} y={height - 4} textAnchor="middle" fontSize={9} fill="#64748b">
+                <text x={x + bw / 2} y={height - 4} textAnchor="middle" fontSize={9} fill="var(--c-fg-muted)">
                   {p.t.length > 10 ? p.t.slice(8, 13) : p.t.slice(-5)}
                 </text>
               )}

@@ -170,7 +170,7 @@ export default function CashierUpsellPanel({ storeUuid, storeName }: { storeUuid
               <div className={draft.enabled ? 'mt-3' : 'mt-3 opacity-50'} aria-disabled={!draft.enabled}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[12px] font-medium text-ink-secondary">К любому заказу</div>
-                  <span className="text-[11px] text-ink-tertiary">{draft.defaultProductIds.length} из {limit}</span>
+                  <span className="text-[12px] text-ink-tertiary">{draft.defaultProductIds.length} из {limit}</span>
                 </div>
 
                 {!draft.defaultProductIds.length && (

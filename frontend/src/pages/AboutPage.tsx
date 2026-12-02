@@ -17,12 +17,12 @@ export default function AboutPage() {
     <div className="pb-6">
       <header className="px-4 pb-3 flex items-center gap-2" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <Link to="/more" aria-label="Назад" className="w-11 h-11 -ml-2 flex items-center justify-center text-ink"><ArrowLeft size={22} strokeWidth={1.75} /></Link>
-        <h1 className="text-[22px] leading-7 font-semibold text-ink">{ru.more.about}</h1>
+        <h1 className="text-[21px] leading-7 font-semibold text-ink">{ru.more.about}</h1>
       </header>
       <div className="px-4 space-y-3">
         <div className="bg-white border border-line rounded-2xl shadow-card p-5 text-center">
           <img src="/logo-mark.png" alt="" width={64} height={64} className="w-16 h-16 rounded-2xl mx-auto bg-white ring-1 ring-black/5" />
-          <p className="font-display text-[18px] font-semibold mt-3">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</p>
+          <p className="font-display text-[17px] font-semibold mt-3">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</p>
           <p className="text-[13px] text-ink-secondary mt-1">Хороший кофе ближе, чем ты думаешь</p>
           {version ? (
             <p className="text-[12px] leading-4 text-ink-tertiary mt-2 num">

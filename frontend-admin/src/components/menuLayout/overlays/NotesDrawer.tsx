@@ -18,7 +18,7 @@ export default function NotesDrawer({ open, onClose, notes, blockName, pageIndex
   return (
     <Drawer open={open} onClose={() => onClose()} title={`Замечания${notes.length ? ` · ${notes.length}` : ''}`} layer={64}>
       {notes.length === 0 ? (
-        <p className="text-[12.5px] text-ink-secondary">
+        <p className="text-[12px] text-ink-secondary">
           Открытых замечаний нет. Выберите блок на листе и напишите замечание в панели «Блок» — оно повиснет на
           блоке и уйдёт в PDF стикером.
         </p>
@@ -36,16 +36,16 @@ export default function NotesDrawer({ open, onClose, notes, blockName, pageIndex
                   }}
                   className="block w-full text-left"
                 >
-                  <p className="truncate text-[12.5px] font-semibold text-ink">
+                  <p className="truncate text-[12px] font-semibold text-ink">
                     {blockName(c.blockId) ?? 'Блок удалён'}
                   </p>
                   <p className="mt-0.5 text-[12px] text-ink-secondary">{c.text}</p>
-                  <p className="mt-0.5 text-[10.5px] text-ink-tertiary">
+                  <p className="mt-0.5 text-[12px] text-ink-tertiary">
                     {c.author ? `${c.author} · ` : ''}
                     {ago(c.createdAt)} · {pi >= 0 ? `стр. ${pi + 1}` : 'нет на листе'}
                   </p>
                 </button>
-                <div className="mt-1 flex gap-3 text-[11px] font-semibold">
+                <div className="mt-1 flex gap-3 text-[12px] font-semibold">
                   <button type="button" onClick={() => toggleNote(c.id, true)} className="text-brand hover:underline">
                     решено
                   </button>

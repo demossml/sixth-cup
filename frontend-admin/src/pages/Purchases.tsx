@@ -237,17 +237,17 @@ export default function Purchases() {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">Накладных</div>
+          <div className="text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">Накладных</div>
           <div className="mt-1 font-mono text-2xl font-bold">{invoices.data?.invoices.length ?? '—'}</div>
         </Card>
         <Card className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">
             <Truck size={12} /> С долгом
           </div>
           <div className={cx('mt-1 font-mono text-2xl font-bold', openDebt ? 'text-warn' : '')}>{openDebt}</div>
         </Card>
         <Card className="p-4">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">Поставщиков</div>
+          <div className="text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">Поставщиков</div>
           <div className="mt-1 font-mono text-2xl font-bold">{suppliers.data?.suppliers.filter((s) => s.active).length ?? '—'}</div>
         </Card>
       </div>
@@ -405,7 +405,7 @@ export default function Purchases() {
           {!!invoices.data?.invoices.length && (
             <div className="admin-scroll-x">
               <table className="w-full min-w-[640px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                <thead className="border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">№</th>
                     <th className="px-4 py-2.5 font-semibold">Поставщик</th>
@@ -464,7 +464,7 @@ export default function Purchases() {
                   <div>
                     <div className="font-medium">{s.name}</div>
                     <div className="text-[12px] text-ink-secondary">{s.contact || s.inn || '—'}</div>
-                    {!s.active && <div className="text-[11px] text-ink-tertiary">{deactivatedHint()}</div>}
+                    {!s.active && <div className="text-[12px] text-ink-tertiary">{deactivatedHint()}</div>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge tone={entityStatusLabel(s.active).tone}>{entityStatusLabel(s.active).label}</Badge>

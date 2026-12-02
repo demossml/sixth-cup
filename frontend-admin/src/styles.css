@@ -5,5 +5,5 @@
 /* Utilities only — chrome in coffee.css (brand.67coffee.ru). */
 html, body, #root {
   background: #FFFFFF;
-  color: #101B2D;
+  color: var(--c-fg-ink);
 }

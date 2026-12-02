@@ -82,7 +82,7 @@ export default function MobileEditor(props: Props) {
         onClick={() => setMobileTab(key)}
         aria-pressed={mobileTab === key}
         className={cx(
-          'inline-flex min-h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] font-semibold',
+          'inline-flex min-h-9 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12px] font-semibold',
           mobileTab === key ? 'bg-white text-brand shadow-sm' : 'text-ink-secondary',
         )}
       >
@@ -131,7 +131,7 @@ export default function MobileEditor(props: Props) {
                   ['hPct', 'Высота, %'],
                 ] as const
               ).map(([key, label]) => (
-                <label key={key} className="text-[11px] text-ink-tertiary">
+                <label key={key} className="text-[12px] text-ink-tertiary">
                   {label}
                   <input
                     type="number"
@@ -189,7 +189,7 @@ export default function MobileEditor(props: Props) {
         <p className="mt-1 text-[12px] text-ink-secondary">
           {pageCount} стр. · {formatHint} · текст останется векторным.
         </p>
-        <ul className="mt-3 space-y-1.5 text-[12.5px]">
+        <ul className="mt-3 space-y-1.5 text-[12px]">
           <li className="flex items-start gap-2">
             <Check size={14} className="mt-0.5 flex-none text-ok" aria-hidden /> <span>Блоки печатаются на своих местах</span>
           </li>

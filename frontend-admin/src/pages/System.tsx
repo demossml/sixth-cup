@@ -56,7 +56,7 @@ function Logs() {
         <>
           <p className="mb-2 text-xs text-ink-secondary">Показано {data.lines.length} из {data.available} · всего в буфере {data.total} · обновлено {fmtDateTime(data.generatedAt)}</p>
           {!data.lines.length ? <Card><EmptyState title="Строк нет" text="Попробуйте убрать фильтры." /></Card> : (
-            <pre className="max-h-[60vh] overflow-auto rounded-2xl bg-gray-900 p-3 text-[11px] leading-relaxed">
+            <pre className="max-h-[60vh] overflow-auto rounded-2xl bg-gray-900 p-3 text-[12px] leading-relaxed">
               {data.lines.map((l, i) => <div key={i} className={`whitespace-pre-wrap break-all ${lineTone(l)}`}>{l}</div>)}
             </pre>
           )}

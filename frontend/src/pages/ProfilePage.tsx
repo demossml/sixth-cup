@@ -92,7 +92,7 @@ export default function ProfilePage() {
         <button type="button" className="inline-flex items-center gap-1 min-h-11 text-white/90 text-sm" onClick={() => nav('/more')}>
           <ArrowLeft size={18} /> Ещё
         </button>
-        <h1 className="text-[22px] leading-7 font-semibold">{me ? displayNickname(me.nickname) : 'Профиль'}</h1>
+        <h1 className="text-[21px] leading-7 font-semibold">{me ? displayNickname(me.nickname) : 'Профиль'}</h1>
         <p className="text-white/80 text-xs mt-1">{status.label}{status.detail ? ` · ${status.detail}` : ''}</p>
         {me && me.cashbackBalance > 0 && (
           <div className="mt-3 inline-flex items-center gap-2 bg-white/15 rounded-xl px-3 py-2">
@@ -123,7 +123,7 @@ export default function ProfilePage() {
           ) : (
             <div className="space-y-2">
               <div className="bg-white rounded-xl border border-line p-2"><Qr value={recovery} size={240} alt="QR восстановления карты" /></div>
-              <p className="text-[11px] text-ink-secondary break-all font-mono select-all">{recovery}</p>
+              <p className="text-[12px] text-ink-secondary break-all font-mono select-all">{recovery}</p>
               <div className="flex gap-2">
                 <button type="button" className="btn-ghost min-h-12 flex items-center justify-center gap-2" onClick={() => void copyRecovery()}><Copy size={16} /> Копировать</button>
                 <button type="button" className="btn-ghost min-h-12 flex items-center justify-center gap-2" onClick={() => void downloadRecovery()}><Download size={16} /> Скачать QR</button>

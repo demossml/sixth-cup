@@ -50,7 +50,7 @@ export default function InvitePage() {
             <Users size={24} />
           </div>
           <div>
-            <h1 className="text-[22px] leading-7 font-semibold">Пригласить друга</h1>
+            <h1 className="text-[21px] leading-7 font-semibold">Пригласить друга</h1>
             <p className="text-brand-sub text-sm mt-0.5">Вы получаете {pct}% с его покупок</p>
           </div>
         </div>
@@ -61,11 +61,11 @@ export default function InvitePage() {
         <div className="bg-white border border-line rounded-2xl shadow-card px-4 py-3">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[13px] leading-[18px] text-ink-secondary">Приглашено</span>
-            <span className="font-display font-semibold text-[20px] leading-6 num text-ink">{friends}</span>
+            <span className="font-display font-semibold text-[19px] leading-6 num text-ink">{friends}</span>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-3">
             <span className="text-[13px] leading-[18px] text-ink-secondary">Начислено от друзей</span>
-            <span className="font-display font-semibold text-[20px] leading-6 num text-ink">{formatRub(fromFriends)} ₽</span>
+            <span className="font-display font-semibold text-[19px] leading-6 num text-ink">{formatRub(fromFriends)} ₽</span>
           </div>
           <p className="mt-2 text-[12px] leading-4 text-ink-secondary">
             {friends === 0
@@ -89,7 +89,7 @@ export default function InvitePage() {
             Пусть отсканирует камерой телефона — откроется приложение и привяжется к вашему приглашению.
           </p>
           <Qr value={link} size={240} alt="QR приглашения друга" />
-          <p className="text-[11px] text-ink-tertiary break-all mt-1 px-2">{link}</p>
+          <p className="text-[12px] text-ink-tertiary break-all mt-1 px-2">{link}</p>
         </div>
 
         <div className="card space-y-2 text-sm text-ink-secondary">

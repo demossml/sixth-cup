@@ -36,7 +36,7 @@ export default function LegalPage() {
   /** Реквизиты строками: ИНН/ОГРН видны сразу, контакты — ссылками (tel:, mailto:, сайт). */
   const sellerCard = (data: LegalPayload) => (
     <section className="card mb-3">
-      <h2 className="mb-2 text-[16px] font-semibold text-ink">{ru.legal.seller}</h2>
+      <h2 className="mb-2 text-[15px] font-semibold text-ink">{ru.legal.seller}</h2>
       <dl className="space-y-1.5">
         {requisiteRows(data.seller).map((row) => (
           <div key={row.label} className="flex items-start justify-between gap-3">
@@ -54,7 +54,7 @@ export default function LegalPage() {
   )
   const block = (title: string, body: string) => (
     <section className="card mb-3">
-      <h2 className="text-[16px] font-semibold text-ink mb-2">{title}</h2>
+      <h2 className="text-[15px] font-semibold text-ink mb-2">{title}</h2>
       <p className="text-[14px] text-ink-secondary leading-5 whitespace-pre-wrap">{body}</p>
     </section>
   )
@@ -62,7 +62,7 @@ export default function LegalPage() {
     <div className="pb-8">
       <header className="px-4 pb-3 flex items-center gap-2" style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))' }}>
         <Link to="/more" className="text-brand p-1" aria-label="Назад"><ArrowLeft size={22} /></Link>
-        <h1 className="text-[22px] font-semibold text-ink">{ru.legal.title}</h1>
+        <h1 className="text-[21px] font-semibold text-ink">{ru.legal.title}</h1>
       </header>
       <div className="px-4">
         {block(ru.legal.loyalty, c.legal_loyalty || ru.legal.fallbackLoyalty)}

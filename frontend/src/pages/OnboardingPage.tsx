@@ -82,7 +82,7 @@ export default function OnboardingPage() {
             : null
 
   return (
-    <div className="max-w-[480px] mx-auto min-h-screen bg-[#0E0E0F] text-white flex flex-col relative overflow-hidden">
+    <div className="max-w-[480px] mx-auto min-h-screen bg-[var(--c-app)] text-white flex flex-col relative overflow-hidden">
       <div className="absolute inset-0 bg-brand" />
       {photoOk[i] ? (
         <img
@@ -111,7 +111,7 @@ export default function OnboardingPage() {
             height={36}
             className="w-9 h-9 rounded-xl bg-white ring-1 ring-black/5 object-contain p-0.5 shrink-0"
           />
-          <span className="font-display text-[16px] font-semibold leading-5 tracking-tight">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</span>
+          <span className="font-display text-[15px] font-semibold leading-5 tracking-tight">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</span>
         </div>
 
         {/* Аудит F-01: офлайн виден ДО нажатия, а не только после «Пропустить». */}

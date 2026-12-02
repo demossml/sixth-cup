@@ -105,11 +105,11 @@ export default function PrintPreview({ layoutId, pageIdx, pageCount, format, chi
         <div className="mb-2 flex flex-wrap items-center gap-2 text-white">
           <span className="text-[13px] font-semibold">Как в печати</span>
           {badge && (
-            <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-semibold', ok ? 'bg-white/15' : 'bg-bad text-white')}>
+            <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold', ok ? 'bg-white/15' : 'bg-bad text-white')}>
               {badge}
             </span>
           )}
-          <span className="text-[11.5px] text-white/70">
+          <span className="text-[12px] text-white/70">
             стр. {pageIdx + 1} / {pageCount}
           </span>
           <div className="ml-auto flex items-center gap-1">
@@ -157,7 +157,7 @@ export default function PrintPreview({ layoutId, pageIdx, pageCount, format, chi
               aria-label="Прозрачность PDF"
             />
           </label>
-          <p className="mt-1 text-[11px] leading-4 text-ink-tertiary">
+          <p className="mt-1 text-[12px] leading-4 text-ink-tertiary">
             Наведите порядок: 100 % — только PDF, 0 % — только холст. Если текст или блоки «двоятся», значит превью и
             печать считают геометрию по-разному; сейчас расхождение размеров листа{' '}
             {size ? `${(Math.abs(size.width - expected.width) + Math.abs(size.height - expected.height)).toFixed(1)} мм` : 'считается'}.

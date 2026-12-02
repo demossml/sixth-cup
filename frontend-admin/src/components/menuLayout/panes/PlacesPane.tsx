@@ -48,7 +48,7 @@ export default function PlacesPane({
                 aria-label={`Название секции ${section.title}`}
                 className="min-w-0 flex-1 truncate border-0 bg-transparent text-[13px] font-semibold outline-none focus:underline"
               />
-              <span className="flex-none text-[11px] text-ink-tertiary">{itemCount(section)}</span>
+              <span className="flex-none text-[12px] text-ink-tertiary">{itemCount(section)}</span>
             </div>
             <ul className="space-y-0.5 p-1">
               {section.items.map((it, idx) => (
@@ -63,7 +63,7 @@ export default function PlacesPane({
                   <button
                     type="button"
                     onClick={() => setSelectedId(`p-${it.id}`)}
-                    className="min-w-0 flex-1 truncate text-left text-[12.5px]"
+                    className="min-w-0 flex-1 truncate text-left text-[12px]"
                   >
                     {it.titleOverride ?? catalogName(it.productId)}
                     {it.sizes.length > 1 && <span className="ml-1 text-ink-tertiary">· {it.sizes.length} объёма</span>}

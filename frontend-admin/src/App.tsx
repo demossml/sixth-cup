@@ -88,10 +88,10 @@ function Login({ onOk }: { onOk: (m: Meta) => void }) {
         className="relative z-10 w-full max-w-sm rounded-2xl border border-line bg-surface p-6 shadow-card"
       >
         <div className="mb-4 flex items-center gap-3">
-          <img src="/67coffee-mark.png" alt="" className="h-10 w-10 rounded-[10px]" />
+          <img src="/67coffee-mark.png" alt="" className="h-10 w-10 rounded-[8px]" />
           <div>
             <h1 className="text-lg font-extrabold text-ink">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</h1>
-            <p className="font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">Админка</p>
+            <p className="font-mono text-[12px] uppercase tracking-wider text-ink-tertiary">Админка</p>
           </div>
         </div>
         <div className="relative z-10 mb-3 grid grid-cols-2 gap-2" role="tablist" aria-label="Способ входа">

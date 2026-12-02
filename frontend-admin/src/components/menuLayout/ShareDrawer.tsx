@@ -93,7 +93,7 @@ export default function ShareDrawer({ open, onClose, layoutId, title }: Props) {
   const active = shares.filter((s) => !s.revokedAt)
   return (
     <Drawer open={open} onClose={onClose} title="Ссылка на просмотр" layer={66}>
-      <p className="mb-3 text-[12.5px] text-ink-secondary">
+      <p className="mb-3 text-[12px] text-ink-secondary">
         Ссылку можно отправить дизайнеру или в типографию: макет открывается на чтение без входа в админку.
         Показывается текущая версия — правки в редакторе видны сразу, отдельная копия не создаётся.
       </p>
@@ -129,10 +129,10 @@ export default function ShareDrawer({ open, onClose, layoutId, title }: Props) {
             >
               <div className="flex items-center gap-1.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-semibold text-ink">
+                  <span className="block truncate text-[12px] font-semibold text-ink">
                     {s.note || `Ссылка №${s.id}`}
                   </span>
-                  <span className="block truncate text-[10.5px] text-ink-tertiary">
+                  <span className="block truncate text-[12px] text-ink-tertiary">
                     {s.revokedAt ? 'отозвана · ' : ''}
                     {new Date(s.createdAt).toLocaleString('ru-RU')} · {url}
                   </span>
@@ -175,11 +175,11 @@ export default function ShareDrawer({ open, onClose, layoutId, title }: Props) {
         })}
       </ul>
       {active.length > 0 && (
-        <p className="mt-2 text-[11px] text-ink-tertiary">
+        <p className="mt-2 text-[12px] text-ink-tertiary">
           Активных ссылок: {active.length}. Отзыв не удаляет ссылку из списка — видно, что и когда выдавали.
         </p>
       )}
-      <p className="mt-2 text-[11px] leading-4 text-ink-tertiary">
+      <p className="mt-2 text-[12px] leading-4 text-ink-tertiary">
         «{title}» — внутри ссылки только лист, оформление и предупреждения печати. Замечания, версии и данные
         каталога наружу не уходят.
       </p>

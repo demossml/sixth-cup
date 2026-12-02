@@ -113,7 +113,7 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
           </button>
         </div>
 
-        <h1 className="font-display text-[26px] leading-8 font-semibold text-ink num">
+        <h1 className="font-display text-[24px] leading-8 font-semibold text-ink num">
           Заказ {order?.shortCode || '······'}
         </h1>
         <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">
@@ -196,7 +196,7 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
             return (
               <li key={s.key} className={`flex items-center gap-2.5 ${i <= step ? '' : 'opacity-40'}`}>
                 <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-semibold ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-semibold ${
                     done || active ? 'bg-brand text-white' : 'bg-pale text-brand'
                   }`}
                 >

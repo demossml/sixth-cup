@@ -31,7 +31,7 @@ export default function AppSetup({
             <button
               type="button"
               onClick={() => { setHint(null); void install() }}
-              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-[12.5px] font-semibold text-brand active:bg-brand-tint/60"
+              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-[12px] font-semibold text-brand active:bg-brand-tint/60"
             >
               <Download size={14} strokeWidth={2} />
               На экран
@@ -42,7 +42,7 @@ export default function AppSetup({
             <button
               type="button"
               onClick={onSaveCode}
-              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-[12.5px] font-semibold text-brand active:bg-brand-tint/60"
+              className="inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg text-[12px] font-semibold text-brand active:bg-brand-tint/60"
             >
               Сохранить код
             </button>
@@ -53,12 +53,12 @@ export default function AppSetup({
       {/* Аудит F-05: на iOS нет beforeinstallprompt — показываем инструкцию сразу,
           а не кнопку, которая ничего не делает. */}
       {visible && !canPrompt && ios ? (
-        <p className="mt-1 flex items-start gap-1.5 text-[11px] leading-4 text-ink-secondary">
+        <p className="mt-1 flex items-start gap-1.5 text-[12px] leading-4 text-ink-secondary">
           <Smartphone size={12} strokeWidth={2} className="mt-0.5 flex-none text-brand" />
           В Safari листните: «Поделиться» → «На экран „Домой“».
         </p>
       ) : hint ? (
-        <p className="mt-1 text-[11px] leading-4 text-ink-secondary">{hint}</p>
+        <p className="mt-1 text-[12px] leading-4 text-ink-secondary">{hint}</p>
       ) : null}
     </div>
   )

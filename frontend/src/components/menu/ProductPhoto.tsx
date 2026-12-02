@@ -120,12 +120,12 @@ export default function ProductPhoto({
     <div
       role="img"
       aria-label={`Фото «${name}» пока нет`}
-      className={`${box} w-full bg-[linear-gradient(145deg,#EAF2FB,#D7E6F8)] flex items-center justify-center relative overflow-hidden`}
+      className={`${box} w-full bg-[linear-gradient(145deg,var(--c-sheet),var(--c-line))] flex items-center justify-center relative overflow-hidden`}
     >
       {ratio === 'square' && <div className="absolute inset-3 rounded-xl border border-white/55" />}
       <div className="relative flex flex-col items-center gap-1 text-brand/70">
         <AppIcon name={icon} size={big ? 42 : 28} />
-        <span className="font-display text-[11px] tracking-[0.18em] font-semibold">6.7</span>
+        <span className="font-display text-[12px] tracking-[0.18em] font-semibold">6.7</span>
       </div>
     </div>
   )

@@ -70,7 +70,7 @@ export default function CommandPalette({
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{cmd.title}</span>
-                {cmd.hint && <span className="flex-none text-[11px] text-ink-tertiary">{cmd.hint}</span>}
+                {cmd.hint && <span className="flex-none text-[12px] text-ink-tertiary">{cmd.hint}</span>}
               </button>
             </li>
           ))}

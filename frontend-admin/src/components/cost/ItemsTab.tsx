@@ -166,7 +166,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                 {unitPrice(item.costRub)}/{UNIT_LABELS[item.unit] ?? item.unit} · {COST_SOURCE_LABELS[item.costSource]}
               </span>
               {item.packageQty != null && item.packagePriceRub != null && (
-                <span className="text-[11px] text-ink-tertiary">
+                <span className="text-[12px] text-ink-tertiary">
                   фасовка {item.packageQty} {UNIT_LABELS[item.unit]} · {money(item.packagePriceRub)}
                 </span>
               )}
@@ -175,13 +175,13 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                   {p}
                 </Badge>
               ))}
-              <span className="ml-auto text-[11px] text-ink-tertiary">в картах: {item.cards}</span>
+              <span className="ml-auto text-[12px] text-ink-tertiary">в картах: {item.cards}</span>
               <Button variant="secondary" onClick={() => void openHistory(item)}>
                 История
               </Button>
             </div>
             <div className="mt-2 flex flex-wrap items-end gap-2">
-              <label className="text-[11px] text-ink-tertiary">
+              <label className="text-[12px] text-ink-tertiary">
                 Цена берётся
                 <Select
                   className="mt-1 w-44"
@@ -198,7 +198,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                   <option value="manual">вручную</option>
                 </Select>
               </label>
-              <label className="text-[11px] text-ink-tertiary">
+              <label className="text-[12px] text-ink-tertiary">
                 Количество в упаковке, {UNIT_LABELS[item.unit] ?? item.unit}
                 <Input
                   className="mt-1 w-32"
@@ -221,7 +221,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                   }
                 />
               </label>
-              <label className="text-[11px] text-ink-tertiary">
+              <label className="text-[12px] text-ink-tertiary">
                 Цена упаковки, ₽
                 <Input
                   className="mt-1 w-32"
@@ -244,7 +244,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                   }
                 />
               </label>
-              <label className="text-[11px] text-ink-tertiary">
+              <label className="text-[12px] text-ink-tertiary">
                 Или цена за {UNIT_LABELS[item.unit] ?? item.unit}, ₽
                 <Input
                   className="mt-1 w-32"
@@ -268,7 +268,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
                 />
               </label>
               {item.unit === 'pcs' && (
-                <label className="text-[11px] text-ink-tertiary">
+                <label className="text-[12px] text-ink-tertiary">
                   Вес 1 шт, кг
                   <Input
                     className="mt-1 w-24"
@@ -399,7 +399,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
           Ручная цена за единицу, ₽
           <Input className="mt-1" type="number" step="0.01" min="0" value={created.price} onChange={(e) => setCreated((c) => ({ ...c, price: e.target.value }))} placeholder="0,09" />
         </label>
-        <p className="mt-3 text-[11px] text-ink-tertiary">
+        <p className="mt-3 text-[12px] text-ink-tertiary">
           После создания укажите фасовку и цену упаковки в строке ингредиента. Единицу позиции с историей изменить нельзя.
         </p>
       </Drawer>
@@ -407,7 +407,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
       <Drawer open={history !== null} onClose={() => setHistory(null)} title={`История цены: ${history?.item.name ?? ''}`}>
         {history && history.purchases.length > 0 ? (
           <div className="grid gap-1.5">
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Поставки</div>
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Поставки</div>
             {history.purchases.map((p, i) => (
               <div key={i} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
                 <span>{new Date(p.at).toLocaleDateString('ru-RU')}</span>
@@ -421,7 +421,7 @@ export default function ItemsTab({ onImport, reloadKey = 0 }: { onImport?: () =>
         )}
         {history && history.rows.length > 0 && (
           <div className="mt-4 grid gap-1.5">
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Снимки цены</div>
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Снимки цены</div>
             {history.rows.slice(-8).map((h, i) => (
               <div key={i} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-[13px]">
                 <span>{new Date(h.at).toLocaleDateString('ru-RU')}</span>

@@ -2,8 +2,8 @@
  * Линейные иллюстрации онбординга и пустых состояний (один stroke 1.75, brand + «крема»).
  * Свои SVG в бандле: работают офлайн, ≈1–2 КБ каждая. Не фото и не персонаж.
  */
-const B = '#0B4A8D'
-const C = '#C8A26E'
+const B = 'var(--c-blue)'
+const C = 'var(--c-fg-tertiary)'
 
 export function IllCard() {
   return (

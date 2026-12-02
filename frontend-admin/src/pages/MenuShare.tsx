@@ -54,13 +54,13 @@ export default function MenuShare() {
   const pdfHref = `${API}/api/public/menu-share/${encodeURIComponent(token)}/export.pdf?preset=print&bleed=3`
 
   return (
-    <div className="min-h-screen bg-[#eef1f6] px-3 py-4">
+    <div className="min-h-screen bg-[var(--c-blue-soft)] px-3 py-4">
       <div className="mx-auto max-w-[760px]">
         <header className="mb-3 flex flex-wrap items-center gap-2">
-          <img src="/67coffee-mark.png" alt="" className="h-9 w-9 rounded-[9px]" />
+          <img src="/67coffee-mark.png" alt="" className="h-9 w-9 rounded-[8px]" />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[15px] font-bold text-ink">{layout?.title ?? 'Макет меню'}</h1>
-            <p className="text-[11.5px] text-ink-secondary">
+            <p className="text-[12px] text-ink-secondary">
               {layout
                 ? `${layout.formatHint.label} · ${layout.formatHint.mm} · обновлён ${new Date(layout.updatedAt).toLocaleString('ru-RU')}`
                 : 'Просмотр по ссылке'}
@@ -71,7 +71,7 @@ export default function MenuShare() {
               href={pdfHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[12.5px] font-semibold text-brand hover:border-brand"
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-white px-2.5 text-[12px] font-semibold text-brand hover:border-brand"
             >
               <Download size={14} /> PDF
             </a>
@@ -91,7 +91,7 @@ export default function MenuShare() {
             </div>
 
             {layout.doc.pages.length > 1 && (
-              <div className="mt-3 flex items-center justify-center gap-2 text-[12.5px] text-ink-secondary">
+              <div className="mt-3 flex items-center justify-center gap-2 text-[12px] text-ink-secondary">
                 <button
                   type="button"
                   onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
@@ -125,7 +125,7 @@ export default function MenuShare() {
               </div>
             )}
 
-            <p className="mt-3 text-center text-[11px] text-ink-tertiary">
+            <p className="mt-3 text-center text-[12px] text-ink-tertiary">
               Ссылка только для просмотра: правки вносятся в админке. 6.7 Coffee
             </p>
             <div className="mt-2 text-center">

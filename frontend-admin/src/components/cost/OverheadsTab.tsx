@@ -128,22 +128,22 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
 
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Постоянные за месяц</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Постоянные за месяц</div>
           <div className="text-lg font-bold">{money(state.totalRub)}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">База распределения</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">База распределения</div>
           <div className="text-sm font-semibold">{state.basisLabel}</div>
-          <div className="text-[11px] text-ink-tertiary">
+          <div className="text-[12px] text-ink-tertiary">
             {state.allocation === 'units' ? 'поровну на единицу' : 'пропорционально выручке'}
           </div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">На одну порцию</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">На одну порцию</div>
           <div className="text-lg font-bold">{money(state.perUnitRub)}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Применяется сейчас</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Применяется сейчас</div>
           <div className="text-lg font-bold">{state.enabled ? money(state.appliedPerUnitRub) : '—'}</div>
         </Card>
       </div>
@@ -156,11 +156,11 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-[160px] flex-1">
                 <div className="text-sm font-semibold">{row.name}</div>
-                <div className="text-[11px] text-ink-tertiary">
+                <div className="text-[12px] text-ink-tertiary">
                   {OVERHEAD_KIND_LABELS[row.kind]} · {PERIOD_LABEL[row.period]}
                 </div>
               </div>
-              <label className="text-[11px] text-ink-tertiary">
+              <label className="text-[12px] text-ink-tertiary">
                 Сумма, ₽
                 <Input
                   className="mt-1 w-32"
@@ -193,7 +193,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
               </Button>
             </div>
             {row.amountRub != null && row.amountRub > 0 && (
-              <div className="mt-1 text-[11px] text-ink-tertiary">сейчас: {money(row.amountRub)}</div>
+              <div className="mt-1 text-[12px] text-ink-tertiary">сейчас: {money(row.amountRub)}</div>
             )}
           </Card>
         ))}
@@ -242,7 +242,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
             <RefreshCw size={14} />
           </Button>
         </div>
-        <p className="mt-2 text-[11px] text-ink-tertiary">
+        <p className="mt-2 text-[12px] text-ink-tertiary">
           Данные о продажах берутся из чеков за {state.windowDays} дней
           {state.soldUnits > 0 ? ` (${Math.round(state.soldUnits)} шт)` : ' — пока их нет, работает план'}.
         </p>
@@ -269,7 +269,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
             </div>
           )}
           {plan.totals.plannedUnits === 0 && plan.source !== 'sales' && (
-            <div className="mb-2 text-[11px] text-ink-tertiary">
+            <div className="mb-2 text-[12px] text-ink-tertiary">
               Общий план пуст: штуки появятся, когда укажете его в поле «Общий план, шт/мес».
             </div>
           )}
@@ -314,7 +314,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
                     <div className="text-right">
                       <div className="text-sm font-semibold">{money(perUnit)}</div>
                       {previewBreakdown.length > 0 && (
-                        <div className="text-[10px] text-ink-tertiary">
+                        <div className="text-[12px] text-ink-tertiary">
                           {previewBreakdown
                             .map((b) => `${OVERHEAD_KIND_LABELS[b.kind] ?? b.kind} ${money(b.perUnitRub)}`)
                             .join(' · ')}
@@ -323,7 +323,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-3">
-                    <span className="text-[11px] text-ink-tertiary">редко</span>
+                    <span className="text-[12px] text-ink-tertiary">редко</span>
                     <input
                       type="range"
                       min={0}
@@ -334,7 +334,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
                       onChange={(e) => setPlanDraft((d) => ({ ...d, [r.cardId]: Number(e.target.value) }))}
                       className="range flex-1"
                     />
-                    <span className="text-[11px] text-ink-tertiary">часто</span>
+                    <span className="text-[12px] text-ink-tertiary">часто</span>
                   </div>
                 </div>
               )
@@ -352,7 +352,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
             >
               Всем поровну
             </Button>
-            <span className="text-[11px] text-ink-tertiary">
+            <span className="text-[12px] text-ink-tertiary">
               База: {plan.basisLabel} · всего {plan.totals.plannedUnits} шт/мес · постоянные {money(plan.totalRub)}
             </span>
           </div>
@@ -417,7 +417,7 @@ export default function OverheadsTab({ reloadKey = 0 }: { reloadKey?: number }) 
 
 function Field2({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block text-[11px] text-ink-tertiary">
+    <label className="block text-[12px] text-ink-tertiary">
       {label}
       <div className="mt-1">{children}</div>
     </label>

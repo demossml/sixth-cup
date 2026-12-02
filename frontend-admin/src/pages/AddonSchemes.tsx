@@ -51,7 +51,7 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
       key: 'req', header: 'Обязательные', render: (s) => {
         const req = requiredGroups(s.options ?? s.items)
         return req.length
-          ? <span className="inline-flex flex-wrap gap-1">{req.map((k) => <span key={k} className="rounded-full border border-line px-2 py-[1px] text-[11px]">{labelOf(k)}</span>)}</span>
+          ? <span className="inline-flex flex-wrap gap-1">{req.map((k) => <span key={k} className="rounded-full border border-line px-2 py-[1px] text-[12px]">{labelOf(k)}</span>)}</span>
           : <span className="text-ink/40">—</span>
       },
     },
@@ -101,7 +101,7 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
               <Button size="sm" variant="secondary" onClick={() => setEdit(edit ? { ...edit, options: [...edit.options, newProduct()] } : edit)}>+ Товар</Button>
             </div>
           </div>
-          <div className="text-[11px] text-ink/50">Лимит — число разных опций в группе (не количество одной добавки): молоко/сироп/сахар — 1, «Дополнительно» — 2.</div>
+          <div className="text-[12px] text-ink/50">Лимит — число разных опций в группе (не количество одной добавки): молоко/сироп/сахар — 1, «Дополнительно» — 2.</div>
           {(edit?.options ?? []).map((it, idx) => {
             const patch = (p: Partial<SchemeOptionDraft>) => {
               const options = [...(edit?.options ?? [])]
@@ -131,7 +131,7 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
                   <Input type="number" min={1} value={it.maxCount} onChange={(e) => patch({ maxCount: Math.max(1, Number(e.target.value) || 1) })} />
                 </Field>
                 {it.kind === 'modifier' && (
-                  <div className="text-[11px] text-ink/50">Legacy-добавка #{it.modifierId}: при выборе товара станет обычной позицией.</div>
+                  <div className="text-[12px] text-ink/50">Legacy-добавка #{it.modifierId}: при выборе товара станет обычной позицией.</div>
                 )}
                 {it.kind === 'zero' ? (
                   <Field label="Подпись"><Input value={it.name} placeholder="Без сиропа / Обычное молоко" onChange={(e) => patch({ name: e.target.value })} /></Field>
@@ -156,7 +156,7 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
       </ConfirmDialog>
       {preview && (
         <Drawer open onClose={() => setPreview(null)} title={`Просмотр: ${preview.scheme.name}`}>
-          <pre className="text-[11px] whitespace-pre-wrap">{JSON.stringify(preview, null, 2)}</pre>
+          <pre className="text-[12px] whitespace-pre-wrap">{JSON.stringify(preview, null, 2)}</pre>
         </Drawer>
       )}
     </>

@@ -102,7 +102,7 @@ export function PageBar({ pages, pageIdx, setPageIdx, onRemovePage, onAddPage, s
               pageIdx === i ? 'border-brand bg-surface-2 text-brand' : 'border-line text-ink-secondary',
             )}
           >
-            {i + 1} <span className="text-[10px] text-ink-tertiary">{p.blocks.length}</span>
+            {i + 1} <span className="text-[12px] text-ink-tertiary">{p.blocks.length}</span>
           </button>
           {pages.length > 1 && (
             <button
@@ -125,7 +125,7 @@ export function PageBar({ pages, pageIdx, setPageIdx, onRemovePage, onAddPage, s
       >
         <Plus size={13} />
       </button>
-      <span className="ml-auto text-[11px] text-ink-tertiary">{savedLabel}</span>
+      <span className="ml-auto text-[12px] text-ink-tertiary">{savedLabel}</span>
     </div>
   )
 }

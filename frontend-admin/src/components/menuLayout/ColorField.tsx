@@ -79,7 +79,7 @@ export default function ColorField({ label, value, onChange, contrastWith, swatc
           disabled={disabled}
           placeholder="#RRGGBB"
           className={cx(
-            'h-7 w-[92px] rounded-md border px-1.5 text-[11.5px] font-semibold tabular-nums outline-none',
+            'h-7 w-[92px] rounded-md border px-1.5 text-[12px] font-semibold tabular-nums outline-none',
             bad ? 'border-bad text-bad' : 'border-line text-ink focus:border-brand',
           )}
         />
@@ -134,7 +134,7 @@ export default function ColorField({ label, value, onChange, contrastWith, swatc
       </div>
 
       <div className="mt-1 flex items-center gap-2">
-        <span className="text-[10.5px] uppercase tracking-wide text-ink-tertiary">прозрачность</span>
+        <span className="text-[12px] uppercase tracking-wide text-ink-tertiary">прозрачность</span>
         <input
           type="range"
           min={0}
@@ -151,13 +151,13 @@ export default function ColorField({ label, value, onChange, contrastWith, swatc
           aria-label={`${label}: прозрачность`}
           className="h-1.5 min-w-0 flex-1 accent-[var(--color-brand,#0B4A8D)]"
         />
-        <span className="w-8 text-right text-[10.5px] tabular-nums text-ink-tertiary">{alpha}%</span>
+        <span className="w-8 text-right text-[12px] tabular-nums text-ink-tertiary">{alpha}%</span>
       </div>
 
-      {pipetteHint && <p className="mt-1 text-[10.5px] text-ink-tertiary">{pipetteHint}</p>}
+      {pipetteHint && <p className="mt-1 text-[12px] text-ink-tertiary">{pipetteHint}</p>}
 
       {verdict && (
-        <p className={cx('mt-1 text-[10.5px]', verdict.level === 'fail' ? 'text-bad' : 'text-ink-tertiary')}>
+        <p className={cx('mt-1 text-[12px]', verdict.level === 'fail' ? 'text-bad' : 'text-ink-tertiary')}>
           контраст {verdict.ratio} — {CONTRAST_LABEL[verdict.level]}
         </p>
       )}

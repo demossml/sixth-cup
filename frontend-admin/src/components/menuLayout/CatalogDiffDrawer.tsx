@@ -75,7 +75,7 @@ export default function CatalogDiffDrawer({ open, onClose, layoutId, frozen, onA
   }
 
   const line = (label: string, from: string, to: string) => (
-    <p className="text-[11.5px] text-ink-secondary">
+    <p className="text-[12px] text-ink-secondary">
       <span className="text-ink-tertiary">{label}:</span> {from} → <span className="font-semibold text-ink">{to}</span>
     </p>
   )
@@ -88,7 +88,7 @@ export default function CatalogDiffDrawer({ open, onClose, layoutId, frozen, onA
       layer={67}
       footer={
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[11.5px] text-ink-tertiary">
+          <span className="min-w-0 flex-1 text-[12px] text-ink-tertiary">
             {frozen ? 'Цены зафиксированы: применение только пересоберёт снапшоты.' : `Отмечено: ${selected.length}`}
           </span>
           <Button size="sm" loading={busy} onClick={() => void apply()} disabled={selected.length === 0}>
@@ -100,7 +100,7 @@ export default function CatalogDiffDrawer({ open, onClose, layoutId, frozen, onA
       {loading && rows.length === 0 && <Spinner />}
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
       {!loading && !error && rows.length === 0 && (
-        <p className="text-[12.5px] text-ink-secondary">
+        <p className="text-[12px] text-ink-secondary">
           Расхождений нет: цены, названия и объёмы на листе совпадают с каталогом.
         </p>
       )}
@@ -115,7 +115,7 @@ export default function CatalogDiffDrawer({ open, onClose, layoutId, frozen, onA
         <Button size="sm" variant="secondary" onClick={() => setPicked({})}>
           Снять все
         </Button>
-        <span className="ml-auto text-[11px] text-ink-tertiary">{rows.length} позиций</span>
+        <span className="ml-auto text-[12px] text-ink-tertiary">{rows.length} позиций</span>
       </div>
       <ul className="space-y-1.5">
         {rows.map((r) => (
@@ -133,23 +133,23 @@ export default function CatalogDiffDrawer({ open, onClose, layoutId, frozen, onA
                 aria-label={`Обновить «${r.title}»`}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] font-semibold text-ink">
+                <span className="block truncate text-[12px] font-semibold text-ink">
                   {r.title}
                   <span className="ml-1 font-normal text-ink-tertiary">стр. {r.pageIndex + 1}</span>
                 </span>
-                {r.missing && <p className="text-[11.5px] text-bad">позиции больше нет в каталоге — нужна замена вручную</p>}
+                {r.missing && <p className="text-[12px] text-bad">позиции больше нет в каталоге — нужна замена вручную</p>}
                 {r.price && line('цена', r.price.from == null ? '—' : `${r.price.from} ₽`, `${r.price.to ?? '—'} ₽`)}
                 {r.name && line('название', r.name.from, r.name.to)}
                 {r.sizes && line('объёмы', r.sizes.from.replace(/\|/g, ', '), r.sizes.to.replace(/\|/g, ', '))}
-                {r.photo && <p className="text-[11.5px] text-ink-secondary">фото в каталоге заменено</p>}
-                {r.manualPrice && <p className="text-[11px] text-ink-tertiary">цена задана вручную — не меняем</p>}
+                {r.photo && <p className="text-[12px] text-ink-secondary">фото в каталоге заменено</p>}
+                {r.manualPrice && <p className="text-[12px] text-ink-tertiary">цена задана вручную — не меняем</p>}
               </span>
             </label>
           </li>
         ))}
       </ul>
       {rows.length > 0 && (
-        <p className="mt-2 text-[11px] leading-4 text-ink-tertiary">
+        <p className="mt-2 text-[12px] leading-4 text-ink-tertiary">
           Применяются только отмеченные строки: у остальных блоков снапшоты остаются прежними, поэтому лист не
           «прыгает» целиком.
         </p>

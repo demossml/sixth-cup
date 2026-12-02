@@ -162,7 +162,7 @@ export default function MenuLayouts() {
                   <div className="px-3 pt-2.5">
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       {ready ? <Badge tone="ok">Готов к печати</Badge> : <Badge tone="neutral">Черновик</Badge>}
-                      <span className="text-[11px] font-semibold text-ink-tertiary">
+                      <span className="text-[12px] font-semibold text-ink-tertiary">
                         {row.formatLabel} · {row.stats.pages} стр.
                       </span>
                     </div>
@@ -170,7 +170,7 @@ export default function MenuLayouts() {
                     <p className="mt-0.5 text-[12px] leading-4 text-ink-secondary">
                       {row.stats.products} позиц. · {row.priceMode === 'frozen' ? 'цены зафиксированы' : 'цены живые'}
                     </p>
-                    <div className="mt-1 mb-2.5 flex items-center justify-between gap-2 text-[11px] text-ink-tertiary">
+                    <div className="mt-1 mb-2.5 flex items-center justify-between gap-2 text-[12px] text-ink-tertiary">
                       <span>Изменён {ago(row.updatedAt)}</span>
                       {problems > 0 ? (
                         <span className="font-semibold text-bad">{problems} замечан.</span>
@@ -218,7 +218,7 @@ export default function MenuLayouts() {
               <Plus size={18} />
             </span>
             <strong className="text-[14px]">Создать макет</strong>
-            <span className="text-[11px] text-ink-tertiary">A4, A3, 1:1 или экран</span>
+            <span className="text-[12px] text-ink-tertiary">A4, A3, 1:1 или экран</span>
           </button>
         </div>
       )}
@@ -267,7 +267,7 @@ export default function MenuLayouts() {
                       {f.id === 'screen_16_9' ? <FileText size={14} /> : <LayoutTemplate size={14} />}
                       {f.label}
                     </span>
-                    <span className="mt-0.5 block text-[11px] text-ink-tertiary">{f.mm}</span>
+                    <span className="mt-0.5 block text-[12px] text-ink-tertiary">{f.mm}</span>
                   </button>
                 ))}
               </div>
@@ -287,7 +287,7 @@ export default function MenuLayouts() {
                     onClick={() => setSource(k)}
                     aria-pressed={source === k}
                     className={cx(
-                      'min-h-8 flex-1 rounded-md text-[12.5px] font-semibold',
+                      'min-h-8 flex-1 rounded-md text-[12px] font-semibold',
                       source === k ? 'bg-white text-brand shadow-sm' : 'text-ink-secondary',
                     )}
                   >
@@ -307,7 +307,7 @@ export default function MenuLayouts() {
                     ))}
                   </Select>
                 </Field>
-                <p className="mt-1 text-[11px] text-ink-tertiary">
+                <p className="mt-1 text-[12px] text-ink-tertiary">
                   {templates.data?.templates.find((t) => t.id === template)?.goal ??
                     'Категории каталога станут секциями, позиции встанут по шаблону.'}
                 </p>

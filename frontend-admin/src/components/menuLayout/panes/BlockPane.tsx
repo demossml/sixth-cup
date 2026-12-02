@@ -87,13 +87,13 @@ export default function BlockPane({
           <button
             type="button"
             onClick={() => setCrop(null)}
-            className="text-[11px] text-ink-tertiary hover:text-brand"
+            className="text-[12px] text-ink-tertiary hover:text-brand"
             disabled={!block.photoCrop}
           >
             сбросить
           </button>
         </div>
-        <label className="block text-[11px] text-ink-tertiary">
+        <label className="block text-[12px] text-ink-tertiary">
           масштаб ×{crop.zoom.toFixed(1)}
           <input
             type="range"
@@ -138,9 +138,9 @@ export default function BlockPane({
           </span>
         )}
         <div className="min-w-0">
-          <p className="text-[11px] uppercase tracking-wide text-ink-tertiary">{selectedType === 'product' ? 'Позиция' : 'Блок'}</p>
+          <p className="text-[12px] uppercase tracking-wide text-ink-tertiary">{selectedType === 'product' ? 'Позиция' : 'Блок'}</p>
           <p className="truncate text-[13px] font-semibold text-ink">{layerName(selected)}</p>
-          <p className="truncate text-[11px] text-ink-tertiary">
+          <p className="truncate text-[12px] text-ink-tertiary">
             {selected.productId
               ? [selected.displayCategory ?? 'Каталог 6.7', selected.displaySizes && selected.displaySizes.length > 1
                   ? `${selected.displaySizes.length} объёма`
@@ -172,7 +172,7 @@ export default function BlockPane({
                 type="button"
                 onClick={() => setUnit(u)}
                 aria-pressed={unit === u}
-                className={cx('rounded px-1.5 py-0.5 text-[10.5px] font-semibold', unit === u ? 'bg-white text-brand shadow-sm' : 'text-ink-tertiary')}
+                className={cx('rounded px-1.5 py-0.5 text-[12px] font-semibold', unit === u ? 'bg-white text-brand shadow-sm' : 'text-ink-tertiary')}
               >
                 {u === 'pct' ? '%' : 'мм'}
               </button>
@@ -221,7 +221,7 @@ export default function BlockPane({
             </Field>
           ))}
         </div>
-        <p className="mt-1.5 text-[11px] text-ink-tertiary">
+        <p className="mt-1.5 text-[12px] text-ink-tertiary">
           {unit === 'mm' && sheetMm(format)
             ? `Лист ${sheetMm(format)!.width} × ${sheetMm(format)!.height} мм, поля 4,4 % по бокам и сверху и 6 % снизу. Значения — от края листа.`
             : `Минимум ${MIN_W}×${MIN_H} %. Стрелки двигают на 0,5 %, с Shift — на 5 %.`}
@@ -236,7 +236,7 @@ export default function BlockPane({
       <section className="border-b border-line px-3 py-3">
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-[13px] font-semibold">Стиль блока</h3>
-          {boundStyle && <span className="text-[11px] text-ink-tertiary">следует за стилем</span>}
+          {boundStyle && <span className="text-[12px] text-ink-tertiary">следует за стилем</span>}
         </div>
         <Field label="Стиль">
           <Select
@@ -280,7 +280,7 @@ export default function BlockPane({
             </Button>
           </div>
         )}
-        <p className="mt-1.5 text-[11px] text-ink-tertiary">
+        <p className="mt-1.5 text-[12px] text-ink-tertiary">
           Стиль хранит кегль, жирность, выравнивание, интерлиньяж, трекинг и капс. Правка этих полей у привязанного
           блока меняет все блоки стиля.
         </p>
@@ -289,14 +289,14 @@ export default function BlockPane({
       <section className="border-b border-line px-3 py-3">
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-[13px] font-semibold">Замечания</h3>
-          <span className="text-[11px] text-ink-tertiary">
+          <span className="text-[12px] text-ink-tertiary">
             {blockNotes.filter((c) => !c.resolved).length > 0
               ? `открытых: ${blockNotes.filter((c) => !c.resolved).length}`
               : 'нет'}
           </span>
         </div>
         {blockNotes.length === 0 ? (
-          <p className="text-[11.5px] text-ink-tertiary">
+          <p className="text-[12px] text-ink-tertiary">
             Правка от типографии или дизайнера: напишите — замечание повиснет на блоке и уйдёт в PDF стикером.
           </p>
         ) : (
@@ -306,7 +306,7 @@ export default function BlockPane({
                 <p className={cx('text-[12px] leading-4', c.resolved ? 'text-ink-tertiary line-through' : 'text-ink')}>
                   {c.text}
                 </p>
-                <div className="mt-1 flex items-center gap-2 text-[10.5px] text-ink-tertiary">
+                <div className="mt-1 flex items-center gap-2 text-[12px] text-ink-tertiary">
                   <span>{c.author ? `${c.author} · ` : ''}{ago(c.createdAt)}</span>
                   <button
                     type="button"
@@ -539,7 +539,7 @@ export default function BlockPane({
                   }}
                 />
               </label>
-              <span className="text-[11px] text-ink-tertiary">или ссылка</span>
+              <span className="text-[12px] text-ink-tertiary">или ссылка</span>
             </div>
             <Input
               value={selected.url ?? ''}
@@ -572,7 +572,7 @@ export default function BlockPane({
 
         {selectedType === 'divider' && <p className="text-[12px] text-ink-secondary">Линия-разделитель. Меняйте ширину и положение выше.</p>}
 
-        <p className="mt-2 text-[11px] leading-4 text-ink-tertiary">
+        <p className="mt-2 text-[12px] leading-4 text-ink-tertiary">
           Данные из каталога. Правки здесь меняют только макет — не кассу и не карточку товара.
         </p>
       </section>

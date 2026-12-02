@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 
 /**
- * Тёмный QR (#1B1A17) на чистом белом поле, quiet zone ≥ 2 модуля + белая рамка вокруг.
+ * Тёмный QR (var(--c-app)) на чистом белом поле, quiet zone ≥ 2 модуля + белая рамка вокруг.
  * `size` — максимальный CSS-размер; картинка рендерится в физических пикселях экрана (devicePixelRatio),
  * поэтому модули чёткие и без размытия на ретина-экранах.
  */
@@ -23,7 +23,7 @@ export default function Qr({
       errorCorrectionLevel: 'M',
       margin: 2,
       width: Math.round(size * dpr),
-      color: { dark: '#1B1A17', light: '#FFFFFF' },
+      color: { dark: 'var(--c-app)', light: '#FFFFFF' },
     }).then((url) => {
       if (!cancelled) setSrc(url)
     }).catch(() => {})

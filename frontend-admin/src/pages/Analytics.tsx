@@ -153,7 +153,7 @@ export default function Analytics() {
           <EmptyState title="Нет точек ряда" text="За период нет продаж или синк ещё не подтянул документы." />
         )}
         {!!chartData.length && (
-          <SimpleBarChart points={chartData} height={180} color="#0f172a" label="Выручка / чеки" />
+          <SimpleBarChart points={chartData} height={180} color="var(--c-fg-ink)" label="Выручка / чеки" />
         )}
       </Card>
 
@@ -167,7 +167,7 @@ export default function Analytics() {
         {!!storeRows.length && (
           <div className="admin-scroll-x">
             <table className="w-full min-w-[480px] text-left text-[13px]">
-              <thead className="border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+              <thead className="border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
                 <tr>
                   <th className="px-4 py-2.5 font-semibold">Точка</th>
                   <th className="px-4 py-2.5 font-semibold text-right">Чеки</th>
@@ -195,7 +195,7 @@ export default function Analytics() {
       <Card className="mt-4">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-[14px] font-semibold">Обзор периода</div>
-          <span className="text-[11px] text-ink-secondary">{periodLabel(period)}</span>
+          <span className="text-[12px] text-ink-secondary">{periodLabel(period)}</span>
         </div>
         {overview.loading && <Skeleton className="h-24" />}
         {overview.error && <ErrorBox message={overview.error} onRetry={overview.reload} />}
@@ -219,12 +219,12 @@ export default function Analytics() {
                     <li key={p.name} className="flex items-center justify-between gap-2 text-[13px]">
                       <span className="min-w-0 truncate">
                         {p.name}
-                        <span className="ml-1 text-[11px] text-ink-tertiary">{p.category}</span>
+                        <span className="ml-1 text-[12px] text-ink-tertiary">{p.category}</span>
                       </span>
                       <span className="shrink-0 font-mono">
                         {fmtNum(Math.round(p.revenue))} ₽
                         {p.trendPct != null && (
-                          <span className={p.trendPct >= 0 ? ' ml-2 text-[11px] text-ink-secondary' : ' ml-2 text-[11px] text-ink-secondary'}>
+                          <span className={p.trendPct >= 0 ? ' ml-2 text-[12px] text-ink-secondary' : ' ml-2 text-[12px] text-ink-secondary'}>
                             {p.trendPct >= 0 ? '+' : ''}{p.trendPct}%
                           </span>
                         )}
@@ -257,7 +257,7 @@ export default function Analytics() {
                 </ul>
               </div>
             </div>
-            {overview.data.note && <p className="mt-3 text-[11px] text-ink-tertiary">{overview.data.note}</p>}
+            {overview.data.note && <p className="mt-3 text-[12px] text-ink-tertiary">{overview.data.note}</p>}
           </>
         )}
       </Card>
@@ -265,7 +265,7 @@ export default function Analytics() {
       <Card className="mt-4">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-[14px] font-semibold">Теплокарта по часам</div>
-          <span className="text-[11px] text-ink-secondary">
+          <span className="text-[12px] text-ink-secondary">
             {periodLabel(period)}
             {heat.data ? ` · чеков с картой: ${heat.data.total}` : ''}
           </span>
@@ -277,7 +277,7 @@ export default function Analytics() {
         )}
         {!!heat.data?.total && (
           <div className="overflow-x-auto">
-            <table className="min-w-[560px] border-separate border-spacing-[2px] text-[10px]">
+            <table className="min-w-[560px] border-separate border-spacing-[2px] text-[12px]">
               <thead>
                 <tr>
                   <th />
@@ -296,7 +296,7 @@ export default function Analytics() {
                         <td key={h}>
                           <div
                             title={`${heat.data!.days[d]}, ${h}:00 — ${v}`}
-                            className="h-5 w-5 rounded-[3px]"
+                            className="h-5 w-5 rounded-[0px]"
                             style={{ backgroundColor: v ? `rgba(11,74,141,${0.12 + 0.8 * (v / max)})` : 'rgba(0,0,0,0.05)' }}
                           />
                         </td>

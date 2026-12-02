@@ -113,7 +113,7 @@ export default function HistoryPage() {
     <div className="pb-6">
       <header className="px-4 pb-3" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <Link to="/more" className="inline-flex items-center gap-1 min-h-11 text-brand text-sm no-underline"><ArrowLeft size={18} /> Ещё</Link>
-        <h1 className="text-[22px] leading-7 font-semibold text-ink">История</h1>
+        <h1 className="text-[21px] leading-7 font-semibold text-ink">История</h1>
         <p className="text-ink-secondary text-sm mt-1">Только операции, подтверждённые сервером</p>
         {fromCache && cachedAt > 0 && <p className="text-xs text-ink-secondary mt-1">Сохранённая копия на {fmtClock(cachedAt)}</p>}
       </header>

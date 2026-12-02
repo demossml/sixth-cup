@@ -54,7 +54,7 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
           />
           {badge && !soldOut ? <Badge kind={badge} className="absolute left-2 top-2" /> : null}
           {soldOut ? (
-            <span className="absolute inset-x-2 top-2 inline-flex justify-center rounded-full bg-ink/80 px-2 py-0.5 text-[11px] leading-4 font-semibold text-white">
+            <span className="absolute inset-x-2 top-2 inline-flex justify-center rounded-full bg-ink/80 px-2 py-0.5 text-[12px] leading-4 font-semibold text-white">
               Нет в наличии
             </span>
           ) : null}

@@ -45,10 +45,10 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
             <div className="truncate text-base font-bold text-ink">{s.name ?? s.uuid.slice(0, 8)}</div>
           </div>
           {s.address && <div className="truncate text-[12px] text-ink-secondary">{s.address}</div>}
-          <div className="mt-1 font-mono text-[10px] text-ink-tertiary">{s.uuid}</div>
+          <div className="mt-1 font-mono text-[12px] text-ink-tertiary">{s.uuid}</div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className="text-[11px] font-medium text-ink-tertiary">Синхронизация</span>
+          <span className="text-[12px] font-medium text-ink-tertiary">Синхронизация</span>
           <Toggle checked={!!s.syncEnabled} label={`Синхронизация: ${s.name ?? ''}`} onChange={(v) => run('toggle', async () => { await api(`/evotor/stores/${s.uuid}`, { method: 'PATCH', body: { syncEnabled: v } }); return v ? 'Точка включена' : 'Точка выключена' })} />
         </div>
       </div>
@@ -56,7 +56,7 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm font-semibold">Как видит гость</div>
           {local ? (
-            <span className="text-[11px] text-ink-tertiary">витрина #{local.id}</span>
+            <span className="text-[12px] text-ink-tertiary">витрина #{local.id}</span>
           ) : null}
         </div>
         {local ? (
@@ -95,7 +95,7 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
             </div>
           )}
           {health.lastError && <div className="break-words text-[12px] text-bad">{health.lastError}</div>}
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-tertiary">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-tertiary">
             <span>ошибки чеков: <b className={health.failedDocs ? 'text-bad' : ''}>{health.failedDocs ?? 0}</b></span>
             <span>очередь: <b>{health.outboxPending ?? 0}</b></span>
           </div>

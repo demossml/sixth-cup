@@ -165,7 +165,7 @@ export default function ProductPage() {
                   {fmtNum(Number(k.value), k.digits)}
                   {k.digits === 1 ? ' г' : ''}
                 </div>
-                <div className="text-[11px] leading-4 text-ink-secondary" aria-hidden="true">{k.label}</div>
+                <div className="text-[12px] leading-4 text-ink-secondary" aria-hidden="true">{k.label}</div>
               </div>
             ))}
           </div>

@@ -126,7 +126,7 @@ export default function PromoPage() {
           </div>
 
           <div className="px-4 pt-4">
-            <h1 className="font-display font-semibold text-[22px] leading-7 text-ink">{title}</h1>
+            <h1 className="font-display font-semibold text-[21px] leading-7 text-ink">{title}</h1>
             {subtitle ? (
               <p className="mt-1.5 text-[14px] leading-5 text-ink-secondary">{subtitle}</p>
             ) : null}
@@ -135,7 +135,7 @@ export default function PromoPage() {
             ) : null}
 
             <div className="mt-4 rounded-2xl border border-line bg-white p-3">
-              <p className="text-[11px] leading-4 font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+              <p className="text-[12px] leading-4 font-semibold uppercase tracking-[0.08em] text-ink-secondary">
                 Когда действует
               </p>
               <p className="mt-1 text-[13px] leading-5 text-ink num">
@@ -144,7 +144,7 @@ export default function PromoPage() {
               </p>
               {terms.length ? (
                 <>
-                  <p className="mt-3 text-[11px] leading-4 font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+                  <p className="mt-3 text-[12px] leading-4 font-semibold uppercase tracking-[0.08em] text-ink-secondary">
                     Условия
                   </p>
                   <ul className="mt-1 space-y-1">

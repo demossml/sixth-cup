@@ -255,7 +255,7 @@ export default function TechCardsTab({
               <Badge tone="neutral">{KIND_LABELS[c.kind] ?? c.kind}</Badge>
               {c.status === 'draft' && <Badge tone="warn">черновик</Badge>}
               {c.importReviewCount > 0 && <Badge tone="brand">Проверить импорт · {c.importReviewCount}</Badge>}
-              {c.version && <span className="text-[11px] text-ink-tertiary">версия от {new Date(c.version.validFrom).toLocaleDateString('ru-RU')}</span>}
+              {c.version && <span className="text-[12px] text-ink-tertiary">версия от {new Date(c.version.validFrom).toLocaleDateString('ru-RU')}</span>}
               <span className="ml-auto text-sm font-semibold">
                 {money(c.portionMode === 'whole_batch' ? c.costRub : c.costPerUnitRub)}
               </span>
@@ -782,9 +782,9 @@ function TechCardEditor({
               <div key={row.key} className="rounded-xl border border-line p-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium">{item?.name ?? childCard?.name ?? '—'}</span>
-                  {item && <span className="text-[11px] text-ink-tertiary">{COST_SOURCE_LABELS[item.costSource]} · {money(item.costRub)}/{UNIT_LABELS[item.unit]}</span>}
+                  {item && <span className="text-[12px] text-ink-tertiary">{COST_SOURCE_LABELS[item.costSource]} · {money(item.costRub)}/{UNIT_LABELS[item.unit]}</span>}
                   {childCard && (
-                    <span className="text-[11px] text-ink-tertiary">
+                    <span className="text-[12px] text-ink-tertiary">
                       {childCard.kind === 'semi' ? 'заготовка' : 'техкарта'} · {
                         childCard.portionMode === 'whole_batch'
                           ? `целая партия ${childCard.outputQty} ${UNIT_LABELS[childCard.outputUnit]} · ${money(childCard.costRub)}`
@@ -880,7 +880,7 @@ function TechCardEditor({
 
       <Card>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] uppercase tracking-wide text-ink-tertiary">Цена продажи</span>
+          <span className="text-[12px] uppercase tracking-wide text-ink-tertiary">Цена продажи</span>
           <div className="seg-wrap" role="group" aria-label="Как задаётся цена продажи">
             {(Object.keys(RETAIL_MODE_LABELS) as RetailMode[]).map((mode) => (
               <button
@@ -943,25 +943,25 @@ function TechCardEditor({
             </Field>
           )}
           <div>
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">
               {kind === 'semi' && portionMode === 'whole_batch' ? 'Себестоимость партии' : 'Себестоимость порции'}
             </div>
             <div className="text-lg font-bold">
               {money(kind === 'semi' && portionMode === 'whole_batch' ? computed.total : computed.perUnit)}
             </div>
             {kind === 'semi' && portionMode === 'whole_batch' && (
-              <div className="text-[11px] text-ink-tertiary">
+              <div className="text-[12px] text-ink-tertiary">
                 {outputQty} {UNIT_LABELS[outputUnit]} в партии · {money(computed.perUnit)} за единицу выхода
               </div>
             )}
-            <div className="text-[11px] text-ink-tertiary">{computed.missing ? 'часть сырья без цены' : 'все цены есть'}</div>
+            <div className="text-[12px] text-ink-tertiary">{computed.missing ? 'часть сырья без цены' : 'все цены есть'}</div>
           </div>
           <div>
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Фудкост</div>
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Фудкост</div>
             <div className={cx('text-lg font-bold', computed.foodCost != null && computed.foodCost > 35 && 'text-bad')}>{pct(computed.foodCost)}</div>
           </div>
           <div>
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Маржа</div>
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Маржа</div>
             <div className="text-lg font-bold">{money(computed.margin)}</div>
           </div>
         </div>
@@ -978,23 +978,23 @@ function TechCardEditor({
         {card?.overheadEnabled && card.overheadPerUnitRub != null && (
           <div className="mt-3 grid gap-2 border-t border-line pt-3 sm:grid-cols-4">
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Постоянные на порцию</div>
+              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Постоянные на порцию</div>
               <div className="text-sm font-semibold">{money(card.overheadPerUnitRub)}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Полная себестоимость</div>
+              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полная себестоимость</div>
               <div className="text-sm font-semibold">{money(card.fullCostPerUnitRub)}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Полный фудкост</div>
+              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полный фудкост</div>
               <div className="text-sm font-semibold">{pct(card.fullFoodCostPct)}</div>
             </div>
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Маржа с расходами</div>
+              <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Маржа с расходами</div>
               <div className="text-sm font-semibold">{money(card.fullMarginRub)}</div>
             </div>
             {(card.overheadBreakdownRub.length > 0 || card.overheadSharePct != null) && (
-              <div className="text-[11px] text-ink-tertiary sm:col-span-4">
+              <div className="text-[12px] text-ink-tertiary sm:col-span-4">
                 {card.overheadSharePct != null && <>доля позиции в продажах {pct(card.overheadSharePct)} · </>}
                 {card.overheadBreakdownRub
                   .map((b) => `${OVERHEAD_KIND_LABELS[b.kind] ?? b.kind} ${money(b.perUnitRub)}`)
@@ -1132,10 +1132,10 @@ function PickerDrawer({
               className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand/40"
             >
               <span className="font-medium">{(row as CardListItem).name}</span>
-              <span className="text-[11px] text-ink-tertiary">
+              <span className="text-[12px] text-ink-tertiary">
                 {(row as CardListItem).kind === 'semi' ? 'заготовка' : 'техкарта'}
               </span>
-              <span className="text-[11px] text-ink-tertiary">
+              <span className="text-[12px] text-ink-tertiary">
                 {(row as CardListItem).outputQty} {(row as CardListItem).outputUnit}
               </span>
               <span className="ml-auto">
@@ -1154,7 +1154,7 @@ function PickerDrawer({
               className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand/40"
             >
               <span className="font-medium">{(row as CostItem).name}</span>
-              <span className="text-[11px] text-ink-tertiary">
+              <span className="text-[12px] text-ink-tertiary">
                 {money((row as CostItem).costRub)}/{UNIT_LABELS[(row as CostItem).unit]}
               </span>
               {(row as CostItem).problems.length > 0 && <Badge tone="warn">{(row as CostItem).problems[0]}</Badge>}
@@ -1163,7 +1163,7 @@ function PickerDrawer({
         )}
         {filtered.length === 0 && <p className="text-sm text-ink-secondary">Ничего не найдено</p>}
       </div>
-      {open && mode === 'item' && <p className="mt-3 text-[11px] text-ink-tertiary">Нет нужного? Добавьте позицию в «Складе» — она появится здесь.</p>}
+      {open && mode === 'item' && <p className="mt-3 text-[12px] text-ink-tertiary">Нет нужного? Добавьте позицию в «Складе» — она появится здесь.</p>}
     </Drawer>
   )
 }

@@ -75,25 +75,25 @@ export default function MenuTab({
 
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Продано за период</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Продано за период</div>
           <div className="text-lg font-bold">{data.totals.qtySold} шт</div>
-          <div className="text-[11px] text-ink-tertiary">
+          <div className="text-[12px] text-ink-tertiary">
             позиций в анализе: {data.totals.counted} из {data.totals.cards}
           </div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Выручка</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Выручка</div>
           <div className="text-lg font-bold">{money(data.totals.revenueRub)}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Прибыль</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Прибыль</div>
           <div className="text-lg font-bold">{money(data.totals.profitRub)}</div>
-          <div className="text-[11px] text-ink-tertiary">
+          <div className="text-[12px] text-ink-tertiary">
             {data.overheadEnabled ? 'после сырья и постоянных расходов' : 'после сырья'}
           </div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Маржинальность</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Маржинальность</div>
           <div className="text-lg font-bold">{pct(data.totals.marginPct)}</div>
         </Card>
       </div>
@@ -151,7 +151,7 @@ export default function MenuTab({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-tertiary">
+                <tr className="border-b border-line text-left text-[12px] uppercase tracking-wide text-ink-tertiary">
                   <th className="px-3 py-2">Позиция</th>
                   <th className="px-3 py-2">Категория</th>
                   <th className="px-3 py-2">ABC</th>
@@ -172,7 +172,7 @@ export default function MenuTab({
                   >
                     <td className="px-3 py-2">
                       <div className="font-medium">{r.name}</div>
-                      <div className="text-[11px] text-ink-tertiary">
+                      <div className="text-[12px] text-ink-tertiary">
                         {r.qtySold > 0
                           ? `средняя цена ${money(r.avgPriceRub)} · себестоимость ${money(r.costPerUnitRub)}`
                           : (r.reason ?? '—')}
@@ -208,12 +208,12 @@ export default function MenuTab({
         </Card>
       )}
 
-      <div className="mt-3 text-[11px] text-ink-tertiary">
+      <div className="mt-3 text-[12px] text-ink-tertiary">
         {data.note} Порог популярности:{' '}
         {data.thresholds.popularityQty == null ? '—' : data.thresholds.popularityQty.toFixed(1).replace('.', ',')} шт за{' '}
         {data.window.days} дн. · средняя маржа {money(data.thresholds.marginPerUnitRub)} на порцию.
       </div>
-      <div className="mt-1 text-[11px] text-ink-tertiary">
+      <div className="mt-1 text-[12px] text-ink-tertiary">
         {(['star', 'plowhorse', 'puzzle', 'dog'] as const)
           .map((c) => `${MENU_CATEGORY_LABELS[c]} — ${MENU_CATEGORY_HINTS[c]}`)
           .join(' · ')}

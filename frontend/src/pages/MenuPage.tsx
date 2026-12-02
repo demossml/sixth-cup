@@ -182,7 +182,7 @@ export default function MenuPage({ catalog = false }: Props) {
           <button type="button" onClick={() => nav('/menu')} className="mb-2 inline-flex items-center gap-1 text-[14px] text-brand">
             <ChevronRight size={16} strokeWidth={2} className="rotate-180" /> В меню
           </button>
-          <h1 className="font-display text-[26px] leading-8 font-semibold text-ink">Всё меню</h1>
+          <h1 className="font-display text-[24px] leading-8 font-semibold text-ink">Всё меню</h1>
         </div>
       ) : (
         <MenuHeader
@@ -200,7 +200,7 @@ export default function MenuPage({ catalog = false }: Props) {
 
       {!catalog && (
         <div className="px-4 mt-4 flex items-end justify-between gap-3">
-          <h1 className="font-display text-[30px] leading-9 font-semibold text-ink">Меню</h1>
+          <h1 className="font-display text-[28px] leading-9 font-semibold text-ink">Меню</h1>
           <span className="text-[13px] leading-5 text-ink-secondary num pb-1">{itemsCountLabel(items.length)}</span>
         </div>
       )}
@@ -277,7 +277,7 @@ export default function MenuPage({ catalog = false }: Props) {
       {showPopular && (
         <section aria-labelledby="menu-popular" className="mb-4">
           <div className="px-4 mb-2 flex items-center justify-between gap-3">
-            <h2 id="menu-popular" className="text-[18px] leading-6 font-semibold text-ink">Популярное</h2>
+            <h2 id="menu-popular" className="text-[17px] leading-6 font-semibold text-ink">Популярное</h2>
             <button type="button" onClick={() => nav('/catalog')} className="text-[13px] leading-5 font-semibold text-brand underline">
               Смотреть всё
             </button>
@@ -293,7 +293,7 @@ export default function MenuPage({ catalog = false }: Props) {
       {searching ? (
         results.length > 0 ? (
           <div className="mt-3">
-            <h2 className="px-4 mb-2 text-[18px] leading-6 font-semibold text-ink num">
+            <h2 className="px-4 mb-2 text-[17px] leading-6 font-semibold text-ink num">
               Найдено: {results.length}
             </h2>
             <div className="grid grid-cols-2 gap-3 px-4">
@@ -314,7 +314,7 @@ export default function MenuPage({ catalog = false }: Props) {
         )
       ) : visible.length > 0 ? (
         <div className={showPopular ? 'mt-4' : 'mt-3'}>
-          {showPopular && <h2 className="px-4 mb-2 text-[18px] leading-6 font-semibold text-ink">Всё меню</h2>}
+          {showPopular && <h2 className="px-4 mb-2 text-[17px] leading-6 font-semibold text-ink">Всё меню</h2>}
           <div className="grid grid-cols-2 gap-3 px-4">
             {visible.map((it, i) => (
               <ProductCard key={it.product.id} item={it} onSelect={openItem} eager={i < 2 && !showPopular} defer={i >= 6} />

@@ -63,7 +63,7 @@ export default function LayersPane({
             onChange={(e) => setLayerQuery(e.target.value)}
             placeholder="Найти слой"
             aria-label="Поиск по слоям"
-            className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] outline-none"
+            className="min-w-0 flex-1 border-0 bg-transparent text-[12px] outline-none"
           />
           {layerQuery && (
             <button type="button" onClick={() => setLayerQuery('')} aria-label="Очистить поиск" className="text-ink-tertiary hover:text-brand">
@@ -77,7 +77,7 @@ export default function LayersPane({
           <p className="p-2 text-[13px] text-ink-secondary">Холст пуст. Добавьте позиции из каталога или текст.</p>
         )}
         {blocks.length > 0 && layerQuery && byZ(blocks).filter(matched).length === 0 && (
-          <p className="p-2 text-[12.5px] text-ink-secondary">Ничего не найдено по «{layerQuery}».</p>
+          <p className="p-2 text-[12px] text-ink-secondary">Ничего не найдено по «{layerQuery}».</p>
         )}
         {(() => {
           const groups = new Map<string, MenuBlock[]>()
@@ -102,14 +102,14 @@ export default function LayersPane({
                       <button
                         type="button"
                         onClick={() => setSelectedIds(list.map((b) => b.id))}
-                        className="min-w-0 flex-1 truncate text-left text-[12.5px] font-semibold"
+                        className="min-w-0 flex-1 truncate text-left text-[12px] font-semibold"
                       >
                         Группа · {list.length}
                       </button>
                       <button
                         type="button"
                         onClick={() => ungroupSelection()}
-                        className="rounded px-1 text-[11px] text-ink-tertiary hover:text-brand"
+                        className="rounded px-1 text-[12px] text-ink-tertiary hover:text-brand"
                         title="Разгруппировать"
                       >
                         разбить
@@ -184,7 +184,7 @@ export default function LayersPane({
                       if (e.key === 'Escape') setRenamingId(null)
                     }}
                     aria-label="Новое имя слоя"
-                    className="min-w-0 flex-1 rounded border border-brand px-1 text-[12.5px] outline-none"
+                    className="min-w-0 flex-1 rounded border border-brand px-1 text-[12px] outline-none"
                   />
                 ) : (
                   <button
@@ -192,14 +192,14 @@ export default function LayersPane({
                     onClick={(e) => selectBlock(b.id, e as unknown as ReactPointerEvent<HTMLDivElement>)}
                     onDoubleClick={() => setRenamingId(b.id)}
                     title="Двойной клик — переименовать (меняет и подпись на печати)"
-                    className="min-w-0 flex-1 truncate text-left text-[12.5px]"
+                    className="min-w-0 flex-1 truncate text-left text-[12px]"
                   >
                     <span className="text-ink-tertiary">{b.zIndex}.</span> {layerName(b)}
                   </button>
                 )}
                 {commentCounts[b.id] > 0 && (
                   <span
-                    className="grid h-5 min-w-5 flex-none place-items-center rounded-full bg-warn-soft px-1 text-[10px] font-bold text-warn"
+                    className="grid h-5 min-w-5 flex-none place-items-center rounded-full bg-warn-soft px-1 text-[12px] font-bold text-warn"
                     title={`Замечаний: ${commentCounts[b.id]}`}
                   >
                     {commentCounts[b.id]}

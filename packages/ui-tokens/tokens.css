@@ -1,18 +1,47 @@
 /* ============================================================
    Steel design tokens — источник: DESIGN-HANDOFF-BARISTA-PWA.md §2
-   Замерено на 390×844. Только переменные: подключение не меняет
-   внешний вид, пока экран не начнёт их использовать (фаза F0).
+   и docs/DESIGN-STEEL-DESKTOP.md (расширение: плотности, таблицы, формы).
+
+   Замерено на 390×844. Единственная палитра на все приложения:
+   нейтральные поверхности + один синий акцент + розовый «деньги».
+
+   Плотность: compact по умолчанию (ноутбук, мышь), phone-tier на тач.
+   Кегль ниже 12px не опускается нигде (handoff §11).
    ============================================================ */
+
+/* ---------- Inter (self-host, OFL) ----------
+   Лежит в самом пакете, поэтому едет в бандл и попадает в precache PWA.
+   Раздельные подмножества: кириллица 18.7 КБ + latin 48.2 КБ. */
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/inter-cyrillic-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('./fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+2000-206F, U+2122, U+2212;
+}
+
 :root {
   /* ---------- Цвет: текст ---------- */
   --c-fg:            #000000;
   --c-fg-ink:        #07072D;
   --c-fg-secondary:  #555555;
+  /* Метаданные на светлом: tertiary годится только для необязательного
+     (старая цена, disabled). Для 12–13px служебного текста — muted (5.1:1). */
   --c-fg-tertiary:   #AFB8CF;
   --c-fg-muted:      #6A6A72;
   --c-fg-meta:       #7A7F8F;
   --c-fg-red:        #DC2E4C;
   --c-fg-blue:       #2A55D8;
+  --c-fg-warn:       #6B4A05;
   --c-fg-invert:     #FFFFFF;
 
   /* ---------- Цвет: поверхности ---------- */
@@ -20,6 +49,8 @@
   --c-paper:         #FAFAFA;
   --c-sheet:         #F4F4F6;
   --c-app:           #000000;
+  --c-app-2:         #111114;   /* hover-слой на чёрном */
+  --c-app-3:         #1C1C1F;   /* приподнятая плоскость на чёрном */
   --c-blue:          #2A55D8;
   --c-blue-ring:     #3763E6;
   --c-blue-soft:     #EEF2FD;
@@ -34,17 +65,47 @@
   --c-chart:         #AFB8CF;
   --c-chart-now:     #F35E5E;
 
+  /* Мягкие фоны статусов (DESIGN-STEEL-DESKTOP §2.2) */
+  --c-ok-soft:       #E8FCE8;
+  --c-warn-soft:     #FFF8D6;
+  --c-bad-soft:      #FBE4E6;
+
+  /* RGB-триплеты: нужны tailwind-модификаторам вида `bg-brand/95` */
+  --c-blue-rgb:        42 85 216;
+  --c-blue-ring-rgb:   55 99 230;
+  --c-ink-rgb:         7 7 45;
+  --c-secondary-rgb:   85 85 85;
+  --c-muted-rgb:       106 106 114;
+  --c-line-rgb:        240 240 245;
+  --c-line-strong-rgb: 223 226 234;
+  --c-soft-rgb:        238 242 253;
+  --c-paper-rgb:       250 250 250;
+  --c-sheet-rgb:       244 244 246;
+  --c-app-rgb:         0 0 0;
+  --c-invert-rgb:      255 255 255;
+  --c-pink-rgb:        255 77 106;
+  --c-green-dark-rgb:  47 181 47;
+  --c-red-rgb:         220 46 76;
+  --c-warn-rgb:        107 74 5;
+  --c-warn-soft-rgb:   255 248 214;
+  --c-ok-soft-rgb:     232 252 232;
+  --c-bad-soft-rgb:    251 228 230;
+
   /* ---------- Радиусы ---------- */
-  --r-outer:   40px;
-  --r-ctx:     30px;
-  --r-card:    16px;
-  --r-inner:   28px;
+  --r-outer:   40px;   /* экранные поверхности: меню, листы, корзина */
+  --r-panel:   24px;   /* панель внутри листа (40 − 16) */
+  --r-ctx:     30px;   /* контекстная карточка */
+  --r-inner:   28px;   /* виджеты/плитки = outer − 12 */
+  --r-card:    16px;   /* карточки, строки, поля */
+  --r-control: 12px;   /* контрол внутри карточки (16 − 4) */
+  --r-xs:       8px;   /* микро: чекбокс, kbd, точка-бейдж (16 − 8) */
   --r-pill:    999px;
   --r-circle:  50%;
-  --sq-k:      1;
+  --sq-k:      1;      /* 1.75 включается только при поддержке squircle (§5) */
 
   /* ---------- Типографика ---------- */
-  --font-ui: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-brand: "Unbounded", "Golos Text", system-ui, sans-serif;
   --font-hand: "Caveat", "Segoe Script", cursive;
 
   --fs-xs:   0.75rem;    /* 12 */
@@ -71,6 +132,22 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
+  /* ---------- Плотность (DESIGN-STEEL-DESKTOP §1) ----------
+     compact: ноутбук и мышь. Ниже переопределяется для тача. */
+  --ui-control:     44px;
+  --ui-control-sm:  36px;
+  --ui-row:         56px;
+  --ui-body:        15px;
+  --ui-body-lh:     20px;
+  --ui-meta:        13px;
+  --ui-meta-lh:     16px;
+  --ui-caption:     12px;
+  --ui-title:       24px;
+  --ui-title-lh:    28px;
+  --ui-h1:          24px;
+  --ui-h1-lh:       32px;
+  --ui-ring:        1px;   /* кольцо карточек и полей на десктопе */
+
   /* ---------- Тени ---------- */
   --shadow-btn:    0 2px 12px rgba(0, 0, 0, .10);
   --shadow-card:   0 1px 3px rgba(7, 7, 45, .06);
@@ -82,44 +159,54 @@
   /* ---------- Движение ---------- */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-ios: cubic-bezier(.32, .72, 0, 1);
+  --ease-goo: cubic-bezier(.55, 0, .25, 1);
   --ease-fb:  cubic-bezier(.2, .9, .25, 1);
   --t-tap:     120ms;
+  --t-hover:   100ms;
   --t-chip:    200ms;
   --t-toast:   260ms;
   --t-sheet:   320ms;
   --t-stack:   400ms;
   --t-cart:    380ms;
   --t-page:    540ms;
+  --t-drawer:  440ms;
+  --t-goo:     620ms;
 
   color-scheme: light;
 }
 
-/* Бренд-оверлей 6.7 Coffee — handoff §4.1.
-   Геометрия и движение остаются Steel, меняются только поверхности и акцент. */
-[data-brand="67coffee"] {
-  --c-app:       #17140F;
-  --c-sheet:     #F6F3EE;
-  --c-paper:     #FBF9F5;
-  --c-blue:      #002FA7;
-  --c-blue-ring: #1A6EFF;
-  /* Тёплые поверхности требуют тёплого серого — холодный «спорит» с кремовым. */
-  --c-fg-tertiary: #8A8377;
-  --c-fg-meta:     #7A7468;
-  --c-line:        #EFEAE1;
-  --c-line-strong: #E3DCD0;
-  --c-blue-soft:   #E8ECFA;
-  /* Интерфейсный шрифт бренда: Golos Text уже в бандле (офлайн, precache).
-     Inter из handoff — следующий в очереди, если брендовые не загрузились. */
-  --font-ui: "Golos Text", "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/* phone-tier: телефон, планшет, любой тач. Тот же компонент, крупнее числа. */
+@media (pointer: coarse), (max-width: 599px) {
+  :root {
+    --ui-control:    64px;
+    --ui-control-sm: 44px;
+    --ui-row:        74px;
+    --ui-body:       19px;
+    --ui-body-lh:    24px;
+    --ui-meta:       17px;
+    --ui-meta-lh:    20px;
+    --ui-title:      28px;
+    --ui-title-lh:   32px;
+    --ui-h1:         32px;
+    --ui-h1-lh:      38px;
+    --ui-ring:       2px;
+  }
 }
 
 /* Числа всегда табличные (handoff §2). */
 .num { font-variant-numeric: tabular-nums; }
+
+/* Логотип остаётся брендовым: единственное место с Unbounded/Golos. */
+.brand-wordmark {
+  font-family: var(--font-brand);
+  letter-spacing: -0.01em;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
   }
 }

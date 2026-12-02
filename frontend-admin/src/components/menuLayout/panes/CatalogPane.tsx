@@ -52,7 +52,7 @@ export default function CatalogPane({
             className="w-full bg-transparent text-[13px] outline-none"
           />
         </label>
-        <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold">
+        <div className="mt-2 flex items-center gap-1 text-[12px] font-semibold">
           <button
             type="button"
             onClick={() => setShowAllProducts(false)}
@@ -80,7 +80,7 @@ export default function CatalogPane({
           <button
             type="button"
             onClick={() => setCatFilter('all')}
-            className={cx('rounded-full border px-2.5 py-1 text-[11px] font-semibold', catFilter === 'all' ? 'border-brand bg-brand text-white' : 'border-line text-ink-secondary')}
+            className={cx('rounded-full border px-2.5 py-1 text-[12px] font-semibold', catFilter === 'all' ? 'border-brand bg-brand text-white' : 'border-line text-ink-secondary')}
           >
             Все
           </button>
@@ -89,7 +89,7 @@ export default function CatalogPane({
               key={c.id}
               type="button"
               onClick={() => setCatFilter(c.id)}
-              className={cx('rounded-full border px-2.5 py-1 text-[11px] font-semibold', catFilter === c.id ? 'border-brand bg-brand text-white' : 'border-line text-ink-secondary')}
+              className={cx('rounded-full border px-2.5 py-1 text-[12px] font-semibold', catFilter === c.id ? 'border-brand bg-brand text-white' : 'border-line text-ink-secondary')}
             >
               {c.name}
             </button>
@@ -131,7 +131,7 @@ export default function CatalogPane({
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-semibold text-ink">{p.name}</span>
-                  <span className="block truncate text-[11px] text-ink-tertiary">
+                  <span className="block truncate text-[12px] text-ink-tertiary">
                     {p.price} ₽{p.variantLabel ? ` · ${p.variantLabel}` : ''}
                     {!p.available ? ' · не в продаже' : ''}
                   </span>
@@ -142,7 +142,7 @@ export default function CatalogPane({
           ))}
         </ul>
         <div className="mt-3 rounded-lg border border-dashed border-line p-2">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-tertiary">Добавить на холст</p>
+          <p className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-ink-tertiary">Добавить на холст</p>
           <div className="flex flex-wrap gap-1">
             {(
               [
@@ -156,7 +156,7 @@ export default function CatalogPane({
                 key={t}
                 type="button"
                 onClick={() => addBlock(t)}
-                className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-secondary hover:border-brand hover:text-brand"
+                className="rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-secondary hover:border-brand hover:text-brand"
               >
                 + {label}
               </button>
@@ -164,14 +164,14 @@ export default function CatalogPane({
           </div>
           {categories.length > 0 && (
             <>
-              <p className="mt-2 mb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-tertiary">Заголовок категории</p>
+              <p className="mt-2 mb-1 text-[12px] font-semibold uppercase tracking-wide text-ink-tertiary">Заголовок категории</p>
               <div className="flex flex-wrap gap-1">
                 {categories.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => addBlock('category', { categoryId: c.id, titleOverride: c.name })}
-                    className="rounded-full border border-line px-2 py-1 text-[11px] text-ink-secondary hover:border-brand hover:text-brand"
+                    className="rounded-full border border-line px-2 py-1 text-[12px] text-ink-secondary hover:border-brand hover:text-brand"
                   >
                     {c.name}
                   </button>

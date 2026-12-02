@@ -175,7 +175,7 @@ export default function CardPage() {
         {heroBackground?.imageUrl ? (
           <>
             {media(heroBackground, 'absolute inset-0 z-0 w-full h-full object-cover')}
-            <div className="absolute inset-0 z-0 bg-gradient-to-b from-[#073561]/50 via-transparent to-[#0B4A8D]/40" aria-hidden="true" />
+            <div className="absolute inset-0 z-0 bg-gradient-to-b from-[var(--c-fg-ink)]/50 via-transparent to-[var(--c-blue)]/40" aria-hidden="true" />
           </>
         ) : null}
         <div className="relative z-10">
@@ -194,7 +194,7 @@ export default function CardPage() {
                 <span
                   role="status"
                   title="Карта и QR доступны из кэша. Начисления — после подключения"
-                  className="inline-flex items-center gap-1.5 text-[10px] leading-[14px] font-semibold px-2.5 h-8 rounded-full bg-white/15 text-white"
+                  className="inline-flex items-center gap-1.5 text-[12px] leading-[14px] font-semibold px-2.5 h-8 rounded-full bg-white/15 text-white"
                 >
                   <WifiOff size={14} strokeWidth={1.8} />
                   Офлайн
@@ -255,20 +255,20 @@ export default function CardPage() {
             aria-expanded={qrOpen}
             aria-controls="qr-layer"
             aria-label={`Карта ${cardCode}. Показать QR на кассе`}
-            className="w-full bg-white border border-line rounded-[20px] shadow-lift p-3 flex items-center gap-3 text-left active:scale-[0.995] motion-reduce:transition-none"
+            className="w-full bg-white border border-line rounded-[16px] shadow-lift p-3 flex items-center gap-3 text-left active:scale-[0.995] motion-reduce:transition-none"
           >
             <span className="w-[112px] h-[112px] flex-none p-1.5 border border-line rounded-xl bg-white">
               <Qr value={proof} size={112} alt="" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[10px] leading-[14px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+              <span className="block text-[12px] leading-[14px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
                 Карта 6<span className="brand-dot" aria-hidden="true" />7
               </span>
               <span className="block mt-px font-display font-semibold text-[24px] leading-[30px] tracking-[0.08em] num text-ink">
                 {formatCardCode(cardCode)}
               </span>
               {cashback > 0 ? (
-                <span className="block mt-px text-[11px] leading-[15px] text-ink-secondary num">
+                <span className="block mt-px text-[12px] leading-[15px] text-ink-secondary num">
                   {bonusMode ? `Бонусы ${formatRub(cashback)} ₽ · списываются на кассе` : `Кэшбэк ${formatRub(cashback)} ₽ · у бариста`}
                 </span>
               ) : null}

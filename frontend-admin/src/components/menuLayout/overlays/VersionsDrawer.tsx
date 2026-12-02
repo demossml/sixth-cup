@@ -18,7 +18,7 @@ type Props = {
 export default function VersionsDrawer({ open, onClose, note, setNote, onSave, versions, onRestore, onRemove }: Props) {
   return (
     <Drawer open={open} onClose={() => onClose()} title="Версии макета" layer={70}>
-      <p className="mb-3 text-[12.5px] text-ink-secondary">
+      <p className="mb-3 text-[12px] text-ink-secondary">
         Версия — снимок листа и оформления. Перед откатом текущее состояние сохраняется автоматически, поэтому
         откат тоже можно отменить.
       </p>
@@ -34,13 +34,13 @@ export default function VersionsDrawer({ open, onClose, note, setNote, onSave, v
           Сохранить версию
         </Button>
       </div>
-      {versions.length === 0 && <p className="text-[12.5px] text-ink-tertiary">Версий пока нет.</p>}
+      {versions.length === 0 && <p className="text-[12px] text-ink-tertiary">Версий пока нет.</p>}
       <ul className="space-y-1">
         {versions.map((v) => (
           <li key={v.id} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[12.5px] font-semibold">{v.note || v.title}</p>
-              <p className="text-[11px] text-ink-tertiary">
+              <p className="truncate text-[12px] font-semibold">{v.note || v.title}</p>
+              <p className="text-[12px] text-ink-tertiary">
                 {new Date(v.createdAt).toLocaleString('ru-RU')} · ревизия {v.rev} · {v.pages} стр. · {v.blocks} блоков
               </p>
             </div>

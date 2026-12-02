@@ -2,9 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
-/* brand shell: no side vignette */
+/* Каркас: фон задаёт Steel-оболочка (--c-app), здесь только минимум высоты. */
 html, body, #root {
-  background: #FFFFFF !important;
   min-height: 100%;
 }
 /* Desktop: колонка приложения на белом поле без серых полей */
@@ -13,7 +12,8 @@ html, body, #root {
 }
 
 
-/* Brand fonts — Unbounded (display) + Golos Text (body), from brand.67coffee.ru */
+/* Логотип 6.7 остаётся брендовым: Unbounded только для слова-знака.
+   Интерфейсный шрифт — Inter из @sixth-cup/ui-tokens (self-host, OFL). */
 @font-face{
   font-family:'Unbounded';
   src:url('./assets/fonts/brand/unbounded-cyr.woff2') format('woff2');
@@ -26,123 +26,94 @@ html, body, #root {
   font-weight:400 700; font-style:normal; font-display:swap;
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+2000-206F,U+2122,U+2212;
 }
-@font-face{
-  font-family:'Golos Text';
-  src:url('./assets/fonts/brand/golos-cyr.woff2') format('woff2');
-  font-weight:400 600; font-style:normal; font-display:swap;
-  unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
-}
-@font-face{
-  font-family:'Golos Text';
-  src:url('./assets/fonts/brand/golos-lat.woff2') format('woff2');
-  font-weight:400 600; font-style:normal; font-display:swap;
-  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+2000-206F,U+2122,U+2212;
-}
-
-
-
-/* Шрифты свои (woff2, без Google Fonts): работают офлайн, попадают в precache service worker.
-   Берём только latin + cyrillic. Знак ₽ в эти подмножества не входит — рисуется системным шрифтом. */
-@font-face {
-  font-family: 'Geologica Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('./assets/fonts/geologica-cyrillic-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: 'Geologica Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('./assets/fonts/geologica-latin-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Golos Text';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400;
-  src: url('./assets/fonts/golos-text-cyrillic-400-normal.woff2') format('woff2');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: 'Golos Text';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400;
-  src: url('./assets/fonts/golos-text-latin-400-normal.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Golos Text';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500 700;
-  src: url('./assets/fonts/golos-text-cyrillic-600-normal.woff2') format('woff2');
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-}
-@font-face {
-  font-family: 'Golos Text';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500 700;
-  src: url('./assets/fonts/golos-text-latin-600-normal.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
 
 @layer base {
   body {
-    @apply bg-page text-ink antialiased font-sans text-[15px] leading-[22px];
+    @apply bg-page text-ink antialiased font-sans;
+    font-size: var(--ui-body);
+    line-height: var(--ui-body-lh);
+    font-optical-sizing: none;
   }
   h1, h2, h3 {
-    @apply font-display;
+    font-family: var(--font-ui);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
 }
 
 @layer components {
-  /* Кнопки: Primary CTA, ghost на ice, подарок — tiffany-маркер (не тёплый крем). */
+  /* Кнопки — Steel §13.1: пилюля, высота из плотности, вес 500. */
   .btn {
-    @apply bg-brand text-white border-0 rounded-xl px-4 py-3.5 text-[15px] font-semibold cursor-pointer w-full active:bg-brand-deep disabled:opacity-45 transition-colors;
+    @apply bg-brand text-white border-0 cursor-pointer w-full disabled:opacity-45;
+    min-height: var(--ui-control);
+    border-radius: var(--r-pill);
+    padding: 0 24px;
+    font: 500 var(--ui-body) / 1 var(--font-ui);
+    transition: transform var(--t-tap) var(--ease-out), filter var(--t-tap) var(--ease-out);
   }
+  .btn:active { transform: scale(.98); filter: brightness(.95); }
   .btn-mid {
-    @apply bg-brand-mid text-white border-0 rounded-xl px-4 py-3.5 text-[15px] font-semibold cursor-pointer w-full active:opacity-90 disabled:opacity-45;
+    @apply bg-brand text-white border-0 cursor-pointer w-full disabled:opacity-45;
+    min-height: var(--ui-control);
+    border-radius: var(--r-pill);
+    padding: 0 24px;
+    font: 500 var(--ui-body) / 1 var(--font-ui);
   }
   .btn-ghost {
-    @apply bg-brand-tint text-brand border-0 rounded-xl px-4 py-3.5 text-[15px] font-semibold cursor-pointer w-full active:opacity-80;
+    @apply bg-brand-tint text-brand border-0 cursor-pointer w-full;
+    min-height: var(--ui-control);
+    border-radius: var(--r-pill);
+    padding: 0 24px;
+    font: 500 var(--ui-body) / 1 var(--font-ui);
   }
   .btn-orange {
-    @apply bg-brand-mid text-white border-0 rounded-xl px-4 py-3.5 text-[15px] font-semibold cursor-pointer w-full active:opacity-90;
+    @apply bg-brand text-white border-0 cursor-pointer w-full;
+    min-height: var(--ui-control);
+    border-radius: var(--r-pill);
+    padding: 0 24px;
+    font: 500 var(--ui-body) / 1 var(--font-ui);
   }
   .btn-danger {
-    @apply bg-red-50 text-bad border-0 rounded-xl px-4 py-3 text-[15px] font-medium cursor-pointer w-full;
+    @apply border-0 cursor-pointer w-full;
+    background: var(--c-bad-soft);
+    color: var(--c-fg-red);
+    min-height: var(--ui-control, 44px);
+    border-radius: var(--r-pill);
+    padding: 0 20px;
+    font: 500 var(--ui-meta) / var(--ui-meta-lh) var(--font-ui);
   }
   .btn-sm {
-    @apply w-auto px-3 py-1.5 text-sm rounded-lg;
+    @apply w-auto px-4;
+    min-height: var(--ui-control-sm);
+    font-size: var(--ui-meta);
+    line-height: var(--ui-meta-lh);
   }
-  /* Вторичная карточка: белая, hairline, тень уровня 1, радиус 16. */
+  /* Карточка — белая поверхность с кольцом, радиус 16. */
   .card {
-    @apply bg-card border border-line rounded-2xl p-3.5 mb-2.5 shadow-card;
+    @apply bg-card mb-2.5;
+    border-radius: var(--r-card);
+    box-shadow: inset 0 0 0 var(--ui-ring) var(--c-line), var(--shadow-card);
+    padding: var(--pad-card);
   }
   .input {
-    @apply w-full px-3.5 py-3 border border-line rounded-xl text-[15px] mb-2.5 font-sans bg-white text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-brand-mid focus:ring-2 focus:ring-brand-tint;
+    @apply w-full bg-white text-ink mb-2.5 font-sans placeholder:text-ink-tertiary;
+    min-height: var(--ui-control);
+    border-radius: var(--r-card);
+    border: var(--ui-ring) solid var(--c-line);
+    padding: 0 14px;
+    font-size: var(--ui-body);
+    line-height: var(--ui-body-lh);
   }
-  /* Градиент шапки: мягкий свет из угла внутри семейства бренда. Под QR не заходит. */
-  .hero {
-    /* Ровный primary без бокового затемнения (не radial у правого края). */
-    background: #0B4A8D;
+  .input:focus {
+    outline: none;
+    border-color: var(--c-blue);
+    box-shadow: 0 0 0 1px var(--c-blue);
   }
-  .hero-off {
-    background: #073561;
-  }
-  /* Тёмная шапка карты по макету: графит с тёплым отсветом. Офлайн — холоднее и темнее. */
-  .hero-night {
-    background: #0B4A8D;
-  }
-  .hero-night-off {
-    background: #073561;
-  }
+  /* Шапки карты: чёрная рамка Steel, спокойные поверхности. */
+  .hero { background: var(--c-blue); }
+  .hero-off { background: var(--c-blue); }
+  .hero-night { background: var(--c-fg-ink); }
+  .hero-night-off { background: var(--c-app); }
   .num {
     font-variant-numeric: tabular-nums;
   }
@@ -152,7 +123,7 @@ html, body, #root {
     to { opacity: 1; transform: scale(1); }
   }
   .stamp-in {
-    animation: stamp-in 220ms ease-out both;
+    animation: stamp-in 220ms var(--ease-ios) both;
   }
   /* Пульс подарка — один повтор, дальше замирает (motion #3). */
   @keyframes gift-pulse {
@@ -160,7 +131,7 @@ html, body, #root {
     50% { transform: scale(1.12); }
   }
   .gift-pulse {
-    animation: gift-pulse 700ms ease-in-out 1;
+    animation: gift-pulse 620ms var(--ease-out) 1;
   }
 }
 
@@ -264,9 +235,9 @@ html, body, #root {
   border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.96);
-  color: #0b4a8d;
-  font-size: 10px;
-  line-height: 14px;
+  color: var(--c-blue);
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(7, 53, 97, 0.2);
@@ -275,7 +246,7 @@ html, body, #root {
 /* Домашний экран: чуть тонированный фон, чтобы белые карточки читались
    отдельными плоскостями (приём Luckin). Остальные экраны остаются белыми. */
 .page-tint {
-  background: #F3F7FD;
+  background: var(--c-sheet);
 }
 
 /* ── Секция с рельсом (заголовок появляется только при нескольких карточках) ── */
@@ -288,10 +259,10 @@ html, body, #root {
 }
 .section-head h2 {
   margin: 0;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: var(--ui-body);
+  line-height: var(--ui-body-lh);
   font-weight: 600;
-  color: #101B2D;
+  color: var(--c-fg-ink);
 }
 /* Рельс выезжает до края экрана: последняя карточка «подглядывает».
    Баннеры в рельсе — фиксированные 4:5, высота у всех одна. */
@@ -333,7 +304,7 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom));
-  background: #073561;
+  background: var(--c-app);
   color: #fff;
   cursor: pointer;
   animation: qr-layer-in 180ms ease-out both;
@@ -342,15 +313,15 @@ html, body, #root {
   width: min(82vw, 320px);
   aspect-ratio: 1;
   padding: 14px;
-  border-radius: 20px;
+  border-radius: var(--r-card);
   background: #fff;
 }
 .qr-layer-number {
   margin: 18px 0 0;
-  font-family: 'Unbounded', system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 34px;
   line-height: 42px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
 }
@@ -358,7 +329,7 @@ html, body, #root {
   margin: 8px 0 0;
   max-width: 250px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   color: rgba(255, 255, 255, 0.72);
 }
@@ -366,7 +337,7 @@ html, body, #root {
   position: absolute;
   bottom: max(18px, env(safe-area-inset-bottom));
   margin: 0;
-  font-size: 10px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   color: rgba(255, 255, 255, 0.48);
 }

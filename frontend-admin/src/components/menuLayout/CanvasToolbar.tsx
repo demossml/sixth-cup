@@ -87,7 +87,7 @@ export default function CanvasToolbar({
       {formatHint} · {formatMm}
     </span>
     <Badge tone={status === 'ready' ? 'ok' : 'neutral'}>{status === 'ready' ? 'Готов' : 'Черновик'}</Badge>
-    <span className="text-[11px] font-normal text-ink-tertiary">{blockCount} блоков</span>
+    <span className="text-[12px] font-normal text-ink-tertiary">{blockCount} блоков</span>
   </div>
   <div
     className={cx(
@@ -99,10 +99,10 @@ export default function CanvasToolbar({
   >
     {selectedIds.length > 0 && editableCount <= 1 && (
       <>
-        <button type="button" onClick={onTakeStyle} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Скопировать стиль блока">
+        <button type="button" onClick={onTakeStyle} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Скопировать стиль блока">
           стиль ↓
         </button>
-        <button type="button" onClick={onApplyStyle} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Применить стиль к выделенным">
+        <button type="button" onClick={onApplyStyle} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Применить стиль к выделенным">
           стиль ↑
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
@@ -110,7 +110,7 @@ export default function CanvasToolbar({
     )}
     {editableCount > 1 && (
       <>
-        <span className="mr-1 text-[11px] font-semibold text-ink-tertiary">выбрано {selectedIds.length}</span>
+        <span className="mr-1 text-[12px] font-semibold text-ink-tertiary">выбрано {selectedIds.length}</span>
         {(
           [
             ['left', AlignStartVertical, 'По левому краю'],
@@ -132,33 +132,33 @@ export default function CanvasToolbar({
             <Icon size={15} />
           </button>
         ))}
-        <button type="button" onClick={() => onDistribute('x')} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Равные промежутки по горизонтали">
+        <button type="button" onClick={() => onDistribute('x')} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Равные промежутки по горизонтали">
           ⇿
         </button>
-        <button type="button" onClick={() => onDistribute('y')} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Равные промежутки по вертикали">
+        <button type="button" onClick={() => onDistribute('y')} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Равные промежутки по вертикали">
           ⇅
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" onClick={() => onColumns(1)} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в одну колонку">
+        <button type="button" onClick={() => onColumns(1)} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в одну колонку">
           1 кол.
         </button>
-        <button type="button" onClick={() => onColumns(2)} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в две колонки">
+        <button type="button" onClick={() => onColumns(2)} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в две колонки">
           2 кол.
         </button>
-        <button type="button" onClick={() => onColumns(3)} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в три колонки">
+        <button type="button" onClick={() => onColumns(3)} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разложить в три колонки">
           3 кол.
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" onClick={onGroup} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Сгруппировать выделенные блоки">
+        <button type="button" onClick={onGroup} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Сгруппировать выделенные блоки">
           группа
         </button>
-        <button type="button" onClick={onUngroup} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разгруппировать">
+        <button type="button" onClick={onUngroup} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Разгруппировать">
           разбить
         </button>
-        <button type="button" onClick={() => onSameSize('w')} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Одинаковая ширина по опорному блоку">
+        <button type="button" onClick={() => onSameSize('w')} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Одинаковая ширина по опорному блоку">
           = шир.
         </button>
-        <button type="button" onClick={() => onSameSize('h')} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Одинаковая высота по опорному блоку">
+        <button type="button" onClick={() => onSameSize('h')} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Одинаковая высота по опорному блоку">
           = выс.
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
@@ -173,7 +173,7 @@ export default function CanvasToolbar({
           onChange={(e) => e.target.value && onBulkFamily(e.target.value)}
           aria-label="Семейство шрифта для всех выделенных"
           title="Семейство шрифта для всех выделенных"
-          className="h-8 rounded-md border border-line bg-white px-1 text-[11px] text-ink-secondary"
+          className="h-8 rounded-md border border-line bg-white px-1 text-[12px] text-ink-secondary"
         >
           <option value="">шрифт…</option>
           {FONT_FAMILIES.map((f) => (
@@ -183,10 +183,10 @@ export default function CanvasToolbar({
           ))}
         </select>
         <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" onClick={onTakeStyle} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Скопировать стиль с активного блока">
+        <button type="button" onClick={onTakeStyle} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Скопировать стиль с активного блока">
           стиль ↓
         </button>
-        <button type="button" onClick={onApplyStyle} className="h-8 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Применить скопированный стиль к выделенным">
+        <button type="button" onClick={onApplyStyle} className="h-8 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand" title="Применить скопированный стиль к выделенным">
           стиль ↑
         </button>
         <span className="mx-1 h-5 w-px bg-line" />
@@ -209,7 +209,7 @@ export default function CanvasToolbar({
           onChange={(e) => setGridStep(Number(e.target.value))}
           aria-label="Шаг сетки"
           title="Шаг сетки, % листа"
-          className="h-7 rounded bg-transparent text-[11px] text-ink-secondary outline-none"
+          className="h-7 rounded bg-transparent text-[12px] text-ink-secondary outline-none"
         >
           {[2.5, 5, 10, 12.5, 25].map((v) => (
             <option key={v} value={v}>
@@ -222,7 +222,7 @@ export default function CanvasToolbar({
           onChange={(e) => setGridCols(Number(e.target.value))}
           aria-label="Колонки сетки"
           title="Колонки: направляющие для колонок меню"
-          className="h-7 rounded bg-transparent text-[11px] text-ink-secondary outline-none"
+          className="h-7 rounded bg-transparent text-[12px] text-ink-secondary outline-none"
         >
           {[1, 2, 3, 4].map((v) => (
             <option key={v} value={v}>
@@ -236,7 +236,7 @@ export default function CanvasToolbar({
       type="button"
       onClick={() => setShowSafe((v) => !v)}
       aria-pressed={showSafe}
-      className={cx('h-8 rounded-md px-2 text-[11px] font-semibold', showSafe ? 'bg-surface-2 text-brand' : 'text-ink-tertiary hover:text-brand')}
+      className={cx('h-8 rounded-md px-2 text-[12px] font-semibold', showSafe ? 'bg-surface-2 text-brand' : 'text-ink-tertiary hover:text-brand')}
       title="Безопасная зона (поля)"
     >
       поля
@@ -248,7 +248,7 @@ export default function CanvasToolbar({
     <button
       type="button"
       onClick={() => setZoom(1)}
-      className="w-12 rounded-md text-center text-[11px] font-semibold tabular-nums text-ink-secondary hover:bg-surface-2"
+      className="w-12 rounded-md text-center text-[12px] font-semibold tabular-nums text-ink-secondary hover:bg-surface-2"
       title="Сбросить масштаб до 100 %"
     >
       {Math.round(zoom * 100)}%

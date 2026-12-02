@@ -43,12 +43,12 @@ export default function ContextMenu({
         close()
       }}
       className={cx(
-        'flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12.5px] hover:bg-surface-2',
+        'flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12px] hover:bg-surface-2',
         danger ? 'text-bad' : 'text-ink',
       )}
     >
       <span>{label}</span>
-      {hint && <span className="text-[10.5px] text-ink-tertiary">{hint}</span>}
+      {hint && <span className="text-[12px] text-ink-tertiary">{hint}</span>}
     </button>
   )
   return (
@@ -60,7 +60,7 @@ export default function ContextMenu({
         className="fixed z-[86] w-56 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-soft"
         style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 300) }}
       >
-        <p className="truncate px-3 py-1 text-[11px] uppercase tracking-wide text-ink-tertiary">
+        <p className="truncate px-3 py-1 text-[12px] uppercase tracking-wide text-ink-tertiary">
           {target ? layerName(target) : 'Блок'}
         </p>
         {item('Дублировать', () => duplicate(menu.id), '⌘D')}

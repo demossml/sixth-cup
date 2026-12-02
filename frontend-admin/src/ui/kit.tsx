@@ -163,7 +163,7 @@ export function Field({ label, hint, children, error }: { label: string; hint?: 
     </div>
   )
 }
-const FIELD_CLS = 'h-[35px] w-full rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[12.5px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--line-2)] focus:outline-none'
+const FIELD_CLS = 'h-[35px] w-full rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[12px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--line-2)] focus:outline-none'
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(FIELD_CLS, props.className)} />
 }
@@ -200,7 +200,7 @@ export function Check({
     <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[15px]">
       <input
         type="checkbox"
-        className="h-5 w-5 shrink-0 accent-[#002FA7]"
+        className="h-5 w-5 shrink-0 accent-[var(--c-blue)]"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
@@ -459,7 +459,7 @@ export function DataTable<T>({
           <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-ink-secondary">
             <tr>
               {selectable && (
-                <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Выбрать все" className="h-4 w-4 accent-[#002FA7]" checked={allSel} onChange={toggleAll} /></th>
+                <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Выбрать все" className="h-4 w-4 accent-[var(--c-blue)]" checked={allSel} onChange={toggleAll} /></th>
               )}
               {columns.map((c) => (
                 <th key={c.key} scope="col" aria-sort={c.sortKey && sort?.key === c.sortKey ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', c.align === 'right' && 'text-right', c.className)}>
@@ -485,7 +485,7 @@ export function DataTable<T>({
                 >
                   {selectable && (
                     <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label="Выбрать строку" className="h-4 w-4 accent-[#002FA7]" checked={selection!.has(k)} onChange={() => toggle(k)} />
+                      <input type="checkbox" aria-label="Выбрать строку" className="h-4 w-4 accent-[var(--c-blue)]" checked={selection!.has(k)} onChange={() => toggle(k)} />
                     </td>
                   )}
                   {columns.map((c) => (
@@ -511,7 +511,7 @@ export function DataTable<T>({
             >
               <div className="flex items-start gap-2.5">
                 {selectable && (
-                  <input type="checkbox" aria-label="Выбрать" className="mt-1 h-5 w-5 accent-[#002FA7]" checked={selection!.has(k)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(k)} />
+                  <input type="checkbox" aria-label="Выбрать" className="mt-1 h-5 w-5 accent-[var(--c-blue)]" checked={selection!.has(k)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(k)} />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">{primary.render(r)}</div>

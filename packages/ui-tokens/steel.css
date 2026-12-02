@@ -1,37 +1,50 @@
 /* ============================================================
-   Steel component layer (opt-in).
-   Классы с префиксом `st-`: в гостевой PWA и админке уже есть `.btn`,
-   `.card`, `.chip` со своими стилями — префикс исключает конфликт.
-   Размеры — DESIGN-HANDOFF-BARISTA-PWA.md §8 и §13.
+   Steel component layer.
+   Размеры и анатомия — DESIGN-HANDOFF-BARISTA-PWA.md §8, §13 и
+   docs/DESIGN-STEEL-DESKTOP.md §5.
+
+   Все числа берутся из токенов: `--ui-control`, `--ui-row`, `--ui-body`,
+   `--r-*` — поэтому один и тот же класс работает в двух плотностях
+   (телефон 64/74/19, ноутбук 44/56/15). Ниже 12px кегля нет нигде.
+
+   Префикс `st-` обязателен: в приложениях уже есть `.btn`, `.card`,
+   `.chip` со своими стилями — префикс исключает конфликт.
    ============================================================ */
 
-/* ───── Кнопки (§13.1) ───── */
+/* ───── Кнопки (handoff §13.1) ───── */
 .st-btn {
-  height: 64px;
+  height: var(--ui-control);
   padding: 0 24px;
   border: 0;
   border-radius: var(--r-pill);
-  font: 400 24px/1 var(--font-ui);
+  font: 400 var(--ui-body) / 1 var(--font-ui);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: transform var(--t-tap) var(--ease-out), filter var(--t-tap) var(--ease-out);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform var(--t-tap) var(--ease-out), filter var(--t-tap) var(--ease-out),
+              background-color var(--t-hover) linear;
 }
 .st-btn:active { transform: scale(.96); }
 .st-btn--primary { background: var(--c-blue); color: #fff; box-shadow: var(--shadow-btn); }
 .st-btn--money { background: var(--c-pink); color: #fff; font-size: 36px; letter-spacing: -1.44px; }
 .st-btn--secondary { background: #fff; color: var(--c-fg-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
 .st-btn--ghost { background: transparent; color: var(--c-fg); }
-.st-btn[disabled] { opacity: .45; pointer-events: none; }
+.st-btn--ghost:hover { background: rgba(0, 0, 0, .04); }
+.st-btn--danger { background: var(--c-bad-soft); color: var(--c-fg-red); }
+.st-btn[disabled], .st-btn.is-disabled { opacity: .45; pointer-events: none; }
+.st-btn--sm { height: var(--ui-control-sm); padding: 0 16px; font-size: var(--ui-meta); line-height: var(--ui-meta-lh); }
 
 .st-icon-btn {
-  width: 64px;
-  height: 64px;
-  border: 2px solid var(--c-line);
+  width: var(--ui-control);
+  height: var(--ui-control);
+  border: var(--ui-ring) solid var(--c-line);
   border-radius: 50%;
   background: #fff;
+  color: var(--c-fg-ink);
   box-shadow: var(--shadow-btn);
   display: grid;
   place-items: center;
@@ -39,10 +52,31 @@
   transition: transform var(--t-tap) var(--ease-out);
 }
 .st-icon-btn:active { transform: scale(.94); }
+.st-icon-btn--sm { width: var(--ui-control-sm); height: var(--ui-control-sm); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
 
-/* ───── Чип (§13.2): выбранное состояние не двигает соседей ───── */
+/* Кнопка «В корзину» / «Оплатить» (§13.1) */
+.st-price-btn {
+  flex: 1;
+  height: var(--ui-control);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--c-blue);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform var(--t-tap) var(--ease-out), filter var(--t-tap) var(--ease-out);
+}
+.st-price-btn__total { font-size: 36px; line-height: 44px; font-weight: 400; letter-spacing: -.04em; }
+.st-price-btn:active { transform: scale(.98); filter: brightness(.95); }
+.st-price-btn[disabled] { background: #E7E9F0; color: var(--c-fg-tertiary); pointer-events: none; }
+
+/* ───── Чип (§13.2) ─────
+   Рамка всегда одной толщины: выбранное состояние не сдвигает соседей. */
 .st-chip {
-  height: 60px;
+  min-height: 60px;
   padding: 8px 16px;
   margin: 2px;
   border: 2px solid var(--c-line);
@@ -55,7 +89,7 @@
   gap: 6px;
   cursor: pointer;
   transition: border-color var(--t-chip) var(--ease-out), box-shadow var(--t-chip) var(--ease-out),
-              transform var(--t-tap) var(--ease-out), background 140ms;
+              transform var(--t-tap) var(--ease-out), background-color 140ms linear;
 }
 .st-chip.is-selected {
   border-color: var(--c-blue-ring);
@@ -63,23 +97,54 @@
 }
 .st-chip:active { transform: scale(.96); }
 .st-chip small { font-size: 14px; line-height: 16px; }
+@media (min-width: 600px) and (pointer: fine) {
+  .st-chip {
+    min-height: 38px;
+    padding: 6px 14px;
+    font: 400 15px/20px var(--font-ui);
+    border-width: 1px;
+  }
+  .st-chip small { font-size: 12px; line-height: 16px; }
+}
+
+/* ───── Тег (шторка корзины §8.10, бейджи) ───── */
+.st-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 6px 8px;
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: var(--c-fg);
+  font: 400 14px/16px var(--font-ui);
+  white-space: nowrap;
+}
+.st-tag--sm { height: 24px; padding: 0 10px; font: 500 12px/16px var(--font-ui); }
+.st-tag--ok { background: var(--c-ok-soft); color: var(--c-green-dark); }
+.st-tag--warn { background: var(--c-warn-soft); color: var(--c-fg-warn); }
+.st-tag--bad { background: var(--c-bad-soft); color: var(--c-fg-red); }
+.st-tag--blue { background: var(--c-blue-soft); color: var(--c-blue); }
+.st-tag__dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 
 /* ───── Строка списка (§13.3) ───── */
 .st-list { display: flex; flex-direction: column; }
 .st-row {
   display: grid;
-  grid-template-columns: 72px 1fr auto;
+  grid-template-columns: var(--ui-row-img, 72px) 1fr auto;
   column-gap: 12px;
   align-items: center;
   width: 100%;
+  min-height: var(--ui-row);
   padding: 10px 2px;
   border: 0;
   background: none;
   text-align: left;
-  border-radius: 16px;
+  border-radius: var(--r-card);
   cursor: pointer;
   position: relative;
   color: inherit;
+  transition: background-color var(--t-hover) linear;
 }
 .st-row + .st-row::before {
   content: "";
@@ -90,21 +155,187 @@
   height: 1px;
   background: var(--c-line-strong);
 }
+.st-row:hover { background: rgba(0, 0, 0, .03); }
 .st-row:active { background: rgba(0, 0, 0, .03); }
 .st-row.is-unavailable { opacity: .45; }
-.st-row__img { width: 72px; height: 72px; display: grid; place-items: center; }
-.st-row__img img { width: 68px; height: 68px; object-fit: contain; }
-.st-row__name { font: 400 19px/24px var(--font-ui); }
-.st-row__price { font: 500 19px/24px var(--font-ui); justify-self: end; white-space: nowrap; }
-.st-row__meta { font: 400 17px/20px var(--font-ui); letter-spacing: -.255px; color: var(--c-fg-tertiary); }
+.st-row__img { width: var(--ui-row-img, 72px); height: var(--ui-row-img, 72px); display: grid; place-items: center; }
+.st-row__img img { width: calc(var(--ui-row-img, 72px) - 4px); height: calc(var(--ui-row-img, 72px) - 4px); object-fit: contain; }
+.st-row__name { font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui); }
+.st-row__price { font: 500 var(--ui-body) / var(--ui-body-lh) var(--font-ui); justify-self: end; white-space: nowrap; }
+.st-row__meta { font: 400 var(--ui-meta) / var(--ui-meta-lh) var(--font-ui); color: var(--c-fg-muted); }
+@media (min-width: 600px) and (pointer: fine) {
+  .st-row { --ui-row-img: 40px; }
+  .st-row + .st-row::before { left: 52px; right: 8px; }
+}
 
 /* ───── Заголовок секции (§8.3) ───── */
 .st-section {
-  font: 500 24px/1.33 var(--font-ui);
-  letter-spacing: -.48px;
+  font: 500 var(--ui-title) / var(--ui-title-lh) var(--font-ui);
+  letter-spacing: -.02em;
   margin: 24px 0 8px;
   text-wrap: balance;
+  color: var(--c-fg-ink);
 }
+
+/* ───── Карточка (DESIGN-STEEL-DESKTOP §5.7) ───── */
+.st-card {
+  background: #fff;
+  border-radius: var(--r-card);
+  box-shadow: inset 0 0 0 var(--ui-ring) var(--c-line), var(--shadow-card);
+  padding: var(--pad-card);
+}
+.st-card--flat { box-shadow: inset 0 0 0 var(--ui-ring) var(--c-line); }
+.st-card--panel { border-radius: var(--r-panel); background: var(--c-paper); padding: 16px; }
+
+/* ───── KPI ───── */
+.st-kpi {
+  background: #fff;
+  border-radius: var(--r-card);
+  box-shadow: inset 0 0 0 var(--ui-ring) var(--c-line), var(--shadow-card);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st-kpi__label { font: 400 var(--ui-meta) / var(--ui-meta-lh) var(--font-ui); color: var(--c-fg-secondary); }
+.st-kpi__value { font: 500 var(--ui-title) / var(--ui-title-lh) var(--font-ui); font-variant-numeric: tabular-nums; color: var(--c-fg-ink); }
+.st-kpi__sub { font: 400 var(--ui-caption) / 16px var(--font-ui); color: var(--c-fg-muted); }
+
+/* ───── Поля ввода (DESIGN-STEEL-DESKTOP §5.5) ───── */
+.st-field { display: flex; flex-direction: column; gap: 6px; }
+.st-field__label { font: 500 var(--ui-caption) / 16px var(--font-ui); color: var(--c-fg-secondary); }
+.st-field__hint { font: 400 var(--ui-caption) / 16px var(--font-ui); color: var(--c-fg-muted); }
+.st-field__error { font: 400 var(--ui-caption) / 16px var(--font-ui); color: var(--c-fg-red); }
+
+.st-input,
+.st-select,
+.st-textarea {
+  width: 100%;
+  min-height: var(--ui-control);
+  padding: 0 14px;
+  border: var(--ui-ring) solid var(--c-line);
+  border-radius: var(--r-card);
+  background: #fff;
+  color: var(--c-fg-ink);
+  font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui);
+  transition: border-color var(--t-hover) linear, box-shadow var(--t-hover) linear;
+}
+.st-textarea { padding: 10px 14px; min-height: 96px; resize: vertical; }
+.st-input::placeholder, .st-textarea::placeholder { color: var(--c-fg-tertiary); }
+.st-input:focus, .st-select:focus, .st-textarea:focus {
+  outline: none;
+  border-color: var(--c-blue);
+  box-shadow: 0 0 0 1px var(--c-blue);
+}
+.st-input[aria-invalid="true"], .st-select[aria-invalid="true"] {
+  border-color: var(--c-fg-red);
+}
+.st-select { appearance: none; padding-right: 36px; background-image: none; }
+
+.st-toggle {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  border: 0;
+  background: var(--c-line-strong);
+  cursor: pointer;
+  transition: background-color var(--t-chip) var(--ease-out);
+  flex: none;
+}
+.st-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-btn);
+  transition: transform var(--t-chip) var(--ease-ios);
+}
+.st-toggle[aria-checked="true"] { background: var(--c-blue); }
+.st-toggle[aria-checked="true"]::after { transform: translateX(18px); }
+
+.st-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: var(--ui-ring) solid var(--c-line-strong);
+  background: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  color: transparent;
+  transition: background-color var(--t-hover) linear, border-color var(--t-hover) linear;
+}
+.st-check[aria-checked="true"] { background: var(--c-blue); border-color: var(--c-blue); color: #fff; }
+
+/* ───── Таблица (DESIGN-STEEL-DESKTOP §5.6) ───── */
+.st-table-wrap {
+  background: var(--c-paper);
+  border-radius: var(--r-panel);
+  box-shadow: inset 0 0 0 var(--ui-ring) var(--c-line);
+  overflow: auto;
+}
+.st-table { width: 100%; border-collapse: collapse; font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui); }
+.st-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 44px;
+  padding: 12px 16px;
+  text-align: left;
+  font: 500 var(--ui-meta) / var(--ui-meta-lh) var(--font-ui);
+  color: var(--c-fg-secondary);
+  background: var(--c-paper);
+  border-bottom: 1px solid var(--c-line-strong);
+  white-space: nowrap;
+}
+.st-table tbody td {
+  height: var(--ui-row);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--c-line-strong);
+  color: var(--c-fg-ink);
+  vertical-align: middle;
+}
+.st-table tbody tr:last-child td { border-bottom: 0; }
+.st-table tbody tr:hover { background: rgba(0, 0, 0, .03); }
+.st-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.st-table tbody tr.is-selected { background: var(--c-blue-soft); box-shadow: inset 0 0 0 1px var(--c-blue-ring); }
+
+/* ───── Tabs-пилюля (DESIGN-STEEL-DESKTOP §5.11) ───── */
+.st-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--c-sheet);
+  border-radius: var(--r-pill);
+}
+.st-tabs__tab {
+  height: var(--ui-control-sm);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--c-fg-secondary);
+  font: 500 var(--ui-meta) / var(--ui-meta-lh) var(--font-ui);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background-color var(--t-hover) linear, color var(--t-hover) linear;
+}
+.st-tabs__tab.is-active {
+  background: #fff;
+  color: var(--c-fg-ink);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+.st-tabs__count { font: 500 var(--ui-caption) / 16px var(--font-ui); color: var(--c-fg-muted); }
 
 /* ───── Лист (§13.4) ───── */
 .st-sheet {
@@ -121,6 +352,128 @@
 .st-sheet__body { padding: 4px 10px 12px; overflow: auto; }
 .st-sheet__foot { display: flex; align-items: center; gap: 6px; padding: 8px; height: 80px; }
 
+/* ───── Drawer (DESIGN-STEEL-DESKTOP §5.9) ───── */
+.st-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .24);
+  z-index: 70;
+  animation: st-fade-in var(--t-hover) linear;
+}
+.st-drawer {
+  position: fixed;
+  z-index: 71;
+  background: var(--c-paper);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-sheet);
+}
+/* телефон: нижний лист */
+@media (max-width: 599px), (pointer: coarse) {
+  .st-drawer {
+    left: 0; right: 0; bottom: 0;
+    max-height: 92dvh;
+    border-radius: calc(var(--r-outer) * var(--sq-k)) calc(var(--r-outer) * var(--sq-k)) 0 0;
+    animation: st-sheet-up var(--t-sheet) var(--ease-ios);
+  }
+}
+/* ноутбук: панель справа */
+@media (min-width: 600px) and (pointer: fine) {
+  .st-drawer {
+    top: 0; right: 0; bottom: 0;
+    width: min(480px, 92vw);
+    border-radius: var(--r-panel) 0 0 var(--r-panel);
+    animation: st-slide-in var(--t-sheet) var(--ease-ios);
+  }
+}
+.st-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 64px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--c-line);
+  flex: none;
+}
+.st-drawer__title { font: 500 var(--ui-body) / var(--ui-body-lh) var(--font-ui); color: var(--c-fg-ink); }
+.st-drawer__body { padding: 16px; overflow: auto; flex: 1; }
+.st-drawer__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--c-line);
+  flex: none;
+}
+
+/* ───── Подтверждение (DESIGN-STEEL-DESKTOP §5.10) ───── */
+.st-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .24);
+  z-index: 72;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  animation: st-fade-in var(--t-hover) linear;
+}
+.st-confirm {
+  width: min(480px, 100%);
+  background: var(--c-paper);
+  border-radius: var(--r-panel);
+  padding: 24px;
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.st-confirm__title { font: 600 var(--ui-title) / var(--ui-title-lh) var(--font-ui); color: var(--c-fg-ink); }
+.st-confirm__text { font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui); color: var(--c-fg-secondary); }
+.st-confirm__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* ───── Нижняя навигация (§8.6) ───── */
+.st-nav {
+  position: fixed;
+  bottom: calc(6px + var(--safe-bottom));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: 256px;
+  height: 72px;
+  padding: 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, .8);
+  box-shadow: inset 0 0 0 1px var(--c-line), 0 4px 12px rgba(0, 0, 0, .08);
+  display: flex;
+  align-items: center;
+  z-index: 40;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .st-nav { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: rgba(255, 255, 255, .72); }
+}
+.st-nav__tab {
+  flex: 1;
+  height: 56px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-pill);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font: 500 11px/14px var(--font-ui);
+  color: var(--c-fg-secondary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--t-chip) var(--ease-out), color var(--t-chip) var(--ease-out),
+              transform var(--t-tap) var(--ease-out);
+}
+.st-nav__tab:active { transform: scale(.96); }
+.st-nav__tab.is-active { background: var(--c-blue); color: #fff; }
+
 /* ───── Тост (§13.5) ───── */
 .st-toast {
   position: fixed;
@@ -130,34 +483,104 @@
   background: #fff;
   border-radius: var(--r-pill);
   padding: 12px 20px;
-  font: 400 17px/20px var(--font-ui);
+  font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui);
   box-shadow: var(--shadow-btn);
   animation: st-toast-in var(--t-toast) var(--ease-ios);
   z-index: 60;
 }
-.st-toast--ok { background: var(--c-green); }
+.st-toast--ok { background: var(--c-green); color: #000; }
+@media (min-width: 600px) and (pointer: fine) {
+  .st-toast { left: auto; right: 24px; bottom: 24px; transform: none; }
+}
 @keyframes st-toast-in {
   from { opacity: 0; transform: translate(-50%, 8px); }
   to   { opacity: 1; transform: translate(-50%, 0); }
 }
+@keyframes st-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes st-sheet-up { from { transform: translateY(16px); opacity: .6; } to { transform: none; opacity: 1; } }
+@keyframes st-slide-in { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+
+/* ───── Пустое состояние (§9) ───── */
+.st-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 16px;
+  text-align: center;
+}
+.st-empty__title { font: 600 var(--ui-body) / var(--ui-body-lh) var(--font-ui); color: var(--c-fg-ink); }
+.st-empty__text { font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui); color: var(--c-fg-secondary); max-width: 36ch; }
+
+/* ───── Скелетон (§9) ───── */
+.st-skeleton {
+  background: #ECEEF3;
+  border-radius: var(--r-card);
+  animation: st-pulse 1.4s ease-in-out infinite;
+}
+@keyframes st-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* ───── Баннер (inline) ───── */
+.st-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--r-card);
+  font: 400 var(--ui-body) / var(--ui-body-lh) var(--font-ui);
+  background: var(--c-warn-soft);
+  color: var(--c-fg-warn);
+}
+.st-banner--bad { background: var(--c-bad-soft); color: var(--c-fg-red); }
+.st-banner--info { background: var(--c-blue-soft); color: var(--c-blue); }
+.st-banner--ok { background: var(--c-ok-soft); color: var(--c-green-dark); }
 
 /* ───── Фокус-карточка (§8.5) ───── */
 .st-fcard {
-  border-radius: calc(var(--r-inner) * 1);
+  border-radius: var(--r-inner);
   background: #fff;
   box-shadow: var(--shadow-card);
   overflow: hidden;
+}
+
+/* ───── Группа опций в листе (§8.8) ───── */
+.st-group__label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 400 17px/20px var(--font-ui);
+  color: var(--c-fg-ink);
+}
+.st-group__num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--c-fg-tertiary);
+  display: grid;
+  place-items: center;
+  font: 400 17px/1 var(--font-ui);
+  color: #909AB3;
+  flex: none;
 }
 
 /* ───── Доступность (§11) ───── */
 .st-focusable:focus-visible,
 .st-row:focus-visible,
 .st-chip:focus-visible,
-.st-btn:focus-visible {
+.st-btn:focus-visible,
+.st-icon-btn:focus-visible,
+.st-tabs__tab:focus-visible,
+.st-input:focus-visible,
+.st-select:focus-visible,
+.st-nav__tab:focus-visible {
   outline: 2px solid var(--c-blue);
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .st-btn, .st-chip, .st-icon-btn, .st-row, .st-toast { transition: none; animation: none; }
+  .st-btn, .st-chip, .st-icon-btn, .st-row, .st-toast, .st-toggle, .st-toggle::after,
+  .st-drawer, .st-drawer-backdrop, .st-confirm-backdrop, .st-nav__tab, .st-skeleton {
+    transition: none;
+    animation: none;
+  }
 }

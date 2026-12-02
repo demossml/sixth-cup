@@ -65,21 +65,21 @@ export default function CostCardPrint() {
       <div className="ttk-sheet">
         <div className="mb-3 flex items-start justify-between">
           <div>
-            <div className="text-[11px] uppercase tracking-wide">6.7 Coffee</div>
-            <h1 className="mt-1 text-[16px] font-bold">Технологическая карта № {p.number}</h1>
+            <div className="text-[12px] uppercase tracking-wide">6.7 Coffee</div>
+            <h1 className="mt-1 text-[15px] font-bold">Технологическая карта № {p.number}</h1>
             <div className="text-[13px] font-semibold">{p.title}</div>
-            <div className="text-[11px]">
+            <div className="text-[12px]">
               {p.kind} · {p.versionText}
             </div>
           </div>
-          <div className="text-right text-[11px]">
+          <div className="text-right text-[12px]">
             <div>Выход изделия: {p.outputText}</div>
             <div>Дата печати: {new Date().toLocaleDateString('ru-RU')}</div>
           </div>
         </div>
 
         {p.warnings.length > 0 && (
-          <div className="ttk-block mb-3 border border-[#999] px-2 py-1 text-[11px]">
+          <div className="ttk-block mb-3 border border-[#999] px-2 py-1 text-[12px]">
             <span className="font-semibold">Внимание: </span>
             {p.warnings.join(' ')}
           </div>
@@ -114,8 +114,8 @@ export default function CostCardPrint() {
                 <td className="num">{r.n}</td>
                 <td>
                   {r.name}
-                  {r.isSemi && <span className="text-[10px]"> (заготовка)</span>}
-                  {r.losses && <div className="text-[10px]">{r.losses}</div>}
+                  {r.isSemi && <span className="text-[12px]"> (заготовка)</span>}
+                  {r.losses && <div className="text-[12px]">{r.losses}</div>}
                 </td>
                 <td className="num">{r.brutto}</td>
                 <td className="num">{r.netto}</td>
@@ -128,7 +128,7 @@ export default function CostCardPrint() {
           </tbody>
         </table>
 
-        <div className="ttk-block mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
+        <div className="ttk-block mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-[12px]">
           {p.totals.map((t) => (
             <div key={t.label} className={`flex justify-between border-b border-dotted border-[#bbb] ${t.strong ? 'font-bold' : ''}`}>
               <span>{t.label}</span>
@@ -139,7 +139,7 @@ export default function CostCardPrint() {
 
         <div className="ttk-block mt-4">
           <div className="mb-1 text-[12px] font-semibold">Технология приготовления</div>
-          <div className="whitespace-pre-wrap text-[11.5px]">{p.technology}</div>
+          <div className="whitespace-pre-wrap text-[12px]">{p.technology}</div>
         </div>
 
         <div className="ttk-sign">
@@ -157,7 +157,7 @@ export default function CostCardPrint() {
           </div>
         </div>
 
-        <div className="mt-6 text-[9.5px] text-[#555]">
+        <div className="mt-6 text-[12px] text-[#555]">
           Себестоимость рассчитана по ценам склада (накладные, история, ручная цена). Изменение цены сырья
           меняет карточку автоматически — перед печатью проверьте дату версии.
         </div>

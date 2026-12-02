@@ -225,17 +225,17 @@ export default function Stock() {
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">Позиций</div>
+          <div className="text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">Позиций</div>
           <div className="mt-1 font-mono text-2xl font-bold">{balances.data?.summary.total ?? '—'}</div>
         </Card>
         <Card className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">
             <AlertTriangle size={12} className="text-bad" /> Критично
           </div>
           <div className={cx('mt-1 font-mono text-2xl font-bold', critical ? 'text-bad' : '')}>{critical}</div>
         </Card>
         <Card className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-ink-tertiary">
             <Clock size={12} className="text-warn" /> Сроки (14 дн.)
           </div>
           <div className="mt-1 font-mono text-2xl font-bold text-warn">
@@ -351,7 +351,7 @@ export default function Stock() {
           {!!balances.data?.balances.length && (
             <div className="admin-scroll-x">
               <table className="w-full min-w-[520px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                <thead className="border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Позиция</th>
                     <th className="px-4 py-2.5 font-semibold">Тип</th>
@@ -387,7 +387,7 @@ export default function Stock() {
           {!!expiry.data?.batches.length && (
             <div className="admin-scroll-x">
               <table className="w-full min-w-[560px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                <thead className="border-b border-line bg-surface-2 text-[12px] uppercase tracking-wide text-ink-tertiary">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Позиция</th>
                     <th className="px-4 py-2.5 font-semibold">Лот</th>
@@ -432,7 +432,7 @@ export default function Stock() {
                     <div className="text-[12px] text-ink-secondary">
                       {it.kind === 'raw' ? 'сырьё' : 'штука'} · {it.unit} · мин. {it.minQty}
                     </div>
-                    {!it.active && <div className="text-[11px] text-ink-tertiary">{deactivatedHint('f')}</div>}
+                    {!it.active && <div className="text-[12px] text-ink-tertiary">{deactivatedHint('f')}</div>}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {levelBadge(it.level)}

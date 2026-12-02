@@ -135,7 +135,7 @@ export function StockItemCard({ item, onClose }: { item: { id: number; name: str
                         <span className="min-w-0">
                           <span className="font-medium">{movementKindLabel(m.kind)}</span>
                           {m.note ? <span className="text-ink-secondary"> · {m.note}</span> : null}
-                          <span className="block text-[11px] text-ink-tertiary">
+                          <span className="block text-[12px] text-ink-tertiary">
                             {fmtDateTime(m.at)}
                             {m.docType ? ` · ${m.docType}` : ''}
                             {m.docId ? ` №${m.docId}` : ''}
@@ -169,7 +169,7 @@ export function StockItemCard({ item, onClose }: { item: { id: number; name: str
                     <li key={`${c.cardId}-${c.qtyBrutto}`} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                       <span className="min-w-0">
                         <span className="font-medium">{c.cardName}</span>
-                        <span className="block text-[11px] text-ink-tertiary">
+                        <span className="block text-[12px] text-ink-tertiary">
                           {c.productName ? `товар: ${c.productName}` : 'не привязана к товару'}
                           {c.cardKind !== 'dish' ? ` · ${c.cardKind}` : ''}
                         </span>
@@ -202,7 +202,7 @@ export function StockItemCard({ item, onClose }: { item: { id: number; name: str
 function Kpi({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line p-3">
-      <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">{label}</div>
+      <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">{label}</div>
       <div className="mt-0.5 font-semibold tabular-nums">{value}</div>
     </div>
   )

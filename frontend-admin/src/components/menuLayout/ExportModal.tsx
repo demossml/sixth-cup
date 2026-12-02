@@ -82,7 +82,7 @@ export default function ExportModal({
       <div role="dialog" aria-modal="true" aria-label="Экспорт PDF" className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-soft">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] uppercase tracking-wide text-ink-tertiary">Печать и экран</p>
+            <p className="text-[12px] uppercase tracking-wide text-ink-tertiary">Печать и экран</p>
             <h2 className="text-lg font-bold">Экспорт PDF</h2>
             <p className="mt-0.5 text-[13px] text-ink-secondary">Файл для типографии или отправки гостю.</p>
           </div>
@@ -105,7 +105,7 @@ export default function ExportModal({
                   type="button"
                   onClick={() => setPreset(k)}
                   aria-pressed={preset === k}
-                  className={cx('min-h-8 flex-1 rounded-md text-[12.5px] font-semibold', preset === k ? 'bg-white text-brand shadow-sm' : 'text-ink-secondary')}
+                  className={cx('min-h-8 flex-1 rounded-md text-[12px] font-semibold', preset === k ? 'bg-white text-brand shadow-sm' : 'text-ink-secondary')}
                 >
                   {label}
                 </button>
@@ -157,11 +157,11 @@ export default function ExportModal({
                   </Select>
                 </Field>
               )}
-              <label className="flex items-center gap-2 text-[12.5px] text-ink-secondary">
+              <label className="flex items-center gap-2 text-[12px] text-ink-secondary">
                 <input type="checkbox" checked={cmyk} onChange={(e) => setCmyk(e.target.checked)} />
                 Цвета в CMYK (для типографии)
               </label>
-              <label className={cx('flex items-start gap-2 text-[12.5px]', notesCount > 0 && impose === 'off' ? 'text-ink-secondary' : 'text-ink-tertiary')}>
+              <label className={cx('flex items-start gap-2 text-[12px]', notesCount > 0 && impose === 'off' ? 'text-ink-secondary' : 'text-ink-tertiary')}>
                 <input
                   type="checkbox"
                   checked={notes && notesAllowed}
@@ -178,7 +178,7 @@ export default function ExportModal({
 
           <div className="rounded-xl border border-line p-3">
             <p className="mb-2 text-[12px] font-semibold text-ink-secondary">Что будет в файле</p>
-            <ul className="space-y-1.5 text-[12.5px]">
+            <ul className="space-y-1.5 text-[12px]">
               <li className="flex items-start gap-2">
                 <Check size={14} className="mt-0.5 flex-none text-ok" aria-hidden /> Блоки печатаются на своих координатах
               </li>
@@ -189,7 +189,7 @@ export default function ExportModal({
                 <Check size={14} className="mt-0.5 flex-none text-ok" aria-hidden /> {pages} стр. · метки реза при полях
               </li>
               <li className={cx('flex items-start gap-2', cmyk ? 'text-ink-secondary' : 'text-warn')}>
-                <span className="mt-[3px] flex-none text-[11px] font-bold">{cmyk ? 'CMYK' : 'RGB'}</span>
+                <span className="mt-[3px] flex-none text-[12px] font-bold">{cmyk ? 'CMYK' : 'RGB'}</span>
                 {cmyk
                   ? 'Цвета текста и плашек — Device CMYK. Фото остаются RGB, их конвертирует печатная машина.'
                   : 'Цвета в PDF — RGB. Для типографии включите CMYK или согласуйте профиль.'}
@@ -215,7 +215,7 @@ export default function ExportModal({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-ink-tertiary">
+          <span className="text-[12px] text-ink-tertiary">
             PDF векторный: текст не растрируется. Сборка идёт в фоне — можно продолжать работать.
           </span>
           <div className="flex gap-2">

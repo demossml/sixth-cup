@@ -204,13 +204,13 @@ export default function CartPage() {
           >
             <ArrowLeft size={18} strokeWidth={1.75} />
           </button>
-          <h1 className="font-display text-[26px] leading-8 font-semibold text-ink">Корзина</h1>
+          <h1 className="font-display text-[24px] leading-8 font-semibold text-ink">Корзина</h1>
         </div>
         {store ? <p className="mt-2 text-[13px] leading-[18px] text-ink-secondary">{store.address}</p> : null}
 
         <section className="mt-3 rounded-2xl border border-line bg-white px-3.5 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] leading-4 uppercase tracking-wide text-ink-secondary">Где заберёте</p>
+            <p className="text-[12px] leading-4 uppercase tracking-wide text-ink-secondary">Где заберёте</p>
             <p className="text-[15px] leading-5 font-semibold text-ink truncate">
               {store ? store.name : 'Кофейня не выбрана'}
             </p>
@@ -223,7 +223,7 @@ export default function CartPage() {
 
         {lines.length > 0 && (available?.gift || (available?.vouchers.length ?? 0) > 0 || (available?.cashbackRub ?? 0) > 0) && (
           <section className="mt-2 rounded-2xl border border-line bg-white px-3.5 py-3">
-            <p className="text-[11px] leading-4 uppercase tracking-wide text-ink-secondary">Скидки и бонусы</p>
+            <p className="text-[12px] leading-4 uppercase tracking-wide text-ink-secondary">Скидки и бонусы</p>
             <div className="mt-2 space-y-1.5">
               <BenefitRow
                 active={benefit == null}
@@ -254,7 +254,7 @@ export default function CartPage() {
               {(available?.cashbackRub ?? 0) > 0 && (
                 <BenefitRow
                   active={benefit?.kind === 'cashback'}
-                  icon={<span className="w-5 text-[11px] font-semibold text-brand">₽</span>}
+                  icon={<span className="w-5 text-[12px] font-semibold text-brand">₽</span>}
                   title={`Кэшбэк ${available?.cashbackRub} ₽`}
                   hint=""
                   onClick={() => setBenefit({ kind: 'cashback' })}
@@ -339,7 +339,7 @@ export default function CartPage() {
               <span className="text-[15px] leading-5 font-semibold text-ink">
                 {quote && quote.discount > 0 ? 'Итого со скидкой' : 'Итого — оценка'}
               </span>
-              <span className="font-display text-[22px] leading-7 font-semibold num text-ink">
+              <span className="font-display text-[21px] leading-7 font-semibold num text-ink">
                 {formatPrice(quote ? quote.total : total)}
               </span>
             </div>

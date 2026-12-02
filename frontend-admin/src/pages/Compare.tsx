@@ -93,7 +93,7 @@ export default function Compare() {
           <Kpis data={b.data} />
           {sb.data?.points && (
             <div className="mt-3">
-              <SimpleBarChart points={sb.data.points.map((p) => ({ t: p.t, value: p.sellDocs }))} label="Чеки" color="#0d9488" />
+              <SimpleBarChart points={sb.data.points.map((p) => ({ t: p.t, value: p.sellDocs }))} label="Чеки" color="var(--c-blue)" />
             </div>
           )}
         </Card>

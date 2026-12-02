@@ -7,7 +7,7 @@ type Props = {
 
 export default function AppLogo({ tone = 'onDark', size = 'sm', className = '' }: Props) {
   const mark = size === 'md' ? 'w-9 h-9' : 'w-8 h-8'
-  const text = size === 'md' ? 'text-[16px]' : 'text-[15px]'
+  const text = size === 'md' ? 'text-[15px]' : 'text-[15px]'
   const color = tone === 'onDark' ? 'text-white' : 'text-brand'
   return (
     <div className={`inline-flex items-center gap-2 min-w-0 ${className}`}>

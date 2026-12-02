@@ -94,7 +94,7 @@ export default function StoreMapEmbed({ stores, selectedId, onSelect, zoom = 16 
         <button
           type="button"
           onClick={() => setInteractive(true)}
-          className="absolute inset-0 z-10 flex items-end justify-center bg-transparent pb-8 text-[11px] leading-4 font-semibold text-ink"
+          className="absolute inset-0 z-10 flex items-end justify-center bg-transparent pb-8 text-[12px] leading-4 font-semibold text-ink"
           aria-label="Включить управление картой"
         >
           <span className="rounded-full bg-white/90 px-2.5 py-1 shadow-card">Нажмите, чтобы двигать карту</span>
@@ -103,7 +103,7 @@ export default function StoreMapEmbed({ stores, selectedId, onSelect, zoom = 16 
       <button
         type="button"
         onClick={() => setMode('schema')}
-        className="absolute right-2 bottom-2 z-20 min-h-8 rounded-full bg-white/95 px-2.5 text-[11px] leading-8 font-semibold text-ink shadow-card"
+        className="absolute right-2 bottom-2 z-20 min-h-8 rounded-full bg-white/95 px-2.5 text-[12px] leading-8 font-semibold text-ink shadow-card"
       >
         Схема
       </button>

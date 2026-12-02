@@ -331,7 +331,7 @@ function Promos() {
                 ].map((f) => (
                   <div key={f.ratio} className="text-center">
                     <div className={`${f.w} rounded-xl overflow-hidden bg-white border border-line`}>
-                      <div className="relative w-full bg-[#F0F6FF]" style={{ aspectRatio: f.ratio }}>
+                      <div className="relative w-full bg-[var(--c-blue-soft)]" style={{ aspectRatio: f.ratio }}>
                         {edit.imageUrl ? (
                           <img
                             src={edit.imageUrl}
@@ -340,11 +340,11 @@ function Promos() {
                             onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
                           />
                         ) : (
-                          <span className="absolute right-1.5 bottom-1 font-display font-bold text-[20px] leading-none text-brand/20" aria-hidden="true">6·7</span>
+                          <span className="absolute right-1.5 bottom-1 font-display font-bold text-[19px] leading-none text-brand/20" aria-hidden="true">6·7</span>
                         )}
                       </div>
                     </div>
-                    <p className="mt-1 text-[10px] leading-3 text-ink-tertiary">{f.label}</p>
+                    <p className="mt-1 text-[12px] leading-3 text-ink-tertiary">{f.label}</p>
                   </div>
                 ))}
               </div>

@@ -56,23 +56,23 @@ export default function OverviewTab({
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Карт</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Карт</div>
           <div className="text-lg font-bold">{data.cardsTotal}</div>
         </Card>
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Средний фудкост по картам</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Средний фудкост по картам</div>
           <div className="text-lg font-bold">{pct(data.avgFoodCostPct)}</div>
-          <div className="text-[10px] text-ink-tertiary">простое среднее, без веса продаж</div>
+          <div className="text-[12px] text-ink-tertiary">простое среднее, без веса продаж</div>
         </Card>
         {data.overheadEnabled && (
           <Card className="px-3 py-2">
-            <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">Полный фудкост по картам</div>
+            <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">Полный фудкост по картам</div>
             <div className="text-lg font-bold">{pct(data.avgFullFoodCostPct)}</div>
-            <div className="text-[10px] text-ink-tertiary">простое среднее, без веса продаж</div>
+            <div className="text-[12px] text-ink-tertiary">простое среднее, без веса продаж</div>
           </Card>
         )}
         <Card className="px-3 py-2">
-          <div className="text-[11px] uppercase tracking-wide text-ink-tertiary">С замечаниями</div>
+          <div className="text-[12px] uppercase tracking-wide text-ink-tertiary">С замечаниями</div>
           <div className="text-lg font-bold">{data.problems}</div>
         </Card>
         <Button variant="secondary" className="ml-auto" onClick={load} aria-label="Обновить сводку">
@@ -150,7 +150,7 @@ export default function OverviewTab({
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-ink-tertiary">
+              <tr className="border-b border-line text-left text-[12px] uppercase tracking-wide text-ink-tertiary">
                 <th className="px-3 py-2">Техкарта</th>
                 <th className="px-3 py-2">Себестоимость</th>
                 {data.overheadEnabled && <th className="px-3 py-2">Полная</th>}
@@ -166,7 +166,7 @@ export default function OverviewTab({
                 <tr key={c.id} className="cursor-pointer border-b border-line/60 hover:bg-surface-2" onClick={() => onOpenCard(c.id)}>
                   <td className="px-3 py-2">
                     <div className="font-medium">{c.name}</div>
-                    <div className="text-[11px] text-ink-tertiary">{KIND_LABELS[c.kind] ?? c.kind}</div>
+                    <div className="text-[12px] text-ink-tertiary">{KIND_LABELS[c.kind] ?? c.kind}</div>
                   </td>
                   <td className="px-3 py-2">{money(c.costPerUnitRub)}</td>
                   {data.overheadEnabled && <td className="px-3 py-2">{money(c.fullCostPerUnitRub)}</td>}

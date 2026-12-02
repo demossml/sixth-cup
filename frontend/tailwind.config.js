@@ -1,58 +1,80 @@
 /** @type {import('tailwindcss').Config} */
-// Токены brand.67coffee.ru — Primary Blue / Ice / White. Без тёплой «бумаги» и крема.
+// Палитра и геометрия — только из @sixth-cup/ui-tokens.
+// Имена классов не меняются (862 className в приложении), меняются значения:
+// brand → --c-blue, ink → --c-fg-ink, line → --c-line, page → --c-sheet.
+// rgb(var(--…-rgb) / <alpha-value>) сохраняет синтаксис `bg-brand/95`.
+const tok = (name) => `rgb(var(${name}) / <alpha-value>)`
+
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
         brand: {
-          DEFAULT: '#0B4A8D',
-          deep: '#073561',
-          glow: '#1769FF',
-          tint: '#DCEBFF',
-          soft: '#F0F6FF',
-          dark: '#073561',
-          mid: '#1769FF',
-          light: '#F0F6FF',
-          sub: '#DCEBFF',
+          DEFAULT: tok('--c-blue-rgb'),
+          deep: tok('--c-ink-rgb'),
+          glow: tok('--c-blue-ring-rgb'),
+          tint: tok('--c-soft-rgb'),
+          soft: tok('--c-soft-rgb'),
+          dark: tok('--c-ink-rgb'),
+          mid: tok('--c-blue-rgb'),
+          light: tok('--c-soft-rgb'),
+          sub: tok('--c-soft-rgb'),
         },
-        tiffany: '#55D6C2',
-        // gift marker (was crema) — tiffany only as point, not fill for text on white
-        crema: '#55D6C2',
+        // Исторические имена без употребления оставлены, чтобы старые сборки не падали.
+        tiffany: tok('--c-blue-rgb'),
+        crema: tok('--c-blue-rgb'),
         accent: {
-          orange: '#55D6C2',
-          gold: '#55D6C2',
-          green: '#1F7A4D',
+          orange: tok('--c-blue-rgb'),
+          gold: tok('--c-blue-rgb'),
+          green: tok('--c-green-dark-rgb'),
         },
-        night: { DEFAULT: '#073561', soft: '#0B4A8D' },
-        page: '#FFFFFF',
-        card: '#FFFFFF',
-        ice: '#F0F6FF',
-        pale: '#DCEBFF',
+        night: { DEFAULT: tok('--c-ink-rgb'), soft: tok('--c-blue-rgb') },
+        page: tok('--c-sheet-rgb'),
+        card: tok('--c-invert-rgb'),
+        ice: tok('--c-soft-rgb'),
+        pale: tok('--c-soft-rgb'),
         ink: {
-          DEFAULT: '#101B2D',
-          secondary: '#586B82',
-          tertiary: '#586B82',
+          DEFAULT: tok('--c-ink-rgb'),
+          secondary: tok('--c-secondary-rgb'),
+          tertiary: tok('--c-muted-rgb'),
         },
-        line: '#D9E6F5',
-        ok: '#1F7A4D',
-        warn: { DEFAULT: '#9A5B00', bg: '#FFF4DC' },
-        off: { DEFAULT: '#586B82', bg: '#F0F6FF' },
-        bad: '#B4472C',
+        line: tok('--c-line-rgb'),
+        ok: tok('--c-green-dark-rgb'),
+        warn: { DEFAULT: tok('--c-warn-rgb'), bg: tok('--c-warn-soft-rgb') },
+        off: { DEFAULT: tok('--c-muted-rgb'), bg: tok('--c-soft-rgb') },
+        bad: tok('--c-red-rgb'),
       },
       fontFamily: {
-        sans: ['"Golos Text"', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'sans-serif'],
-        display: ['"Unbounded"', '"Golos Text"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        // Интерфейс — Inter (self-host в ui-tokens). Брендовый шрифт — только .brand-wordmark.
+        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        brand: ['Unbounded', 'Golos Text', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
-        xl: '12px',
-        '2xl': '16px',
-        '3xl': '22px',
+        DEFAULT: 'var(--r-card)',
+        sm: 'var(--r-xs)',
+        md: 'var(--r-control)',
+        lg: 'var(--r-card)',
+        xl: 'var(--r-card)',
+        '2xl': 'var(--r-panel)',
+        '3xl': 'var(--r-inner)',
+        full: 'var(--r-pill)',
       },
       boxShadow: {
-        card: '0 1px 2px rgba(16, 27, 45, 0.06)',
-        lift: '0 10px 24px -10px rgba(7, 53, 97, 0.28)',
-        soft: '0 1px 2px rgba(16, 27, 45, 0.06)',
+        card: 'var(--shadow-card)',
+        lift: 'var(--shadow-sheet)',
+        soft: 'var(--shadow-card)',
+      },
+      fontSize: {
+        // Шкала Steel: ниже 12px нет.
+        xs: ['12px', '16px'],
+        sm: ['13px', '16px'],
+        base: ['15px', '20px'],
+        lg: ['17px', '20px'],
+        xl: ['19px', '24px'],
+        '2xl': ['24px', '28px'],
+        '3xl': ['28px', '32px'],
       },
     },
   },

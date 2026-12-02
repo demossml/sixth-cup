@@ -54,7 +54,7 @@ export default function ActiveOrderBanner({ order, storeName, offline, now: fixe
             <span className={`block text-[13px] leading-4 font-semibold ${s.accent ? 'text-white' : 'text-ink'}`}>
               {s.label}
             </span>
-            <span className={`block text-[11px] leading-4 num ${s.accent ? 'text-white/80' : 'text-ink-secondary'}`}>
+            <span className={`block text-[12px] leading-4 num ${s.accent ? 'text-white/80' : 'text-ink-secondary'}`}>
               Заказ {order.shortCode}
               {s.detail ? ` · ${s.detail}` : ''}
               {offline ? ' · без сети' : ''}
@@ -86,7 +86,7 @@ export default function ActiveOrderBanner({ order, storeName, offline, now: fixe
             {s.label}
           </span>
           {offline && (
-            <span className={`text-[10px] leading-3 font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${
+            <span className={`text-[12px] leading-3 font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${
               s.accent ? 'bg-white/20 text-white' : 'bg-warn-bg text-warn'
             }`}>
               без сети

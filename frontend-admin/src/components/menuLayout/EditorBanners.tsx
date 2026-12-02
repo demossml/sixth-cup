@@ -49,7 +49,7 @@ export default function EditorBanners({
   return (
     <>
   {onboardingHidden ? (
-    <p className="mb-3 flex items-start gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-[12.5px] leading-4 text-ink-secondary">
+    <p className="mb-3 flex items-start gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-[12px] leading-4 text-ink-secondary">
       <Layers size={14} className="mt-0.5 flex-none text-brand" aria-hidden />
       Перетащите позицию на листе, тяните угол — блок меняет размер; края прилипают к полям и соседям
       (Alt — без прилипания). ⌘K — все команды.
@@ -58,7 +58,7 @@ export default function EditorBanners({
     <div className="mb-3 rounded-xl border border-brand/30 bg-brand/5 px-3 py-2.5" data-testid="onboarding">
       <div className="mb-1.5 flex items-center gap-2">
         <Sparkles size={14} className="flex-none text-brand" aria-hidden />
-        <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-ink">Три шага до готового макета</span>
+        <span className="min-w-0 flex-1 text-[12px] font-semibold text-ink">Три шага до готового макета</span>
         <button
           type="button"
           onClick={() => {
@@ -109,7 +109,7 @@ export default function EditorBanners({
         </Button>
       </div>
       {ai.plan && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
           <span className="min-w-0 flex-1">
             {ai.plan.summary} · операций: {ai.plan.ops.length}. Запишем только после подтверждения.
           </span>
@@ -163,7 +163,7 @@ export default function EditorBanners({
             <button
               type="button"
               onClick={() => goToBlock(b.blockId, b.pageIdx)}
-              className="text-left text-[12.5px] text-ink-secondary hover:text-brand hover:underline"
+              className="text-left text-[12px] text-ink-secondary hover:text-brand hover:underline"
             >
               {b.label} — {b.text}
             </button>

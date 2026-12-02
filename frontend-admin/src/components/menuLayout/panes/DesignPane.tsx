@@ -68,7 +68,7 @@ export default function DesignPane({
       <section className="border-b border-line px-3 py-3">
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-[13px] font-semibold">Тема</h3>
-          <span className="text-[11px] text-ink-tertiary">3 пресета</span>
+          <span className="text-[12px] text-ink-tertiary">3 пресета</span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           {(Object.keys(THEME_PRESETS) as MenuTheme['preset'][]).map((p) => {
@@ -87,7 +87,7 @@ export default function DesignPane({
                   <i className="block h-[2px] w-2/5" style={{ background: preset.text, opacity: 0.5 }} />
                   <i className="block h-[2px] w-1/5" style={{ background: preset.accent }} />
                 </span>
-                <span className="mt-1 block truncate text-[11px] text-ink-secondary">{preset.label}</span>
+                <span className="mt-1 block truncate text-[12px] text-ink-secondary">{preset.label}</span>
               </button>
             )
           })}
@@ -98,7 +98,7 @@ export default function DesignPane({
         <section className="border-b border-line px-3 py-3">
           <div className="mb-2 flex items-baseline justify-between">
             <h3 className="text-[13px] font-semibold">Стили блоков</h3>
-            <span className="text-[11px] text-ink-tertiary">{styles.length}</span>
+            <span className="text-[12px] text-ink-tertiary">{styles.length}</span>
           </div>
           <ul className="space-y-1">
             {styles.map((s) => {
@@ -106,8 +106,8 @@ export default function DesignPane({
               return (
                 <li key={s.id} className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] font-semibold text-ink">{s.name}</span>
-                    <span className="block text-[11px] text-ink-tertiary">
+                    <span className="block truncate text-[12px] font-semibold text-ink">{s.name}</span>
+                    <span className="block text-[12px] text-ink-tertiary">
                       {s.fontSizePt} pt{used > 0 ? ` · блоков: ${used}` : ' · не используется'}
                     </span>
                   </span>
@@ -115,7 +115,7 @@ export default function DesignPane({
                     type="button"
                     onClick={() => bindSelectedToStyle(s.id)}
                     disabled={styleTargets.length === 0}
-                    className="h-7 rounded-md px-2 text-[11px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand disabled:opacity-40"
+                    className="h-7 rounded-md px-2 text-[12px] font-semibold text-ink-tertiary hover:bg-surface-2 hover:text-brand disabled:opacity-40"
                     title="Применить стиль к выделенным блокам"
                   >
                     применить
@@ -133,7 +133,7 @@ export default function DesignPane({
               )
             })}
           </ul>
-          <p className="mt-1.5 text-[11px] text-ink-tertiary">
+          <p className="mt-1.5 text-[12px] text-ink-tertiary">
             Стиль создаётся из выбранного блока на вкладке «Блок». Удаление стиля оставляет блокам их настройки.
           </p>
         </section>
@@ -187,8 +187,8 @@ export default function DesignPane({
         </div>
 
         <div className="mt-2 rounded-lg border border-line p-2">
-          <p className="text-[11.5px] text-ink-secondary">Свой шрифт</p>
-          <p className="mt-0.5 text-[10.5px] text-ink-tertiary">TTF, OTF, WOFF или WOFF2 с кириллицей и знаком ₽. До 8 МБ.</p>
+          <p className="text-[12px] text-ink-secondary">Свой шрифт</p>
+          <p className="mt-0.5 text-[12px] text-ink-tertiary">TTF, OTF, WOFF или WOFF2 с кириллицей и знаком ₽. До 8 МБ.</p>
           <label className={cx('mt-1.5 inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-line px-2 text-[12px] font-semibold text-brand', fontBusy && 'opacity-50')}>
             {fontBusy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} Загрузить
             <input
@@ -240,7 +240,7 @@ export default function DesignPane({
         ))}
         <div className="mt-2 flex flex-wrap gap-1">
           {theme.recentColors && theme.recentColors.length > 0 && (
-            <p className="w-full text-[10.5px] uppercase tracking-wide text-ink-tertiary">недавние</p>
+            <p className="w-full text-[12px] uppercase tracking-wide text-ink-tertiary">недавние</p>
           )}
           {(theme.recentColors ?? []).map((c) => (
             <button
@@ -295,7 +295,7 @@ export default function DesignPane({
                 aria-label="Угол градиента"
               />
             </label>
-            <p className="mt-1 text-[10.5px] text-ink-tertiary">Печатается в PDF так же, как на холсте.</p>
+            <p className="mt-1 text-[12px] text-ink-tertiary">Печатается в PDF так же, как на холсте.</p>
           </>
         )}
       </section>
@@ -303,7 +303,7 @@ export default function DesignPane({
       <section className="border-b border-line px-3 py-3">
         <h3 className="mb-2 text-[13px] font-semibold">Палитры бренда</h3>
         {palettes.length === 0 && (
-          <p className="text-[11.5px] text-ink-tertiary">
+          <p className="text-[12px] text-ink-tertiary">
             Пока нет сохранённых палитр. Настройте цвета выше и сохраните — они будут доступны во всех макетах.
           </p>
         )}
@@ -313,7 +313,7 @@ export default function DesignPane({
               <button
                 type="button"
                 onClick={() => applyPalette(p.colors)}
-                className="min-w-0 flex-1 truncate text-left text-[12.5px] hover:text-brand"
+                className="min-w-0 flex-1 truncate text-left text-[12px] hover:text-brand"
                 title="Применить палитру: фон, текст, акцент"
               >
                 {p.name}
@@ -351,7 +351,7 @@ export default function DesignPane({
       <section className="border-b border-line px-3 py-3">
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-[13px] font-semibold">Фон листа</h3>
-          <span className="text-[11px] text-ink-tertiary">картинка</span>
+          <span className="text-[12px] text-ink-tertiary">картинка</span>
         </div>
         <div className="flex items-center gap-2">
           <label className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-line px-2 text-[12px] font-semibold text-brand">
@@ -367,7 +367,7 @@ export default function DesignPane({
               }}
             />
           </label>
-          <span className="text-[11px] text-ink-tertiary">или</span>
+          <span className="text-[12px] text-ink-tertiary">или</span>
           <Input
             value={theme.backgroundImageUrl ?? ''}
             placeholder="https://…"
@@ -398,7 +398,7 @@ export default function DesignPane({
       <section className="border-b border-line px-3 py-3">
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-[13px] font-semibold">QR и дата цен</h3>
-          <span className="text-[11px] text-ink-tertiary">P3-4</span>
+          <span className="text-[12px] text-ink-tertiary">P3-4</span>
         </div>
         <Field label="Куда ведёт QR" hint="Обычно ссылка на меню или лендинг">
           <Input
@@ -418,7 +418,7 @@ export default function DesignPane({
             Вставить дату
           </Button>
         </div>
-        <p className="mt-1.5 text-[11px] leading-4 text-ink-tertiary">
+        <p className="mt-1.5 text-[12px] leading-4 text-ink-tertiary">
           QR генерируется на сервере картинкой в uploads и печатается как обычное фото. Дата в блоке остаётся
           подписью <span className="font-mono">{'{{date}}'}</span> — при печати подставляется день вывода PDF.
         </p>

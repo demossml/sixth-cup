@@ -179,12 +179,12 @@ export default function Today() {
                 <div className="chart-wrap">
                   <SimpleBarChart
                     label="Чеки SELL"
-                    color="#0f172a"
+                    color="var(--c-fg-ink)"
                     points={series.data.points.map((p) => ({ t: p.t, value: p.sellDocs }))}
                   />
                   <SimpleBarChart
                     label="Чашки"
-                    color="#1f7a5a"
+                    color="var(--c-green-dark)"
                     points={series.data.points.map((p) => ({ t: p.t, value: p.cups }))}
                   />
                 </div>

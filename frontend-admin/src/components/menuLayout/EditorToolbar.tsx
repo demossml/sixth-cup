@@ -68,7 +68,7 @@ export default function EditorToolbar({
           <span
             className={cx(
               // Статус не должен наезжать на кнопки: он сжимается и уходит на свою строку.
-              'inline-flex min-w-0 items-center gap-1 truncate text-[11px] font-semibold',
+              'inline-flex min-w-0 items-center gap-1 truncate text-[12px] font-semibold',
               save === 'error' ? 'text-bad' : save === 'dirty' || save === 'saving' ? 'text-ink-tertiary' : 'text-ok',
             )}
             aria-live="polite"

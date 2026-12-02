@@ -133,7 +133,7 @@ export default function Preorders() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-display text-[18px] font-semibold num">{o.shortCode}</span>
+                    <span className="font-display text-[17px] font-semibold num">{o.shortCode}</span>
                     <Badge tone={statusTone(o.status)}>{statusLabel(o.status)}</Badge>
                     <span className="text-[12px] text-ink-secondary num">{o.minutesAgo} мин назад</span>
                   </div>
