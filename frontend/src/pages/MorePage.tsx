@@ -53,13 +53,13 @@ export default function MorePage() {
   return (
     <div className="pb-6">
       <header className="px-4 pb-3" style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))' }}>
-        <h1 className="text-[28px] leading-8 font-semibold text-ink">Ещё</h1>
+        <h1 className="text-[32px] leading-[38px] font-semibold text-ink tracking-[-0.02em]">Ещё</h1>
       </header>
 
       <div className="px-4 space-y-3">
         <Link
           to="/me"
-          className="flex items-center gap-3 px-3.5 py-3.5 min-h-16 no-underline bg-white border border-line rounded-2xl shadow-card active:bg-brand-tint/50"
+          className="flex items-center gap-3 px-3.5 py-3 min-h-[88px] no-underline bg-white border border-line rounded-2xl shadow-card active:bg-brand-tint/50"
         >
           <img
             src="/logo-mark.png"
@@ -69,8 +69,8 @@ export default function MorePage() {
             className="w-12 h-12 rounded-full bg-brand object-contain shrink-0 p-1"
           />
           <span className="flex-1 min-w-0">
-            <b className="block text-ink text-[15px] font-semibold truncate">{title}</b>
-            <small className="block text-ink-secondary text-[13px] leading-[18px] num mt-0.5">
+            <b className="block text-ink text-[19px] leading-6 font-normal truncate">{title}</b>
+            <small className="block text-ink-secondary text-[17px] leading-5 num mt-0.5 truncate">
               Карта № {code || '—'}
             </small>
           </span>
@@ -86,14 +86,14 @@ export default function MorePage() {
               <Link
                 key={to}
                 to={to}
-                className="flex items-center gap-3 px-3.5 py-3 min-h-14 no-underline active:bg-brand-tint/40"
+                className="flex items-center gap-3 px-3.5 py-3 min-h-[74px] no-underline active:bg-brand-tint/40"
               >
                 <span className="w-9 h-9 rounded-full bg-brand-tint text-brand flex items-center justify-center shrink-0">
                   <Icon size={18} strokeWidth={1.75} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <b className="block text-ink text-[14px] leading-5 font-semibold">{rowTitle}</b>
-                  <small className="block text-ink-secondary text-[12px] leading-4 mt-0.5">{detail}</small>
+                  <b className="block text-ink text-[19px] leading-6 font-normal truncate">{rowTitle}</b>
+                  <small className="block text-ink-secondary text-[17px] leading-5 mt-0.5 truncate">{detail}</small>
                 </span>
                 <ChevronRight className="text-ink-tertiary shrink-0" size={16} strokeWidth={1.75} />
               </Link>

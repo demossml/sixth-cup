@@ -30,7 +30,7 @@ export default function MenuHeader({ store, searchOpen, query, onQuery, onToggle
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <img src="/logo-mark.png" alt="" className="w-10 h-10 rounded-xl object-contain" aria-hidden="true" />
-          <span className="font-display text-[15px] leading-5 font-semibold tracking-[0.14em] text-ink uppercase">
+          <span className="font-display text-[17px] leading-[22px] font-semibold tracking-[0.14em] text-ink uppercase">
             6.7 Coffee
           </span>
         </div>

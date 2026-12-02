@@ -131,7 +131,7 @@ export default function PromoPage() {
               <p className="mt-1.5 text-[14px] leading-5 text-ink-secondary">{subtitle}</p>
             ) : null}
             {body ? (
-              <p className="mt-3 text-[15px] leading-[22px] text-ink whitespace-pre-line">{body}</p>
+              <p className="mt-3 text-[17px] leading-[22px] text-ink whitespace-pre-line">{body}</p>
             ) : null}
 
             <div className="mt-4 rounded-2xl border border-line bg-white p-3">

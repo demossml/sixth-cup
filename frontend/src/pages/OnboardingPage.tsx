@@ -83,7 +83,6 @@ export default function OnboardingPage() {
 
   return (
     <div className="max-w-[520px] mx-auto min-h-screen bg-[var(--c-app)] text-white flex flex-col relative overflow-hidden">
-      <div className="absolute inset-0 bg-brand" />
       {photoOk[i] ? (
         <img
           key={i}
@@ -93,7 +92,7 @@ export default function OnboardingPage() {
           onError={() => setPhotoOk((m) => ({ ...m, [i]: false }))}
         />
       ) : null}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/25 to-black/90" />
+      <div className="absolute inset-0 bg-[var(--c-app)]/55" />
 
       <div
         className="relative z-10 flex flex-col flex-1 px-6"
@@ -111,7 +110,7 @@ export default function OnboardingPage() {
             height={36}
             className="w-9 h-9 rounded-xl bg-white ring-1 ring-black/5 object-contain p-0.5 shrink-0"
           />
-          <span className="font-display text-[15px] font-semibold leading-5 tracking-tight">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</span>
+          <span className="brand-wordmark text-[17px] font-semibold leading-5 tracking-tight">6<span className="brand-dot" aria-hidden /><span className="sr-only">.</span>7 Coffee</span>
         </div>
 
         {/* Аудит F-01: офлайн виден ДО нажатия, а не только после «Пропустить». */}
@@ -134,7 +133,7 @@ export default function OnboardingPage() {
         </div>
 
         <h1 className="font-display text-[28px] leading-8 font-semibold">{s.title}</h1>
-        <p className="mt-2 text-white/80 text-[15px] leading-[22px] max-w-[340px]">{s.text}</p>
+        <p className="mt-2 text-white/80 text-[17px] leading-[22px] max-w-[340px]">{s.text}</p>
 
         {/* Аудит F-05: точки были aria-hidden — гость не знал, сколько шагов и где он. */}
         <div className="flex items-center gap-2 mt-5">

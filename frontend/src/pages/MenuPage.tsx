@@ -342,8 +342,8 @@ export default function MenuPage({ catalog = false }: Props) {
             onClick={() => nav('/cart')}
             className="w-full min-h-14 rounded-2xl bg-brand text-white px-4 flex items-center justify-between gap-3 shadow-lift"
           >
-            <span className="text-[15px] leading-5 font-semibold">Корзина · {cartCount}</span>
-            <span className="num text-[15px] leading-5">{cartTotal(cart)} ₽</span>
+            <span className="text-[17px] leading-[22px] font-semibold">Корзина · {cartCount}</span>
+            <span className="num text-[17px] leading-[22px]">{cartTotal(cart)} ₽</span>
           </button>
         </div>
       )}

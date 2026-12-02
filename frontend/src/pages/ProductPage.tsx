@@ -168,7 +168,7 @@ export default function ProductPage() {
           <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border border-line bg-white px-3 py-3">
             {kbju.map((k) => (
               <div key={k.label} className="text-center">
-                <div className="font-display text-[15px] leading-5 font-semibold num text-ink" aria-label={`${k.label}: ${fmtNum(Number(k.value), k.digits)}${k.digits === 1 ? ' грамма' : ''}`}>
+                <div className="font-display text-[17px] leading-[22px] font-semibold num text-ink" aria-label={`${k.label}: ${fmtNum(Number(k.value), k.digits)}${k.digits === 1 ? ' грамма' : ''}`}>
                   {fmtNum(Number(k.value), k.digits)}
                   {k.digits === 1 ? ' г' : ''}
                 </div>

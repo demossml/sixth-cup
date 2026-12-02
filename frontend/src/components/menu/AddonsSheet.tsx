@@ -35,7 +35,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
         >
           <div>
             <h2 className="text-[28px] leading-8 font-medium text-[color:var(--c-fg-ink)]">Добавки</h2>
-            <p className="mt-1 text-[15px] leading-5 text-[color:var(--c-fg-secondary)]">
+            <p className="mt-1 text-[17px] leading-[22px] text-[color:var(--c-fg-secondary)]">
               Обязательные параметры — на карточке. Здесь только по желанию.
             </p>
           </div>
@@ -112,7 +112,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                       style={{ boxShadow: 'inset 0 0 0 1px var(--c-line-strong)' }}
                     >
                       <div className="min-w-0">
-                        <div className="text-[15px] leading-5 text-ink truncate">{o.name}</div>
+                        <div className="text-[17px] leading-[22px] text-ink truncate">{o.name}</div>
                         <div className="text-[12px] leading-4 text-ink-secondary num">
                           {o.priceRub > 0 ? `${o.priceRub} ₽` : 'бесплатно'}
                           {o.maxCount > 1 ? ` · до ${o.maxCount}` : ''}

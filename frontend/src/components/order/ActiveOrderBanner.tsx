@@ -82,7 +82,7 @@ export default function ActiveOrderBanner({ order, storeName, offline, now: fixe
     >
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className={`text-[15px] leading-5 font-semibold num ${s.accent ? 'text-white' : 'text-ink'}`}>
+          <span className={`text-[17px] leading-[22px] font-semibold num ${s.accent ? 'text-white' : 'text-ink'}`}>
             {s.label}
           </span>
           {offline && (

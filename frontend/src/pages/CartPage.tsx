@@ -211,7 +211,7 @@ export default function CartPage() {
         <section className="mt-3 rounded-2xl border border-line bg-white px-3.5 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[13px] leading-4 font-medium text-ink-secondary">Где заберёте</p>
-            <p className="text-[15px] leading-5 font-semibold text-ink truncate">
+            <p className="text-[17px] leading-[22px] font-semibold text-ink truncate">
               {store ? store.name : 'Кофейня не выбрана'}
             </p>
             {hours ? <p className="text-[12px] leading-4 text-ink-secondary">{hoursLabel(hours)}</p> : null}
@@ -321,7 +321,7 @@ export default function CartPage() {
 
         {!lines.length && (
           <div className="mt-4 rounded-2xl border border-line bg-white px-4 py-6 text-center">
-            <p className="text-[15px] leading-5 font-semibold text-ink">Корзина пуста</p>
+            <p className="text-[17px] leading-[22px] font-semibold text-ink">Корзина пуста</p>
             <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">Добавьте напиток или еду из меню.</p>
             <button type="button" onClick={() => nav('/menu')} className="btn min-h-11 mt-3 px-5">В меню</button>
           </div>
@@ -340,7 +340,7 @@ export default function CartPage() {
               </div>
             )}
             <div className="mt-1.5 flex items-baseline justify-between gap-3">
-              <span className="text-[15px] leading-5 font-semibold text-ink">
+              <span className="text-[17px] leading-[22px] font-semibold text-ink">
                 {quote && quote.discount > 0 ? 'Итого со скидкой' : 'Итого — оценка'}
               </span>
               <span className="font-display text-[21px] leading-7 font-semibold num text-ink">

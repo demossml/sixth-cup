@@ -315,7 +315,7 @@ export default function CardPage() {
           >
             <Ticket size={20} strokeWidth={1.75} className="text-brand shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] leading-5 font-semibold text-ink">Купоны</span>
+              <span className="block text-[17px] leading-[22px] font-semibold text-ink">Купоны</span>
               <span className="block text-[12px] leading-4 text-ink-secondary num">
                 {vouchers.length} {pluralRu(vouchers.length, 'купон', 'купона', 'купонов')} · до {voucherLastDate}
               </span>
@@ -329,7 +329,7 @@ export default function CardPage() {
             <button type="button" onClick={() => nav('/invite')} className="w-full text-left flex items-center gap-3 px-3.5 py-2 min-h-14 active:bg-brand-tint/60">
               <Users size={20} strokeWidth={1.75} className="text-brand shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] leading-5 font-semibold text-ink">Пригласить друга</span>
+                <span className="block text-[17px] leading-[22px] font-semibold text-ink">Пригласить друга</span>
                 <span className="block text-[12px] leading-4 text-ink-secondary">{pct}% с покупок друга</span>
               </span>
               <ChevronRight size={18} strokeWidth={1.75} className="text-ink-tertiary shrink-0" />
@@ -338,7 +338,7 @@ export default function CardPage() {
               <div className="flex items-center gap-3 px-3.5 py-2 min-h-14">
                 <Gift size={20} strokeWidth={1.75} className="text-brand shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-[15px] leading-5 font-semibold text-ink num">
+                  <div className="text-[17px] leading-[22px] font-semibold text-ink num">
                     {fromFriendsKop > 0 ? `От друзей +${formatRub(fromFriendsKop)} ₽` : 'От друзей'}
                   </div>
                   <div className="text-[12px] leading-4 text-ink-secondary num">

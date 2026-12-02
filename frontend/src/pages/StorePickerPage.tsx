@@ -173,7 +173,7 @@ export default function StorePickerPage() {
                     </span>
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] leading-5 font-semibold text-ink truncate">{s.name}</span>
+                    <span className="block text-[17px] leading-[22px] font-semibold text-ink truncate">{s.name}</span>
                     <span className="block text-[13px] leading-[18px] text-ink-secondary truncate">{s.address}</span>
                     <span className={`mt-0.5 block text-[12px] leading-4 ${hours.open ? 'text-ok' : 'text-bad'}`}>
                       {hoursLabel(hours)}
@@ -221,7 +221,7 @@ export default function StorePickerPage() {
         })()}
         {!stores.length && (
           <div className="mt-4 rounded-2xl border border-line bg-white px-4 py-6 text-center">
-            <p className="text-[15px] leading-5 font-semibold text-ink">Кофейни не найдены</p>
+            <p className="text-[17px] leading-[22px] font-semibold text-ink">Кофейни не найдены</p>
             <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">Обновите каталог, когда появится сеть.</p>
           </div>
         )}
@@ -245,7 +245,7 @@ export default function StorePickerPage() {
               ) : (
                 <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">Фото точки пока нет — ориентируйтесь на адрес.</p>
               )}
-              <p className="mt-3 text-[15px] leading-6 font-semibold text-ink">{chosen.name}</p>
+              <p className="mt-3 text-[17px] leading-[22px] font-semibold text-ink">{chosen.name}</p>
               <p className="text-[14px] leading-5 text-ink-secondary">{chosen.address}</p>
               {chosen.entranceHint ? (
                 <p className="mt-1 text-[14px] leading-5 text-ink">{chosen.entranceHint}</p>
