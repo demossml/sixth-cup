@@ -26,7 +26,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
         aria-modal="true"
         aria-label="Добавки"
         onClick={(e) => e.stopPropagation()}
-        className="guest-sheet w-full max-w-[480px] mx-auto max-h-[85vh] overflow-y-auto"
+        className="guest-sheet w-full max-w-[520px] mx-auto max-h-[85vh] overflow-y-auto"
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
       >
         <div

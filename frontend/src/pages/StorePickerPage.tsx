@@ -233,7 +233,7 @@ export default function StorePickerPage() {
         const big = mediaUrl(chosen.photoFullUrl ?? chosen.photoUrl)
         return (
           <div className="fixed inset-0 z-50 bg-black/40 flex items-end" role="dialog" aria-modal="true" aria-label="Как найти кофейню">
-            <div className="w-full max-w-[480px] mx-auto bg-white rounded-t-3xl p-4 pb-8 max-h-[85vh] overflow-y-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
+            <div className="w-full max-w-[520px] mx-auto bg-white rounded-t-3xl p-4 pb-8 max-h-[85vh] overflow-y-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-[17px] leading-6 font-semibold text-ink">Как найти</h2>
                 <button type="button" onClick={() => setFindOpen(false)} aria-label="Закрыть" className="w-9 h-9 rounded-full bg-pale flex items-center justify-center text-ink">
@@ -268,7 +268,7 @@ export default function StorePickerPage() {
         )
       })()}
 
-      <div className="fixed left-0 right-0 max-w-[480px] mx-auto px-4 z-40" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}>
+      <div className="fixed left-0 right-0 max-w-[520px] mx-auto px-4 z-40" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}>
         <button type="button" onClick={confirm} disabled={selected == null} className="btn min-h-14 w-full disabled:opacity-50">
           Забрать здесь
         </button>

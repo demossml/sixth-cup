@@ -82,7 +82,7 @@ export default function OnboardingPage() {
             : null
 
   return (
-    <div className="max-w-[480px] mx-auto min-h-screen bg-[var(--c-app)] text-white flex flex-col relative overflow-hidden">
+    <div className="max-w-[520px] mx-auto min-h-screen bg-[var(--c-app)] text-white flex flex-col relative overflow-hidden">
       <div className="absolute inset-0 bg-brand" />
       {photoOk[i] ? (
         <img

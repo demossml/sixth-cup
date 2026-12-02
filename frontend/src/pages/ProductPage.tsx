@@ -279,7 +279,7 @@ export default function ProductPage() {
       <AddonsSheet cfg={cfg} sel={sel} visible={addonsOpen} onChange={setSel} onClose={() => setAddonsOpen(false)} />
 
       <div
-        className="fixed left-0 right-0 max-w-[480px] mx-auto px-3 z-40"
+        className="fixed left-0 right-0 max-w-[520px] mx-auto px-3 z-40"
         style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
       >
         <div className="guest-foot">

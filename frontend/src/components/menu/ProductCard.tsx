@@ -49,7 +49,7 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
             mediaType={p.mediaType ?? null}
             videoUrl={p.videoUrl ?? null}
             posterUrl={p.posterUrl ?? null}
-            ratio="poster"
+            ratio="wide"
             eager={eager}
           />
           {badge && !soldOut ? <Badge kind={badge} className="absolute left-2 top-2" /> : null}
@@ -60,14 +60,14 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
           ) : null}
         </div>
         <div className="px-3 py-2.5">
-          <div className={`text-[17px] leading-[22px] font-medium line-clamp-2 min-h-[44px] ${soldOut ? 'text-[color:var(--c-fg-tertiary)]' : 'text-[color:var(--c-fg-ink)]'}`}>
+          <div className={`text-[19px] leading-6 font-normal line-clamp-2 min-h-[48px] ${soldOut ? 'text-[color:var(--c-fg-tertiary)]' : 'text-[color:var(--c-fg-ink)]'}`}>
             {p.name}
           </div>
-          <div className="text-[14px] leading-[16px] text-[color:var(--c-fg-tertiary)] num mt-0.5 min-h-4">
+          <div className="text-[17px] leading-5 text-[color:var(--c-fg-muted)] num mt-0.5 min-h-5">
             {sizes.length > 1 ? sizes.map((v) => v.label).join(' · ') : size}
           </div>
           <div
-            className="text-[19px] leading-6 font-medium num text-[color:var(--c-fg-ink)] mt-0.5"
+            className="text-[21px] leading-6 font-medium num text-[color:var(--c-fg-ink)] mt-1"
             style={{ fontVariantNumeric: 'tabular-nums' }}
           >
             {sizes.length > 1
@@ -80,7 +80,7 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
       </button>
 
       {kcal ? (
-        <div className="absolute inset-x-0 top-0 aspect-[4/5] flex items-end justify-end p-2 pointer-events-none">
+        <div className="absolute inset-x-0 top-0 aspect-[4/3] flex items-end justify-end p-2 pointer-events-none">
           <button
             type="button"
             aria-expanded={open}

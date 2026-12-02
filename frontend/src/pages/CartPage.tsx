@@ -372,7 +372,7 @@ export default function CartPage() {
 
       {lines.length > 0 && (
         <div
-          className="fixed left-0 right-0 max-w-[480px] mx-auto px-4 z-40 space-y-2"
+          className="fixed left-0 right-0 max-w-[520px] mx-auto px-4 z-40 space-y-2"
           style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
           {dir?.onlinePayments ? (

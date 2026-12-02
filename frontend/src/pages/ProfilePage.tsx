@@ -168,7 +168,7 @@ export default function ProfilePage() {
 
       {resetStep !== 'none' && (
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-end justify-center" role="dialog" aria-modal="true">
-          <div className="w-full max-w-[480px] bg-white rounded-t-3xl p-5 space-y-3" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}>
+          <div className="w-full max-w-[520px] bg-white rounded-t-3xl p-5 space-y-3" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}>
             {resetStep === 'offer' ? (
               <>
                 <h2 className="text-lg font-bold text-ink">Сначала сохраните карту</h2>
