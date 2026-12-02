@@ -177,7 +177,7 @@ export default function MenuPage({ catalog = false }: Props) {
   const hours = store ? storeHours(store) : null
 
   return (
-    <main className="pb-28">
+    <main className={cartCount > 0 ? 'pb-[15.5rem]' : 'pb-28'}>
       {catalog ? (
         <div className="px-4" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
           <button type="button" onClick={() => nav('/menu')} className="mb-2 inline-flex items-center gap-1 text-[14px] text-brand">
@@ -279,7 +279,7 @@ export default function MenuPage({ catalog = false }: Props) {
         <section aria-labelledby="menu-popular" className="mb-4">
           <div className="px-4 mb-2 flex items-center justify-between gap-3">
             <h2 id="menu-popular" className="st-section m-0">Популярное</h2>
-            <button type="button" onClick={() => nav('/catalog')} className="text-[13px] leading-5 font-semibold text-brand underline">
+            <button type="button" onClick={() => nav('/catalog')} className="text-[15px] leading-5 font-medium text-ink-secondary active:text-ink">
               Смотреть всё
             </button>
           </div>

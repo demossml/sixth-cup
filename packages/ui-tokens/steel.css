@@ -172,7 +172,7 @@
 
 /* ───── Заголовок секции (§8.3) ───── */
 .st-section {
-  font: 500 var(--ui-title) / var(--ui-title-lh) var(--font-ui);
+  font: 500 24px/1.33 var(--font-ui);
   letter-spacing: -.02em;
   margin: 24px 0 8px;
   text-wrap: balance;

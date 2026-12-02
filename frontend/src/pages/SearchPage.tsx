@@ -4,6 +4,7 @@ import { ArrowLeft, Search as SearchIcon, X } from 'lucide-react'
 import { useApp } from '../lib/app'
 import { buildMenuItems, searchItems, type MenuDirectory, type MenuItem } from '../lib/menuModel'
 import ProductCard from '../components/menu/ProductCard'
+import ProductRow from '../components/menu/ProductRow'
 import StateBlock from '../components/StateBlock'
 
 const HISTORY_KEY = 'sc_search_history'
@@ -183,10 +184,12 @@ export default function SearchPage() {
       </div>
 
       {active && results.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 px-4">
-          {results.map((it, i) => (
-            <ProductCard key={it.product.id} item={it} onSelect={openItem} eager={i < 2} defer={i >= 6} />
-          ))}
+        <div className="px-4">
+          <div className="st-list">
+            {results.map((it, i) => (
+              <ProductRow key={it.product.id} item={it} onSelect={openItem} eager={i < 4} />
+            ))}
+          </div>
         </div>
       ) : active ? (
         <div className="px-4">

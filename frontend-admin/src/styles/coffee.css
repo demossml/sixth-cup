@@ -2799,3 +2799,89 @@ input.pl-9 { padding-left: 36px; }
 input.pl-10 { padding-left: 40px; }
 input.pl-11 { padding-left: 44px; }
 input.pl-12 { padding-left: 48px; }
+
+/* ============================================================
+   S1 — адаптив: телефон / планшет / ноутбук (DESIGN-STEEL-DESKTOP §3)
+   ≥1024 — фиксированный сайдбар 240; 600–1023 — выдвижной; ≤599 — пилюля.
+   ============================================================ */
+.app { grid-template-columns: 240px minmax(0, 1fr); }
+.side { width: 240px; }
+
+@media (min-width: 1024px) {
+  .side {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    transform: none;
+    pointer-events: auto;
+  }
+  .mobile-bar { display: none; }
+  .mobile-nav { display: none; }
+}
+@media (max-width: 1023px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .mobile-bar { display: inline-flex; }
+  .main-scroll { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 599px) {
+  .main-scroll { padding: 8px 12px calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .topbar { padding: 0 12px; }
+}
+
+/* Заголовки страниц: 24/32 в compact, 32/38 на телефоне уже через --ui-h1 */
+.page-h { margin-bottom: 16px; }
+.page-h p { margin: 4px 0 0; }
+
+/* ============================================================
+   S6/S7 — компактный тулбар и таблицы на телефоне
+   Кнопки вторичных действий 44 px: три помещаются в ряд, палец попадает.
+   ============================================================ */
+@media (max-width: 599px) {
+  .page-h-actions, .table-toolbar, .inv-toolbar, .menu-toolbar { gap: 8px; }
+  .page-h-actions .btn, .table-toolbar .btn, .inv-toolbar .btn, .menu-toolbar .btn {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+    gap: 6px;
+  }
+  .page-h-actions .btn svg, .table-toolbar .btn svg, .inv-toolbar .btn svg { width: 16px; height: 16px; }
+  .page-h-actions { width: 100%; }
+  .table-toolbar .right { width: auto; margin-left: 0; }
+  /* Таблица прокручивается, но плотнее: больше колонок влезает */
+  .st-table thead th, .st-table tbody td { padding: 10px 12px; }
+  .st-table tbody td { height: auto; min-height: 56px; }
+}
+
+/* S6b: компактные кнопки именно у кита (st-btn), и место под гамбургер */
+@media (max-width: 599px) {
+  .page-h-actions .st-btn,
+  .table-toolbar .st-btn,
+  .inv-toolbar .st-btn,
+  .menu-toolbar .st-btn,
+  .mb-3 > .st-btn {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+    gap: 6px;
+  }
+  .page-h-actions .st-btn svg,
+  .table-toolbar .st-btn svg,
+  .inv-toolbar .st-btn svg { width: 16px; height: 16px; }
+}
+@media (max-width: 1023px) {
+  .topbar { padding-left: 64px; }
+}
+
+/* S6c: вторичные действия в шапке страницы — 44 px на телефоне */
+@media (max-width: 599px) {
+  .head-actions { gap: 8px; flex-wrap: wrap; }
+  .head-actions .btn, .head-actions .st-btn {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+    gap: 6px;
+  }
+  .head-actions .btn svg, .head-actions .st-btn svg { width: 16px; height: 16px; }
+}

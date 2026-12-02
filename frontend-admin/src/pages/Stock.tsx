@@ -4,8 +4,7 @@ import { useApi } from '../api/useApi'
 import { api } from '../api/client'
 import {
   PageHeader, Card, EmptyState, Badge, Banner, Button, Input, Select, Field,
-  ErrorBox, Skeleton, Tabs, useToast, cx, ConfirmDialog,
-} from '../ui/kit'
+  ErrorBox, Skeleton, Tabs, useToast, cx, ConfirmDialog, DataTable } from '../ui/kit'
 import { AlertTriangle, Clock, Plus, RefreshCw } from 'lucide-react'
 import { StockItemCard } from '../components/stock/StockItemCard'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
@@ -349,30 +348,17 @@ export default function Stock() {
             />
           )}
           {!!balances.data?.balances.length && (
-            <div className="admin-scroll-x">
-              <table className="w-full min-w-[520px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Позиция</th>
-                    <th className="px-4 py-2.5 font-semibold">Тип</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Ожидаемо</th>
-                    <th className="px-4 py-2.5 font-semibold">Ед.</th>
-                    <th className="px-4 py-2.5 font-semibold">Статус</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {balances.data.balances.map((b) => (
-                    <tr key={b.id} className="border-b border-line/70 last:border-0">
-                      <td className="px-4 py-2.5 font-medium">{b.name}</td>
-                      <td className="px-4 py-2.5 text-ink-secondary">{b.kind === 'raw' ? 'сырьё' : 'штука'}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{b.expectedQty}</td>
-                      <td className="px-4 py-2.5 text-ink-secondary">{b.unit}</td>
-                      <td className="px-4 py-2.5">{levelBadge(b.level)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={balances.data.balances}
+              rowKey={(b) => b.id}
+              columns={[
+                { key: 'name', header: 'Позиция', primary: true, render: (b) => <span className="font-medium">{b.name}</span> },
+                { key: 'kind', header: 'Тип', render: (b) => <span className="text-ink-secondary">{b.kind === 'raw' ? 'сырьё' : 'штука'}</span> },
+                { key: 'qty', header: 'Ожидаемо', align: 'right', render: (b) => b.expectedQty },
+                { key: 'unit', header: 'Ед.', hideOnPhone: true, render: (b) => <span className="text-ink-secondary">{b.unit}</span> },
+                { key: 'status', header: 'Статус', render: (b) => levelBadge(b.level) },
+              ]}
+            />
           )}
         </Card>
       )}
@@ -385,30 +371,17 @@ export default function Stock() {
             <EmptyState title="Нет партий с истекающим сроком" text="Партии появляются при проведении накладной с полем «Годен до»." />
           )}
           {!!expiry.data?.batches.length && (
-            <div className="admin-scroll-x">
-              <table className="w-full min-w-[560px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Позиция</th>
-                    <th className="px-4 py-2.5 font-semibold">Лот</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Остаток</th>
-                    <th className="px-4 py-2.5 font-semibold">Дней</th>
-                    <th className="px-4 py-2.5 font-semibold">Статус</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {expiry.data.batches.map((b) => (
-                    <tr key={b.id} className="border-b border-line/70 last:border-0">
-                      <td className="px-4 py-2.5 font-medium">{b.itemName}</td>
-                      <td className="px-4 py-2.5 font-mono text-ink-secondary">{b.lotCode || '—'}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{b.qtyLeft} {b.unit}</td>
-                      <td className="px-4 py-2.5 font-mono">{b.daysLeft}</td>
-                      <td className="px-4 py-2.5">{urgencyBadge(b.urgency)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={expiry.data.batches}
+              rowKey={(b) => b.id}
+              columns={[
+                { key: 'name', header: 'Позиция', primary: true, render: (b) => <span className="font-medium">{b.itemName}</span> },
+                { key: 'lot', header: 'Лот', hideOnPhone: true, render: (b) => <span className="text-ink-secondary">{b.lotCode || '—'}</span> },
+                { key: 'left', header: 'Остаток', align: 'right', render: (b) => `${b.qtyLeft} ${b.unit}` },
+                { key: 'days', header: 'Дней', align: 'right', hideOnPhone: true, render: (b) => b.daysLeft },
+                { key: 'status', header: 'Статус', render: (b) => urgencyBadge(b.urgency) },
+              ]}
+            />
           )}
         </Card>
       )}

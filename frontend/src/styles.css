@@ -119,8 +119,8 @@ html, body, #root {
   /* Шапки карты: чёрная рамка Steel, спокойные поверхности. */
   .hero { background: var(--c-blue); }
   .hero-off { background: var(--c-blue); }
-  .hero-night { background: var(--c-fg-ink); }
-  .hero-night-off { background: var(--c-app); }
+  .hero-night { background: var(--c-app); }
+  .hero-night-off { background: var(--c-app-2); }
   .num {
     font-variant-numeric: tabular-nums;
   }
