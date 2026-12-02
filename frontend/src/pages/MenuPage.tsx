@@ -21,6 +21,7 @@ import StateBlock from '../components/StateBlock'
 import { OrderQrScreen } from '../components/order/OrderQrScreen'
 import { cartTotal, loadCart, loadOrderRef, type CartLine, type OrderOut } from '../lib/preorderApi'
 import ActiveOrderBanner from '../components/order/ActiveOrderBanner'
+import CartBar from '../components/order/CartBar'
 import { useActiveOrder } from '../lib/useActiveOrder'
 import { banLeftSec, banText } from '../lib/orderBanner'
 import { useNow } from '../lib/useNow'
@@ -335,18 +336,7 @@ export default function MenuPage({ catalog = false }: Props) {
         Заказ и оплата — на кассе{!note && at ? ` · данные на ${at}` : ''}
       </p>
 
-      {cartCount > 0 && (
-        <div className="fixed left-0 right-0 max-w-[520px] mx-auto px-4 z-40" style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}>
-          <button
-            type="button"
-            onClick={() => nav('/cart')}
-            className="w-full min-h-14 rounded-2xl bg-brand text-white px-4 flex items-center justify-between gap-3 shadow-lift"
-          >
-            <span className="text-[17px] leading-[22px] font-semibold">Корзина · {cartCount}</span>
-            <span className="num text-[17px] leading-[22px]">{cartTotal(cart)} ₽</span>
-          </button>
-        </div>
-      )}
+      {cartCount > 0 && <CartBar lines={cart} total={cartTotal(cart)} onOpen={() => nav('/cart')} />}
 
       {orderView && (
         <OrderQrScreen

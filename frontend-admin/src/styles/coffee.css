@@ -2702,3 +2702,52 @@ html, body, #root {
   outline-offset: 2px;
 }
 .side :is(a, button):focus-visible { outline-color: #fff; }
+
+/* ============================================================
+   S0 — починка каркаса (пилюля навигации, табы, топбар, отступы)
+   Пилюля: 4 вкладки × 80 + 2×8 = 336 (Steel §8.6: вкладка 80×56).
+   ============================================================ */
+@media (max-width: 760px) {
+  .mobile-nav {
+    width: 336px;
+    max-width: calc(100vw - 24px);
+    height: 72px;
+    padding: 8px;
+    gap: 0;
+  }
+  .mobile-nav a, .mobile-nav button {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    height: 56px;
+    min-height: 56px;
+    padding: 0 4px;
+    border-radius: var(--r-pill);
+    font-size: 12px;
+    line-height: 14px;
+    gap: 3px;
+  }
+  .mobile-nav a svg, .mobile-nav button svg { width: 22px; height: 22px; }
+  .mobile-nav .is-active { background: var(--c-blue); color: #fff; }
+  .mobile-nav .is-active::before { display: none; }
+
+  /* Топбар: поле 36 px, иконка внутри, ничего не обрезается */
+  .topbar { height: 56px; padding: 0 12px; }
+  .top-search, .mini-search { height: 36px; min-height: 36px; }
+  .top-search input, .mini-search input { height: 36px; font-size: 15px; }
+
+  /* Табы-пилюля: горизонтальный скролл вместо переноса и обрезки */
+  .st-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .st-tabs::-webkit-scrollbar { display: none; }
+  .st-tabs__tab { flex: 0 0 auto; }
+
+  /* Верхний отступ страницы: 8 px от бара, без «двойного» воздуха */
+  .page-h { margin-top: 8px; }
+  .main-scroll { padding-top: 8px; }
+}

@@ -19,6 +19,8 @@ import { buildMenuItems, isOrderable, type MenuDirectory } from '../lib/menuMode
 import { formatPrice } from '../lib/menuModel'
 import { saveCart, loadCart, type CartLine } from '../lib/preorderApi'
 import { restoreSelection } from '../lib/menuConfig'
+import Odometer from '../components/menu/Odometer'
+import { hapticSyncOk } from '../lib/haptics'
 
 const KBJU = [
   { key: 'calories', label: 'ккал', digits: 0 },
@@ -131,7 +133,8 @@ export default function ProductPage() {
   )
 
   return (
-    <main className="pb-44">
+    <div className="product-sheet" role="dialog" aria-modal="true" aria-label={cfg.name}>
+      <div className="product-sheet__paper">
       <div className="px-4" style={pad}>
         {/* Шапка листа (§8.8): высота 76, картинка 64, название 28/500, цена справа. */}
         <div className="st-sheet__head !h-auto gap-3 py-1">
@@ -264,6 +267,30 @@ export default function ProductPage() {
           </section>
         )}
 
+
+        <section className="mt-5" aria-label="Количество">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">4</span>Количество</h2>
+            <span className="text-[14px] leading-4 text-ink-secondary">{quantity} шт.</span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={quantity === n}
+                onClick={() => { setQuantity(n); hapticSyncOk() }}
+                className={`rounded-full min-h-[60px] w-[60px] text-[19px] leading-6 border-2 num transition-colors ${
+                  quantity === n
+                    ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]'
+                    : 'bg-white text-ink border-line'
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </section>
         {soldOut ? (
           <div className="mt-4 rounded-2xl border border-line bg-pale px-3.5 py-3">
             <p className="text-[14px] leading-5 font-semibold text-ink">Сейчас нет в наличии</p>
@@ -285,31 +312,8 @@ export default function ProductPage() {
 
       <AddonsSheet cfg={cfg} sel={sel} visible={addonsOpen} onChange={setSel} onClose={() => setAddonsOpen(false)} />
 
-      <div
-        className="fixed left-0 right-0 max-w-[520px] mx-auto px-3 z-40"
-        style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
-      >
-        <div className="guest-foot">
-          <div className="flex items-center gap-1 rounded-full bg-white px-1.5 py-1" style={{ boxShadow: 'inset 0 0 0 2px var(--c-line)' }}>
-            <button
-              type="button"
-              aria-label="Меньше"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              disabled={quantity <= 1}
-              className="w-11 h-11 rounded-full flex items-center justify-center text-[color:var(--c-fg-ink)] disabled:opacity-40"
-            >
-              <Minus size={18} strokeWidth={2} />
-            </button>
-            <span className="w-7 text-center text-[19px] num">{quantity}</span>
-            <button
-              type="button"
-              aria-label="Больше"
-              onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-              className="w-11 h-11 rounded-full flex items-center justify-center text-[color:var(--c-fg-ink)]"
-            >
-              <Plus size={18} strokeWidth={2} />
-            </button>
-          </div>
+      <div className="product-sheet__foot">
+        <div className="guest-foot product-sheet__bar">
           <button
             type="button"
             onClick={add}
@@ -320,14 +324,27 @@ export default function ProductPage() {
             <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">
               {lineKey ? 'Сохранить' : 'В заказ'}
             </span>
-            <span className="st-price-btn__total whitespace-nowrap num">{formatPrice(price * quantity)}</span>
+            <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(price * quantity)} />
             {quantity > 1 && (
               <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">×{quantity}</span>
             )}
           </button>
+          <button
+            type="button"
+            aria-label="Добавить ещё одну"
+            onClick={() => {
+              hapticSyncOk()
+              setQuantity((q) => Math.min(20, q + 1))
+            }}
+            className="st-icon-btn shrink-0"
+            style={{ height: 64, width: 64 }}
+          >
+            <span style={{ font: '500 24px/1 var(--font-ui)' }}>+1</span>
+          </button>
         </div>
       </div>
-    </main>
+      </div>
+    </div>
   )
 }
 
