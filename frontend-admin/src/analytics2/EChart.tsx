@@ -18,5 +18,6 @@ export function EChart({ option, height = 280 }: { option: Record<string, unknow
     return () => { ro.disconnect(); c.dispose(); chart.current = null }
   }, [])
   useEffect(() => { chart.current?.setOption(option, true) }, [option])
-  return <div ref={el} style={{ width: '100%', height }} role="img" aria-label="График" />
+  // minWidth/overflow: канвас не должен диктовать ширину карточки (иначе при сужении окна страница «залипает» широкой)
+  return <div ref={el} style={{ width: '100%', height, minWidth: 0, overflow: 'hidden' }} role="img" aria-label="График" />
 }

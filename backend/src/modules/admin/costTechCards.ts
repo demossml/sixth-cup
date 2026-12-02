@@ -2700,6 +2700,29 @@ function cardCostKop(cardId: number, costs: Map<number, { costKop: number | null
   return costPerUnitKop(totals.costKop, card.outputQty)
 }
 
+/**
+ * Себестоимость единицы по картам для отчётов (маржа в аналитике): один проход по unitCostMap,
+ * без записи в БД. Ключи — id товара Эвотора и нормализованное имя карты.
+ */
+export function cardUnitCosts(): { byProduct: Map<number, number>; byName: Map<string, number> } {
+  const costs = unitCostMap()
+  const cards = db.prepare(`SELECT id, name, product_id AS productId FROM tech_cards`).all() as {
+    id: number
+    name: string
+    productId: number | null
+  }[]
+  const byProduct = new Map<number, number>()
+  const byName = new Map<string, number>()
+  for (const card of cards) {
+    const cost = cardCostKop(card.id, costs)
+    if (cost == null || !(cost > 0)) continue
+    if (card.productId != null) byProduct.set(card.productId, cost)
+    const key = card.name.trim().toLowerCase()
+    if (key) byName.set(key, cost)
+  }
+  return { byProduct, byName }
+}
+
 /** Состояние раздела «Расходы» — один формат для чтения и для мутаций, чтобы UI не «терял» цифры. */
 export function overheadsState() {
   const ctx = overheadContext()

@@ -78,3 +78,9 @@ export function deactivatedHint(gender: 'm' | 'f' = 'm'): string {
     ? 'Не удалена: есть связанные документы, история сохранена'
     : 'Не удалён: есть связанные документы, история сохранена'
 }
+
+/** Проценты по-русски: 37,5% (одна десятая, запятая). */
+export function fmtPct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—'
+  return `${String(Math.round(Number(v) * 10) / 10).replace('.', ',')}%`
+}

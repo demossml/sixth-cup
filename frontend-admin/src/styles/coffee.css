@@ -2923,3 +2923,34 @@ input.pl-12 { padding-left: 48px; }
   .kpi-note, .st-kpi__sub { font-size: 12px; line-height: 16px; }
   .strip-item { padding: 10px 12px; }
 }
+
+/* A-серия: панель фильтров аналитики v2 — компактный ряд, а не столбик полей на всю ширину */
+.an2-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.an2-field { width: auto; min-width: 190px; max-width: 340px; }
+.an2-field--name { min-width: 170px; }
+.an2-field--narrow { min-width: 120px; }
+.an2-filters__right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+@media (max-width: 599px) {
+  .an2-field { flex: 1 1 46%; min-width: 0; max-width: none; }
+  .an2-filters__right { margin-left: 0; width: 100%; }
+}
+
+/* Табы аналитики: на узком экране их больше, чем влезает — нужен горизонтальный скролл, а не обрезка */
+.an2-tabs { overflow-x: auto; scrollbar-width: none; }
+.an2-tabs::-webkit-scrollbar { display: none; }
+
+/* KPI аналитики: на телефоне 2 колонки (Steel), на планшете 3, на ноутбуке 4 */
+.an2-kpi { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .an2-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .an2-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

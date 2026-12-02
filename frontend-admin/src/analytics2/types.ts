@@ -49,3 +49,62 @@ export function filtersToQuery(f: Filters, extra: Record<string, string | number
   for (const [k, v] of Object.entries(extra)) p.set(k, String(v))
   return p.toString()
 }
+
+export type MarginRow = {
+  key: string; name: string; category: string; qty: number; revenue: number
+  cost: number | null; profit: number | null; marginPct: number | null; markupPct: number | null; share: number
+}
+export type MarginResp = {
+  meta: Meta
+  totals: {
+    revenue: number; pricedRevenue: number; cost: number; grossProfit: number
+    marginPct: number | null; costCoveragePct: number | null; rows: number; rowsWithoutCost: number
+  }
+  rows: MarginRow[]
+  rowsWithoutCost: MarginRow[]
+}
+export type CustomerTop = {
+  cardId: string; cardMasked: string; visits: number; revenue: number; avgCheck: number
+  lastAt: number; recencyDays: number; isNew: boolean; segment: string
+}
+export type CustomersResp = {
+  meta: Meta
+  totals: {
+    receipts: number; revenue: number; receiptsWithCard: number; identifiedPct: number | null
+    cards: number; newCards: number; returningCards: number; repeatPct: number | null
+    cardRevenue: number; cardRevenueSharePct: number | null; avgVisits: number | null; avgCardCheck: number | null
+  }
+  byVisits: { label: string; value: number }[]
+  byRecency: { label: string; value: number }[]
+  segments: { name: string; cards: number; revenue: number; sharePct: number }[]
+  top: CustomerTop[]
+}
+export type Alert = { code: string; level: 'bad' | 'warn' | 'info'; title: string; detail: string; tab?: string }
+export type AlertsResp = { meta: Meta; rows: Alert[] }
+export type ReceiptRow = {
+  storeUuid: string; storeName: string; docId: string; type: string; closedAt: number
+  netKop: number; discountKop: number; qty: number; lines: number; cardId: string | null
+  localHour: number; localDay: string
+}
+export type ReceiptsResp = { meta: Meta; rows: ReceiptRow[] }
+export type ReceiptResp = {
+  receipt: ReceiptRow & { baseDocId: string | null; deviceUuid: string | null }
+  lines: { productUuid: string; name: string; qty: number; sumKop: number; unitPriceKop: number | null; discountKop: number }[]
+}
+export type SavedView = { name: string; query: string; createdAt: number }
+export type ViewsResp = { rows: SavedView[] }
+export type Goals = { dayRevenueKop: number | null; monthRevenueKop: number | null }
+
+/** Фильтры из строки запроса: ссылку можно сохранить как представление и открыть снова. */
+export function filtersFromSearch(search: string): Filters {
+  const p = new URLSearchParams(search.replace(/^\?/, ''))
+  const preset = p.get('preset') ?? DEFAULT_FILTERS.preset
+  const compare = (p.get('compare') ?? 'none') as Filters['compare']
+  return {
+    preset,
+    from: p.get('from') ?? '',
+    to: p.get('to') ?? '',
+    compare: ['none', 'prev_period', 'prev_year', 'same_weekday_avg4'].includes(compare) ? compare : 'none',
+    stores: (p.get('stores') ?? '').split(',').filter(Boolean),
+  }
+}
