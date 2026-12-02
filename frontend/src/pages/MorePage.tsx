@@ -70,7 +70,7 @@ export default function MorePage() {
           />
           <span className="flex-1 min-w-0">
             <b className="block text-ink text-[19px] leading-6 font-normal truncate">{title}</b>
-            <small className="block text-ink-secondary text-[17px] leading-5 num mt-0.5 truncate">
+            <small className="block text-ink-secondary text-[15px] leading-5 num mt-0.5 truncate">
               Карта № {code || '—'}
             </small>
           </span>
@@ -88,12 +88,12 @@ export default function MorePage() {
                 to={to}
                 className="flex items-center gap-3 px-3.5 py-3 min-h-[74px] no-underline active:bg-brand-tint/40"
               >
-                <span className="w-9 h-9 rounded-full bg-brand-tint text-brand flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-full bg-brand-tint text-brand flex items-center justify-center shrink-0">
                   <Icon size={18} strokeWidth={1.75} />
                 </span>
                 <span className="flex-1 min-w-0">
                   <b className="block text-ink text-[19px] leading-6 font-normal truncate">{rowTitle}</b>
-                  <small className="block text-ink-secondary text-[17px] leading-5 mt-0.5 truncate">{detail}</small>
+                  <small className="block text-ink-secondary text-[15px] leading-5 mt-0.5 truncate">{detail}</small>
                 </span>
                 <ChevronRight className="text-ink-tertiary shrink-0" size={16} strokeWidth={1.75} />
               </Link>

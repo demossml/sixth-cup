@@ -209,7 +209,7 @@ export default function MenuPage({ catalog = false }: Props) {
         <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl bg-warn-bg text-warn px-3 py-2 text-[13px] leading-[18px]" role="status">
           <span>{note}</span>
           {online && (
-            <button type="button" onClick={() => void refreshCatalog()} disabled={syncing} className="shrink-0 min-h-9 px-2 font-semibold underline disabled:opacity-50">
+            <button type="button" onClick={() => void refreshCatalog()} disabled={syncing} className="shrink-0 min-h-11 px-3 font-medium underline disabled:opacity-50">
               {syncing ? 'Обновляем…' : 'Обновить'}
             </button>
           )}

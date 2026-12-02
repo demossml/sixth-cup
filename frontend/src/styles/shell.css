@@ -254,3 +254,13 @@ body,
     animation: none;
   }
 }
+
+/* ───── Доступность (§11): видимый фокус и тач-таргеты ───── */
+.app-sheet :is(button, a, [role="button"]):focus-visible {
+  outline: 2px solid var(--c-blue);
+  outline-offset: 2px;
+  border-radius: var(--r-control);
+}
+@media (pointer: coarse) {
+  .app-sheet :is(button, a[role="button"], [role="button"]) { min-height: 44px; }
+}

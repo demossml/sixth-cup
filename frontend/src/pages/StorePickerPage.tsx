@@ -236,7 +236,7 @@ export default function StorePickerPage() {
             <div className="w-full max-w-[520px] mx-auto bg-white rounded-t-3xl p-4 pb-8 max-h-[85vh] overflow-y-auto" style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-[17px] leading-6 font-semibold text-ink">Как найти</h2>
-                <button type="button" onClick={() => setFindOpen(false)} aria-label="Закрыть" className="w-9 h-9 rounded-full bg-pale flex items-center justify-center text-ink">
+                <button type="button" onClick={() => setFindOpen(false)} aria-label="Закрыть" className="st-icon-btn st-icon-btn--sm">
                   <X size={16} strokeWidth={2} />
                 </button>
               </div>
