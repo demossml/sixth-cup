@@ -1,7 +1,7 @@
 /** F9: «Сводка» на модели v2 — фудкост и маржа по всем картам, а не по старым рецептам. */
 import { useEffect, useState } from 'react'
 
-import { Badge, Button, Card, EmptyState, ErrorBox, Skeleton } from '../../ui/kit'
+import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Skeleton } from '../../ui/kit'
 import { RefreshCw } from 'lucide-react'
 
 import { costApi } from '../../lib/costApi'
@@ -147,49 +147,67 @@ export default function OverviewTab({
       )}
 
       <Card className="p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-[12px] font-medium text-ink-tertiary">
-                <th className="px-3 py-2">Техкарта</th>
-                <th className="px-3 py-2">Себестоимость</th>
-                {data.overheadEnabled && <th className="px-3 py-2">Полная</th>}
-                <th className="px-3 py-2">Цена</th>
-                <th className="px-3 py-2">Фудкост</th>
-                {data.overheadEnabled && <th className="px-3 py-2">Фудкост полный</th>}
-                <th className="px-3 py-2">Маржа</th>
-                <th className="px-3 py-2">Замечания</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((c) => (
-                <tr key={c.id} className="cursor-pointer border-b border-line/60 hover:bg-surface-2" onClick={() => onOpenCard(c.id)}>
-                  <td className="px-3 py-2">
-                    <div className="font-medium">{c.name}</div>
-                    <div className="text-[12px] text-ink-tertiary">{KIND_LABELS[c.kind] ?? c.kind}</div>
-                  </td>
-                  <td className="px-3 py-2">{money(c.costPerUnitRub)}</td>
-                  {data.overheadEnabled && <td className="px-3 py-2">{money(c.fullCostPerUnitRub)}</td>}
-                  <td className="px-3 py-2">{money(c.retailRub)}</td>
-                  <td className={`px-3 py-2 ${c.foodCostPct != null && c.foodCostPct > 35 ? 'font-semibold text-bad' : ''}`}>{pct(c.foodCostPct)}</td>
-                  {data.overheadEnabled && (
-                    <td className={`px-3 py-2 ${c.fullFoodCostPct != null && c.fullFoodCostPct > 35 ? 'font-semibold text-bad' : ''}`}>{pct(c.fullFoodCostPct)}</td>
-                  )}
-                  <td className="px-3 py-2">{money(c.marginRub)}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-1">
-                      {c.insights.map((i) => (
-                        <Badge key={i.code} tone={i.tone === 'bad' ? 'bad' : 'warn'}>
-                          {i.text}
-                        </Badge>
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={sorted}
+          rowKey={(c) => c.id}
+          onRowClick={(c) => onOpenCard(c.id)}
+          columns={[
+            {
+              key: 'name',
+              header: 'Техкарта',
+              primary: true,
+              render: (c) => (
+                <span>
+                  <span className="block font-medium">{c.name}</span>
+                  <span className="block text-[12px] text-ink-tertiary">{KIND_LABELS[c.kind] ?? c.kind}</span>
+                </span>
+              ),
+            },
+            { key: 'cost', header: 'Себестоимость', align: 'right', render: (c) => money(c.costPerUnitRub) },
+            ...(data.overheadEnabled
+              ? [{ key: 'full', header: 'Полная', align: 'right' as const, hideOnPhone: true, render: (c: (typeof sorted)[number]) => money(c.fullCostPerUnitRub) }]
+              : []),
+            { key: 'price', header: 'Цена', align: 'right', render: (c) => money(c.retailRub) },
+            {
+              key: 'fc',
+              header: 'Фудкост',
+              align: 'right',
+              render: (c) => (
+                <span className={c.foodCostPct != null && c.foodCostPct > 35 ? 'font-semibold text-bad' : ''}>{pct(c.foodCostPct)}</span>
+              ),
+            },
+            ...(data.overheadEnabled
+              ? [
+                  {
+                    key: 'fcfull',
+                    header: 'Фудкост полный',
+                    align: 'right' as const,
+                    hideOnPhone: true,
+                    render: (c: (typeof sorted)[number]) => (
+                      <span className={c.fullFoodCostPct != null && c.fullFoodCostPct > 35 ? 'font-semibold text-bad' : ''}>
+                        {pct(c.fullFoodCostPct)}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
+            { key: 'margin', header: 'Маржа', align: 'right', render: (c) => money(c.marginRub) },
+            {
+              key: 'notes',
+              header: 'Замечания',
+              hideOnPhone: true,
+              render: (c) => (
+                <span className="flex flex-wrap gap-1">
+                  {c.insights.map((i) => (
+                    <Badge key={i.code} tone={i.tone === 'bad' ? 'bad' : 'warn'}>
+                      {i.text}
+                    </Badge>
+                  ))}
+                </span>
+              ),
+            },
+          ]}
+        />
       </Card>
     </div>
   )

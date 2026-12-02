@@ -6,7 +6,7 @@ import type { Dashboard, StoreHealth } from '../api/types'
 import { useSyncStores } from '../api/useStores'
 import { ago, fmtDateTime, fmtKop, fmtNum } from '../lib/format'
 import { qs } from '../lib/query'
-import { ErrorBox, Skeleton, Drawer, EmptyState, useToast } from '../ui/kit'
+import { DataTable, ErrorBox, Skeleton, Drawer, EmptyState, useToast } from '../ui/kit'
 import { CardRef, DocStatusBadge, opResult, typeLabel } from './shared'
 import { SimpleBarChart } from '../components/SimpleChart'
 import { HelpLink } from '../components/HelpLink'
@@ -268,48 +268,39 @@ export default function Today() {
                   <div className="card-sub">Статус sync и опроса</div>
                 </div>
               </div>
-              <div className="table-scroll">
-                <table className="points-table">
-                  <thead>
-                    <tr>
-                      <th>Точка</th>
-                      <th>Статус</th>
-                      <th>Опрос</th>
-                      <th className="num-r">Очередь</th>
-                      <th className="num-r">Ошибки</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(store ? data.health.stores.filter((s) => s.uuid === store) : enabledStores.length ? enabledStores : data.health.stores).map((s: StoreHealth) => (
-                      <tr key={s.uuid}>
-                        <td>
-                          <div className="point-name">
-                            <b>{s.name ?? s.uuid.slice(0, 8)}</b>
-                            <span>{s.enabled ? 'sync on' : 'sync off'}</span>
-                          </div>
-                        </td>
-                        <td>{s.level}</td>
-                        <td>{s.lastFastAt ? ago(s.lastFastAt, data.now) : '—'}</td>
-                        <td className="num-r">{s.outboxPending}</td>
-                        <td className="num-r">
-                          {s.failedDocs > 0 ? (
-                            <button
-                              type="button"
-                              className="card-link"
-                              title="Показать упавшие документы"
-                              onClick={() => setFailedOpen(true)}
-                            >
-                              {s.failedDocs}
-                            </button>
-                          ) : (
-                            0
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                rows={store ? data.health.stores.filter((s) => s.uuid === store) : enabledStores.length ? enabledStores : data.health.stores}
+                rowKey={(s) => s.uuid}
+                columns={[
+                  {
+                    key: 'store',
+                    header: 'Точка',
+                    primary: true,
+                    render: (s) => (
+                      <span>
+                        <span className="block font-medium">{s.name ?? s.uuid.slice(0, 8)}</span>
+                        <span className="block text-[12px] text-ink-tertiary">{s.enabled ? 'sync on' : 'sync off'}</span>
+                      </span>
+                    ),
+                  },
+                  { key: 'level', header: 'Статус', render: (s) => s.level },
+                  { key: 'poll', header: 'Опрос', render: (s) => (s.lastFastAt ? ago(s.lastFastAt, data.now) : '—') },
+                  { key: 'queue', header: 'Очередь', align: 'right', hideOnPhone: true, render: (s) => s.outboxPending },
+                  {
+                    key: 'failed',
+                    header: 'Ошибки',
+                    align: 'right',
+                    render: (s) =>
+                      s.failedDocs > 0 ? (
+                        <button type="button" className="card-link" title="Показать упавшие документы" onClick={() => setFailedOpen(true)}>
+                          {s.failedDocs}
+                        </button>
+                      ) : (
+                        0
+                      ),
+                  },
+                ]}
+              />
             </div>
 
             <div className="card">
@@ -362,30 +353,18 @@ export default function Today() {
               </div>
             </div>
             <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Время</th>
-                    <th>Тип</th>
-                    <th>Точка</th>
-                    <th>Карта</th>
-                    <th>Результат</th>
-                    <th>Статус</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.recent ?? []).slice(0, 12).map((o) => (
-                    <tr key={`${o.storeUuid}/${o.docId}`}>
-                      <td>{fmtDateTime(o.closedAt)}</td>
-                      <td>{typeLabel(o.type)}{o.number != null ? ` №${o.number}` : ''}</td>
-                      <td>{o.storeName ?? o.storeUuid.slice(0, 8)}</td>
-                      <td><CardRef row={o} /></td>
-                      <td>{opResult(o)}</td>
-                      <td><DocStatusBadge status={o.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                rows={(data.recent ?? []).slice(0, 12)}
+                rowKey={(o) => `${o.storeUuid}/${o.docId}`}
+                columns={[
+                  { key: 'time', header: 'Время', primary: true, render: (o) => fmtDateTime(o.closedAt) },
+                  { key: 'type', header: 'Тип', render: (o) => `${typeLabel(o.type)}${o.number != null ? ` №${o.number}` : ''}` },
+                  { key: 'store', header: 'Точка', hideOnPhone: true, render: (o) => o.storeName ?? o.storeUuid.slice(0, 8) },
+                  { key: 'card', header: 'Карта', hideOnPhone: true, render: (o) => <CardRef row={o} /> },
+                  { key: 'result', header: 'Результат', render: (o) => opResult(o) },
+                  { key: 'status', header: 'Статус', render: (o) => <DocStatusBadge status={o.status} /> },
+                ]}
+              />
             </div>
           </div>
         </>

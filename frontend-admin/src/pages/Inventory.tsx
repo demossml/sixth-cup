@@ -3,7 +3,7 @@ import { useApi } from '../api/useApi'
 import { api } from '../api/client'
 import { StorePicker, defaultStoreUuid, type StoreOption } from './shared'
 import {
-  PageHeader, Card, EmptyState, Badge, Button, Select, Field, Input,
+  PageHeader, Card, DataTable, EmptyState, Badge, Button, Select, Field, Input,
   ErrorBox, Skeleton, useToast, cx,
 } from '../ui/kit'
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react'
@@ -322,69 +322,64 @@ export default function Inventory() {
                 <span>{detail.data.doc.kind === 'full' ? 'сплошная' : 'частичная'}</span>
                 <span>{detail.data.lines.length} поз.</span>
               </div>
-              <div className="admin-scroll-x max-h-[420px] overflow-y-auto">
-                <table className="w-full min-w-[400px] text-left text-[13px]">
-                  <thead className="sticky top-0 border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
-                    <tr>
-                      <th className="w-8 px-2 py-2 font-semibold" aria-label="Выбрать для пересчёта" />
-                      <th className="px-3 py-2 font-semibold">Позиция</th>
-                      <th className="px-3 py-2 font-semibold text-right">Учёт</th>
-                      <th className="px-3 py-2 font-semibold text-right">Факт</th>
-                      <th className="px-3 py-2 font-semibold text-right">Δ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((l) => {
+              <DataTable
+                rows={lines}
+                rowKey={(l) => l.id}
+                selection={new Set(recountIds)}
+                onSelectionChange={(next) => setRecountIds([...next].map(Number))}
+                columns={[
+                  {
+                    key: 'item',
+                    header: 'Позиция',
+                    primary: true,
+                    render: (l) => (
+                      <span className="font-medium">
+                        {l.itemName}
+                        <span className="ml-1 text-ink-tertiary">{l.unit}</span>
+                      </span>
+                    ),
+                  },
+                  { key: 'book', header: 'Учёт', align: 'right', render: (l) => l.bookQty ?? 0 },
+                  {
+                    key: 'fact',
+                    header: 'Факт',
+                    align: 'right',
+                    render: (l) => {
+                      const factStr = facts[l.stockItemId] !== undefined ? facts[l.stockItemId] : (l.factQty != null ? String(l.factQty) : '')
+                      const closed = detail.data!.doc.status === 'posted'
+                      return closed ? (
+                        String(l.factQty ?? '—')
+                      ) : (
+                        <Input
+                          className="w-24 text-right"
+                          type="number"
+                          min={0}
+                          step="any"
+                          aria-label={`Факт по «${l.itemName}»`}
+                          value={factStr}
+                          onChange={(e) => setFacts((f) => ({ ...f, [l.stockItemId]: e.target.value }))}
+                        />
+                      )
+                    },
+                  },
+                  {
+                    key: 'delta',
+                    header: 'Δ',
+                    align: 'right',
+                    render: (l) => {
                       const factStr = facts[l.stockItemId] !== undefined ? facts[l.stockItemId] : (l.factQty != null ? String(l.factQty) : '')
                       const factN = factStr === '' ? null : Number(factStr)
                       const book = l.bookQty ?? 0
                       const delta = factN != null && Number.isFinite(factN) ? factN - book : null
-                      const closed = detail.data!.doc.status === 'posted'
                       return (
-                        <tr key={l.id} className="border-b border-line/70 last:border-0">
-                          <td className="px-2 py-2">
-                            {!closed && (
-                              <input
-                                type="checkbox"
-                                className="h-4 w-4 accent-[var(--c-blue)]"
-                                aria-label={`Выбрать «${l.itemName}» для пересчёта`}
-                                checked={recountIds.includes(l.stockItemId)}
-                                onChange={() =>
-                                  setRecountIds((prev) =>
-                                    prev.includes(l.stockItemId) ? prev.filter((x) => x !== l.stockItemId) : [...prev, l.stockItemId],
-                                  )
-                                }
-                              />
-                            )}
-                          </td>
-                          <td className="px-3 py-2 font-medium">
-                            {l.itemName}
-                            <span className="ml-1 text-ink-tertiary">{l.unit}</span>
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono text-ink-secondary">{book}</td>
-                          <td className="px-3 py-2 text-right">
-                            {closed ? (
-                              <span className="font-mono">{l.factQty ?? '—'}</span>
-                            ) : (
-                              <Input
-                                className="!min-h-[36px] w-24 text-right font-mono"
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={factStr}
-                                onChange={(e) => setFacts((f) => ({ ...f, [l.stockItemId]: e.target.value }))}
-                              />
-                            )}
-                          </td>
-                          <td className={cx('px-3 py-2 text-right font-mono', delta != null && delta !== 0 && (delta < 0 ? 'text-bad' : 'text-ok'))}>
-                            {delta == null ? '—' : delta > 0 ? `+${delta}` : delta}
-                          </td>
-                        </tr>
+                        <span className={cx(delta != null && delta !== 0 && (delta < 0 ? 'text-bad' : 'text-ok'))}>
+                          {delta == null ? '—' : delta > 0 ? `+${delta}` : delta}
+                        </span>
                       )
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                    },
+                  },
+                ]}
+              />
               {detail.data.doc.status !== 'posted' && detail.data.doc.status !== 'cancelled' && (
                 <div className="flex flex-wrap gap-2 border-t border-line p-3">
                   {postBlockedReason && <p className="w-full text-[12px] text-ink-secondary">{postBlockedReason}</p>}

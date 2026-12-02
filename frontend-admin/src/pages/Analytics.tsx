@@ -4,7 +4,7 @@ import { useSyncStores } from '../api/useStores'
 import { analyticsPath, periodLabel } from '../lib/analyticsQuery'
 import { fmtKop, fmtNum } from '../lib/format'
 import {
-  PageHeader, Card, EmptyState, ErrorBox, KpiTile, Select, Skeleton, Tabs,
+  PageHeader, Card, DataTable, EmptyState, ErrorBox, KpiTile, Select, Skeleton, Tabs,
 } from '../ui/kit'
 import { HelpLink } from '../components/HelpLink'
 import { SimpleBarChart } from '../components/SimpleChart'
@@ -166,28 +166,16 @@ export default function Analytics() {
         )}
         {!!storeRows.length && (
           <div className="admin-scroll-x">
-            <table className="w-full min-w-[480px] text-left text-[13px]">
-              <thead className="border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
-                <tr>
-                  <th className="px-4 py-2.5 font-semibold">Точка</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Чеки</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Чашки</th>
-                  <th className="px-4 py-2.5 font-semibold text-right">Выручка</th>
-                </tr>
-              </thead>
-              <tbody>
-                {storeRows.map((r) => (
-                  <tr key={r.storeUuid} className="border-b border-line/70 last:border-0">
-                    <td className="px-4 py-2.5 font-medium">{r.storeName ?? r.name ?? r.storeUuid.slice(0, 8)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono">{fmtNum(r.sellDocs ?? 0)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono">{fmtNum(r.cups ?? 0)}</td>
-                    <td className="px-4 py-2.5 text-right font-mono">
-                      {fmtNum(r.revenueRub ?? r.resultRub ?? 0)} ₽
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              rows={storeRows}
+              rowKey={(r) => r.storeUuid}
+              columns={[
+                { key: 'store', header: 'Точка', primary: true, render: (r) => <span className="font-medium">{r.storeName ?? r.name ?? r.storeUuid.slice(0, 8)}</span> },
+                { key: 'docs', header: 'Чеки', align: 'right', render: (r) => fmtNum(r.sellDocs ?? 0) },
+                { key: 'cups', header: 'Чашки', align: 'right', render: (r) => fmtNum(r.cups ?? 0) },
+                { key: 'rev', header: 'Выручка', align: 'right', render: (r) => `${fmtNum(r.revenueRub ?? r.resultRub ?? 0)} ₽` },
+              ]}
+            />
           </div>
         )}
       </Card>
@@ -297,7 +285,7 @@ export default function Analytics() {
                           <div
                             title={`${heat.data!.days[d]}, ${h}:00 — ${v}`}
                             className="h-5 w-5 rounded-[0px]"
-                            style={{ backgroundColor: v ? `rgba(11,74,141,${0.12 + 0.8 * (v / max)})` : 'rgba(0,0,0,0.05)' }}
+                            style={{ backgroundColor: v ? `rgba(var(--c-blue-rgb), ${0.12 + 0.8 * (v / max)})` : 'rgba(0,0,0,0.05)' }}
                           />
                         </td>
                       ))}

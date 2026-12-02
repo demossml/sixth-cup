@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApi } from '../api/useApi'
 import { qs } from '../lib/query'
 import { fmtNum } from '../lib/format'
-import { Card, ErrorBox, KpiTile, PageHeader, Select, Spinner } from '../ui/kit'
+import { Card, DataTable, EmptyState, ErrorBox, KpiTile, PageHeader, Select, Spinner } from '../ui/kit'
 
 type Summary = {
   kpi: { invited: number; active: number; bonusKop: number; bonusRub: number }
@@ -36,29 +36,16 @@ export default function Referrals() {
       </div>
       <Card>
         <div className="mb-2 text-sm font-semibold">Связки (до 100)</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="text-ink-secondary">
-                <th className="py-1">Пригласивший</th>
-                <th>Приглашённый</th>
-                <th>Статус</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rows ?? []).map((r, i) => (
-                <tr key={i} className="border-t border-line">
-                  <td className="py-1.5">••{r.inviterCard}</td>
-                  <td>••{r.inviteeCard}</td>
-                  <td>{r.status === 'active' ? 'покупка была' : 'ожидание'}</td>
-                </tr>
-              ))}
-              {!data?.rows?.length && (
-                <tr><td colSpan={3} className="py-4 text-ink-secondary">Пока нет приглашений</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={data?.rows ?? []}
+          rowKey={(r) => `${r.inviterCard}-${r.inviteeCard}`}
+          empty={<EmptyState title="Пока нет приглашений" text="Ссылка на приглашение появляется в разделе «Пригласить друга»." />}
+          columns={[
+            { key: 'inviter', header: 'Пригласивший', primary: true, render: (r) => `••${r.inviterCard}` },
+            { key: 'invitee', header: 'Приглашённый', render: (r) => `••${r.inviteeCard}` },
+            { key: 'status', header: 'Статус', render: (r) => (r.status === 'active' ? 'покупка была' : 'ожидание') },
+          ]}
+        />
       </Card>
     </>
   )

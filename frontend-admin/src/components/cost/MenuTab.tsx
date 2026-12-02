@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 
-import { Badge, Button, Card, EmptyState, ErrorBox, Select, Skeleton } from '../../ui/kit'
+import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Select, Skeleton } from '../../ui/kit'
 import { Download, RefreshCw } from 'lucide-react'
 
 import { costApi, type MenuEngineering } from '../../lib/costApi'
@@ -148,63 +148,56 @@ export default function MenuTab({
         />
       ) : (
         <Card className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-left text-[12px] font-medium text-ink-tertiary">
-                  <th className="px-3 py-2">Позиция</th>
-                  <th className="px-3 py-2">Категория</th>
-                  <th className="px-3 py-2">ABC</th>
-                  <th className="px-3 py-2 text-right">Продано</th>
-                  <th className="px-3 py-2 text-right">Выручка</th>
-                  <th className="px-3 py-2 text-right">Маржа/порция</th>
-                  <th className="px-3 py-2 text-right">Маржин.</th>
-                  <th className="px-3 py-2 text-right">Доля прибыли</th>
-                  <th className="px-3 py-2">Совет</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr
-                    key={r.cardId}
-                    className="cursor-pointer border-b border-line/60 hover:bg-surface-2"
-                    onClick={() => onOpenCard(r.cardId)}
-                  >
-                    <td className="px-3 py-2">
-                      <div className="font-medium">{r.name}</div>
-                      <div className="text-[12px] text-ink-tertiary">
-                        {r.qtySold > 0
-                          ? `средняя цена ${money(r.avgPriceRub)} · себестоимость ${money(r.costPerUnitRub)}`
-                          : (r.reason ?? '—')}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge tone={MENU_CATEGORY_TONES[r.category]}>{MENU_CATEGORY_LABELS[r.category]}</Badge>
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex gap-1">
-                        {r.abcRevenue && (
-                          <Badge tone={ABC_TONES[r.abcRevenue]}>{`выручка ${r.abcRevenue}`}</Badge>
-                        )}
-                        {r.abcProfit && <Badge tone={ABC_TONES[r.abcProfit]}>{`прибыль ${r.abcProfit}`}</Badge>}
-                        {!r.abcRevenue && <span className="text-ink-tertiary">—</span>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-right">{r.qtySold || '—'}</td>
-                    <td className="px-3 py-2 text-right">{money(r.revenueRub)}</td>
-                    <td
-                      className={`px-3 py-2 text-right ${r.marginPerUnitRub != null && r.marginPerUnitRub <= 0 ? 'font-semibold text-bad' : ''}`}
-                    >
-                      {money(r.marginPerUnitRub)}
-                    </td>
-                    <td className="px-3 py-2 text-right">{pct(r.marginPct)}</td>
-                    <td className="px-3 py-2 text-right">{r.qtySold > 0 ? pct(r.shareProfitPct) : '—'}</td>
-                    <td className="max-w-[280px] px-3 py-2 text-[12px] text-ink-secondary">{r.advice}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    <DataTable
+            rows={rows}
+            rowKey={(r) => r.cardId}
+            onRowClick={(r) => onOpenCard(r.cardId)}
+            columns={[
+              {
+                key: 'name',
+                header: 'Позиция',
+                primary: true,
+                render: (r) => (
+                  <span>
+                    <span className="block font-medium">{r.name}</span>
+                    <span className="block text-[12px] text-ink-tertiary">
+                      {r.qtySold > 0
+                        ? `средняя цена ${money(r.avgPriceRub)} · себестоимость ${money(r.costPerUnitRub)}`
+                        : (r.reason ?? '—')}
+                    </span>
+                  </span>
+                ),
+              },
+              { key: 'cat', header: 'Категория', render: (r) => <Badge tone={MENU_CATEGORY_TONES[r.category]}>{MENU_CATEGORY_LABELS[r.category]}</Badge> },
+              {
+                key: 'abc',
+                header: 'ABC',
+                hideOnPhone: true,
+                render: (r) => (
+                  <span className="flex gap-1">
+                    {r.abcRevenue && <Badge tone={ABC_TONES[r.abcRevenue]}>{`выручка ${r.abcRevenue}`}</Badge>}
+                    {r.abcProfit && <Badge tone={ABC_TONES[r.abcProfit]}>{`прибыль ${r.abcProfit}`}</Badge>}
+                    {!r.abcRevenue && <span className="text-ink-tertiary">—</span>}
+                  </span>
+                ),
+              },
+              { key: 'sold', header: 'Продано', align: 'right', render: (r) => r.qtySold || '—' },
+              { key: 'rev', header: 'Выручка', align: 'right', render: (r) => money(r.revenueRub) },
+              {
+                key: 'margin',
+                header: 'Маржа/порция',
+                align: 'right',
+                render: (r) => (
+                  <span className={r.marginPerUnitRub != null && r.marginPerUnitRub <= 0 ? 'font-semibold text-bad' : ''}>
+                    {money(r.marginPerUnitRub)}
+                  </span>
+                ),
+              },
+              { key: 'pct', header: 'Маржин.', align: 'right', hideOnPhone: true, render: (r) => pct(r.marginPct) },
+              { key: 'share', header: 'Доля прибыли', align: 'right', hideOnPhone: true, render: (r) => (r.qtySold > 0 ? pct(r.shareProfitPct) : '—') },
+              { key: 'advice', header: 'Совет', hideOnPhone: true, render: (r) => <span className="text-[12px] text-ink-secondary">{r.advice}</span> },
+            ]}
+          />
         </Card>
       )}
 

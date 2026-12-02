@@ -4,7 +4,7 @@ import { useApi } from '../api/useApi'
 import { api } from '../api/client'
 import {
   PageHeader, Card, EmptyState, Badge, Button, Input, Select, Field,
-  ErrorBox, Skeleton, Tabs, useToast, cx, ConfirmDialog,
+  ErrorBox, Skeleton, Tabs, useToast, cx, ConfirmDialog, DataTable,
 } from '../ui/kit'
 import { Plus, RefreshCw, Truck } from 'lucide-react'
 import { HelpLink } from '../components/HelpLink'
@@ -403,43 +403,36 @@ export default function Purchases() {
             />
           )}
           {!!invoices.data?.invoices.length && (
-            <div className="admin-scroll-x">
-              <table className="w-full min-w-[640px] text-left text-[13px]">
-                <thead className="border-b border-line bg-surface-2 text-[12px] font-medium text-ink-tertiary">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">№</th>
-                    <th className="px-4 py-2.5 font-semibold">Поставщик</th>
-                    <th className="px-4 py-2.5 font-semibold">Статус</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Сумма</th>
-                    <th className="px-4 py-2.5 font-semibold text-right">Оплачено</th>
-                    <th className="px-4 py-2.5 font-semibold"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.data.invoices.map((inv) => (
-                    <tr key={inv.id} className="border-b border-line/70 last:border-0">
-                      <td className="px-4 py-2.5 font-mono">{inv.number || inv.id}</td>
-                      <td className="px-4 py-2.5 font-medium">{inv.supplierName}</td>
-                      <td className="px-4 py-2.5">{statusBadge(inv.status)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{money(inv.totalKop)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{money(inv.paidKop)}</td>
-                      <td className="px-4 py-2.5 text-right">
-                        {inv.status === 'draft' && (
-                          <Button size="sm" variant="secondary" loading={busy} onClick={() => postInvoice(inv.id)}>
-                            Провести
-                          </Button>
-                        )}
-                        {inv.status === 'posted' && inv.paidKop < inv.totalKop && (
-                          <Button size="sm" variant="secondary" loading={busy} onClick={() => payInvoice(inv)}>
-                            Оплатить долг
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={invoices.data.invoices}
+              rowKey={(inv) => inv.id}
+              columns={[
+                { key: 'num', header: '№', primary: true, render: (inv) => <span className="num">{inv.number || inv.id}</span> },
+                { key: 'supplier', header: 'Поставщик', render: (inv) => <span className="font-medium">{inv.supplierName}</span> },
+                { key: 'status', header: 'Статус', render: (inv) => statusBadge(inv.status) },
+                { key: 'total', header: 'Сумма', align: 'right', render: (inv) => money(inv.totalKop) },
+                { key: 'paid', header: 'Оплачено', align: 'right', hideOnPhone: true, render: (inv) => money(inv.paidKop) },
+                {
+                  key: 'act',
+                  header: '',
+                  align: 'right',
+                  render: (inv) => (
+                    <>
+                      {inv.status === 'draft' && (
+                        <Button size="sm" variant="secondary" loading={busy} onClick={() => postInvoice(inv.id)}>
+                          Провести
+                        </Button>
+                      )}
+                      {inv.status === 'posted' && inv.paidKop < inv.totalKop && (
+                        <Button size="sm" variant="secondary" loading={busy} onClick={() => payInvoice(inv)}>
+                          Оплатить долг
+                        </Button>
+                      )}
+                    </>
+                  ),
+                },
+              ]}
+            />
           )}
         </Card>
       )}

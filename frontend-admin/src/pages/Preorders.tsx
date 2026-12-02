@@ -4,7 +4,7 @@ import { useApi } from '../api/useApi'
 import { qs } from '../lib/query'
 import { fmtNum } from '../lib/format'
 import { banText, banUntilText, etaLabel, nextActions, statusLabel, statusTone } from '../lib/preorder'
-import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBox, Field, Input, KpiTile, PageHeader, Select, Spinner, Toggle, useToast } from '../ui/kit'
+import { Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, ErrorBox, Field, Input, KpiTile, PageHeader, Select, Spinner, Toggle, useToast } from '../ui/kit'
 
 type Store = { id: number; name: string }
 type OrderItem = { name: string; quantity: number; configText: string; unitPrice: number }
@@ -236,32 +236,17 @@ export default function Preorders() {
         {(bansApi.data?.bans ?? []).length === 0 ? (
           <p className="text-[13px] text-ink-secondary">Активных банов нет.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="text-ink-secondary">
-                  <th className="py-1">Клиент</th>
-                  <th>До</th>
-                  <th>Осталось</th>
-                  <th>Заказ</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {(bansApi.data?.bans ?? []).map((b) => (
-                  <tr key={b.userId} className="border-t border-line">
-                    <td className="py-1.5 num">#{b.userId}</td>
-                    <td className="num">{banUntilText(b.until)}</td>
-                    <td className="num">{banText(b.until)}</td>
-                    <td className="num text-ink-secondary">{b.orderId ? b.orderId.slice(0, 8) : '—'}</td>
-                    <td className="text-right">
-                      <Button size="sm" variant="ghost" onClick={() => setLift(b)}>Снять</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            rows={bansApi.data?.bans ?? []}
+            rowKey={(b) => b.userId}
+            columns={[
+              { key: 'user', header: 'Клиент', primary: true, render: (b) => <span className="num">#{b.userId}</span> },
+              { key: 'until', header: 'До', render: (b) => <span className="num">{banUntilText(b.until)}</span> },
+              { key: 'left', header: 'Осталось', render: (b) => <span className="num">{banText(b.until)}</span> },
+              { key: 'order', header: 'Заказ', hideOnPhone: true, render: (b) => <span className="num text-ink-secondary">{b.orderId ? b.orderId.slice(0, 8) : '—'}</span> },
+              { key: 'act', header: '', align: 'right', render: (b) => <Button size="sm" variant="ghost" onClick={() => setLift(b)}>Снять</Button> },
+            ]}
+          />
         )}
       </Card>
 
