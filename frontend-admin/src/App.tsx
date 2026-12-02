@@ -35,6 +35,7 @@ const MenuLayoutEditor = lazy(() => import('./pages/MenuLayoutEditor'))
 const Purchases = lazy(() => import('./pages/Purchases'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Analytics = lazy(() => import('./pages/Analytics'))
+const Analytics2 = lazy(() => import('./analytics2/Analytics2'))
 const Help = lazy(() => import('./pages/Help'))
 // P2-5: просмотр макета по ссылке — публичная страница, вне входа в админку.
 const MenuShare = lazy(() => import('./pages/MenuShare'))
@@ -204,6 +205,7 @@ export default function App() {
             <Route path="referrals" element={<Referrals />} />
             <Route path="loyalty" element={<Loyalty />} />
             <Route path="analytics" element={<Analytics />} />
+            <Route path="analytics-v2" element={<Analytics2 />} />
             <Route path="compare" element={<Compare />} />
             <Route path="events" element={<BusinessEvents />} />
             <Route path="assistant" element={<Assistant />} />

@@ -8,6 +8,7 @@ import { mapLimit } from '../../../lib/concurrency'
 import { evotorConfig } from '../../../config'
 import { handlePayback, handleSell, sellInternals } from '../processing/SellHandler'
 import { applyStockForDocument } from '../processing/StockHandler'
+import { ingestSalesDocument } from '../../../modules/admin/analyticsV2/ingest'
 import { hasLoyaltySc } from '../loyaltyExtras'
 import { log, shortId } from '../../../lib/logBuffer'
 import { anyTokenConfigured, clientForStore, listActivePlainTokens } from '../tokenStore'
@@ -171,6 +172,16 @@ export class PollService {
     if (type !== 'SELL' && type !== 'PAYBACK') return
     this.processLoyalty(storeUuid, doc, type)
     this.processStock(storeUuid, doc)
+    this.processSales(storeUuid, doc)
+  }
+
+  /** Факты продаж для аналитики v2. Ошибка только логируется: статус документа не меняется. */
+  private processSales(storeUuid: string, doc: Record<string, unknown>) {
+    try {
+      ingestSalesDocument(this.db, storeUuid, doc)
+    } catch (e) {
+      log.error(`analytics sales ingest failed: ${String(e).slice(0, 300)}`, { doc: shortId(docIdOf(doc) ?? '', 8), store: shortId(storeUuid) })
+    }
   }
 
   /** Склад: сырьё списывается на любом чеке, независимо от карты (Q-01). */

@@ -88,6 +88,7 @@ import { adminEvotorTokens } from './evotorTokens'
 import { queryLogs, log, LOG_SOURCES, LOG_LEVELS, type LogLevel, type LogSource } from '../../lib/logBuffer'
 import { ProductPushService } from '../../integrations/evotor/sync/ProductPushService'
 import { adminAnalytics } from './analytics'
+import { adminAnalyticsV2 } from './analyticsV2/routes'
 import { adminAi } from './ai'
 import { adminStock } from './stock'
 import { adminCost } from './cost'
@@ -2204,6 +2205,7 @@ adminRoutes.route('/', adminSalesLines) // P02: ручной бэкфилл от
 adminRoutes.route('/', adminStockItemCard) // P07: карточка позиции учёта (/stock/items/:id/movements|usage)
 adminRoutes.route('/', adminCostRecalc) // P12: пакетный пересчёт cost_price (dryRun + флаг)
 adminRoutes.route('/', adminAnalytics)
+adminRoutes.route('/', adminAnalyticsV2) // аналитика v2: /analytics/v2/* (только чтение)
 adminRoutes.route('/', adminAi)
 adminRoutes.route('/', adminConsole)
 adminRoutes.route('/', adminStudio) // before adminStock: /inventory/overview must win over /inventory/:id

@@ -53,6 +53,7 @@ const MANAGE: NavItem[] = [
 
 const ANALYTICS: NavItem[] = [
   { to: '/analytics', label: 'Аналитика', icon: <LineChart size={17} /> },
+  { to: '/analytics-v2', label: 'Аналитика (новая)', icon: <LineChart size={17} /> },
   { to: '/compare', label: 'Сравнение', icon: <BarChart3 size={17} /> },
   { to: '/events', label: 'События', icon: <CalendarClock size={17} /> },
   { to: '/assistant', label: 'Помощник', icon: <Bot size={17} />, badge: 'ai' },
