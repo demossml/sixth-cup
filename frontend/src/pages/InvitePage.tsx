@@ -43,7 +43,7 @@ export default function InvitePage() {
 
   return (
     <div className="pb-8">
-      <div className="hero text-white px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-6 rounded-b-3xl">
+      <div className="hero-night text-white px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-6 rounded-b-3xl">
         <button type="button" className="text-white/90 text-sm mb-2 min-h-11" onClick={() => nav(-1)}>← Назад</button>
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center">

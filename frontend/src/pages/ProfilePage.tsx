@@ -88,7 +88,7 @@ export default function ProfilePage() {
 
   return (
     <div className="pb-6">
-      <div className="hero text-white px-4 pb-5 rounded-b-3xl" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
+      <div className="hero-night text-white px-4 pb-5 rounded-b-3xl" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
         <button type="button" className="inline-flex items-center gap-1 min-h-11 text-white/90 text-sm" onClick={() => nav('/more')}>
           <ArrowLeft size={18} /> Ещё
         </button>

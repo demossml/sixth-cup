@@ -20,6 +20,7 @@ import { formatPrice } from '../lib/menuModel'
 import { saveCart, loadCart, type CartLine } from '../lib/preorderApi'
 import { restoreSelection } from '../lib/menuConfig'
 import Odometer from '../components/menu/Odometer'
+import SheetShell from '../components/menu/SheetShell'
 import { hapticSyncOk } from '../lib/haptics'
 
 const KBJU = [
@@ -46,6 +47,15 @@ export default function ProductPage() {
   const [cfg, setCfg] = useState<ProductConfig | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
+  /** Пока лист открыт, меню под ним уезжает на scale(.94) и расфокусируется (§6.1). */
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.sheet = 'open'
+    return () => {
+      delete root.dataset.sheet
+    }
+  }, [])
+
   const [quantity, setQuantity] = useState(1)
   const [addonsOpen, setAddonsOpen] = useState(false)
 
@@ -99,31 +109,35 @@ export default function ProductPage() {
 
   if (error) {
     return (
-      <main className="px-4 pb-6" style={pad}>
-        <button type="button" onClick={() => nav(-1)} className="mb-4 inline-flex items-center gap-1.5 text-[14px] text-brand">
-          <ArrowLeft size={18} strokeWidth={1.75} /> Назад
-        </button>
-        <div className="rounded-3xl bg-white border border-line p-6 text-center shadow-card">
-          <h1 className="font-display text-lg font-semibold text-ink">Товар недоступен</h1>
-          <p className="mt-2 text-sm text-ink-secondary">{error}</p>
-        </div>
-      </main>
+      <SheetShell label="Товар недоступен">
+          <div className="px-4 py-4" style={pad}>
+            <button type="button" onClick={() => nav(-1)} aria-label="Назад" className="st-icon-btn st-icon-btn--sm mb-4">
+              <ArrowLeft size={18} strokeWidth={1.75} />
+            </button>
+            <div className="st-card text-center">
+              <h1 className="text-[19px] leading-6 font-semibold text-ink">Товар недоступен</h1>
+              <p className="mt-2 text-[17px] leading-[22px] text-ink-secondary">{error}</p>
+            </div>
+          </div>
+      </SheetShell>
     )
   }
 
   if (!cfg || !sel) {
     return (
-      <main className="px-4 pb-6" style={pad} aria-busy="true">
-        <div className="flex items-center gap-3">
-          <div className="st-skeleton w-12 h-12" />
-          <div className="st-skeleton w-16 h-16" />
-          <div className="flex-1 space-y-2">
-            <div className="st-skeleton h-7 w-2/3" />
-            <div className="st-skeleton h-4 w-1/3" />
+      <SheetShell busy>
+          <div className="px-4 py-4" style={pad}>
+            <div className="flex items-center gap-3">
+              <div className="st-skeleton w-12 h-12" />
+              <div className="st-skeleton w-16 h-16" />
+              <div className="flex-1 space-y-2">
+                <div className="st-skeleton h-7 w-2/3" />
+                <div className="st-skeleton h-4 w-1/3" />
+              </div>
+            </div>
+            <div className="st-skeleton mt-4 h-24 w-full" />
           </div>
-        </div>
-        <div className="st-skeleton mt-4 h-24 w-full" />
-      </main>
+      </SheetShell>
     )
   }
 
@@ -133,8 +147,7 @@ export default function ProductPage() {
   )
 
   return (
-    <div className="product-sheet" role="dialog" aria-modal="true" aria-label={cfg.name}>
-      <div className="product-sheet__paper">
+    <SheetShell label={cfg.name}>
       <div className="px-4" style={pad}>
         {/* Шапка листа (§8.8): высота 76, картинка 64, название 28/500, цена справа. */}
         <div className="st-sheet__head !h-auto gap-3 py-1">
@@ -343,8 +356,7 @@ export default function ProductPage() {
           </button>
         </div>
       </div>
-      </div>
-    </div>
+    </SheetShell>
   )
 }
 

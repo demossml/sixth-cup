@@ -156,7 +156,17 @@ export default function App() {
           <Route path="/menu" element={<MenuPage />} />
           <Route path="/catalog" element={<MenuPage catalog />} />
           <Route path="/search" element={<SearchPage />} />
-          <Route path="/menu/:productId" element={<ProductPage />} />
+          {/* Лист товара открывается поверх меню: оно остаётся смонтированным,
+              уезжает на scale(.94) и получает blur(6px) — как в эталоне §6.1. */}
+          <Route
+            path="/menu/:productId"
+            element={
+              <>
+                <MenuPage />
+                <ProductPage />
+              </>
+            }
+          />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/pick-store" element={<StorePickerPage />} />
           <Route path="/promos" element={<PromosPage />} />

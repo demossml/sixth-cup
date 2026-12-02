@@ -2885,3 +2885,41 @@ input.pl-12 { padding-left: 48px; }
   }
   .head-actions .btn svg, .head-actions .st-btn svg { width: 16px; height: 16px; }
 }
+
+/* S6d: действия страницы на телефоне — один ряд со скроллом вместо столбика */
+@media (max-width: 599px) {
+  .head-actions,
+  .page-h-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    gap: 8px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .head-actions::-webkit-scrollbar,
+  .page-h-actions::-webkit-scrollbar { display: none; }
+  .head-actions > *,
+  .page-h-actions > * { flex: 0 0 auto; }
+}
+
+/* S6e: KPI на телефоне — 2 колонки, число 24/500 (как Steel), а не 36 */
+@media (max-width: 599px) {
+  .kpi-grid, .strip, .sum-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi, .st-kpi { padding: 12px 14px; }
+  .kpi-label, .st-kpi__label { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0; }
+  .kpi-value, .st-kpi__value {
+    font-family: var(--font-ui);
+    font-size: 24px;
+    line-height: 1.15;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-top: 6px;
+  }
+  .kpi-note, .st-kpi__sub { font-size: 12px; line-height: 16px; }
+  .strip-item { padding: 10px 12px; }
+}
