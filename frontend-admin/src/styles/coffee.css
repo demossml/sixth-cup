@@ -2694,3 +2694,11 @@ html, body, #root {
   .mobile-nav .is-active svg { color: #fff; }
   .mobile-nav .is-active span { font-weight: 500; }
 }
+
+/* Видимый фокус — кольцо Steel (§11) */
+.main :is(button, a, input, select, textarea, [tabindex]):focus-visible,
+.side :is(a, button):focus-visible {
+  outline: 2px solid var(--c-blue);
+  outline-offset: 2px;
+}
+.side :is(a, button):focus-visible { outline-color: #fff; }
