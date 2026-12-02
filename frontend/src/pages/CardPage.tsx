@@ -261,7 +261,7 @@ export default function CardPage() {
               <Qr value={proof} size={112} alt="" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[12px] leading-[14px] font-semibold uppercase tracking-[0.08em] text-ink-secondary">
+              <span className="block text-[12px] leading-[14px] font-medium text-ink-secondary">
                 Карта 6<span className="brand-dot" aria-hidden="true" />7
               </span>
               <span className="block mt-px font-display font-semibold text-[24px] leading-[30px] tracking-[0.08em] num text-ink">

@@ -86,7 +86,7 @@ export default function ActiveOrderBanner({ order, storeName, offline, now: fixe
             {s.label}
           </span>
           {offline && (
-            <span className={`text-[12px] leading-3 font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${
+            <span className={`text-[12px] leading-3 font-medium px-1.5 py-0.5 rounded-full ${
               s.accent ? 'bg-white/20 text-white' : 'bg-warn-bg text-warn'
             }`}>
               без сети

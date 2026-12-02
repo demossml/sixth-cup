@@ -135,7 +135,7 @@ export default function SearchPage() {
         {!active && history.length > 0 && (
           <section className="mt-4" aria-label="Вы искали">
             <div className="flex items-center justify-between gap-3 mb-2">
-              <h2 className="text-[13px] leading-5 font-semibold tracking-wide uppercase text-ink-secondary">Вы искали</h2>
+              <h2 className="text-[13px] leading-5 font-medium text-ink-secondary">Вы искали</h2>
               <button type="button" onClick={clearHistory} className="text-[13px] leading-5 text-brand underline">
                 Очистить
               </button>
@@ -157,7 +157,7 @@ export default function SearchPage() {
 
         {!active && history.length === 0 && (
           <section className="mt-6" aria-label="Подсказки">
-            <h2 className="text-[13px] leading-5 font-semibold tracking-wide uppercase text-ink-secondary mb-2">
+            <h2 className="text-[13px] leading-5 font-medium text-ink-secondary mb-2">
               Попробуйте поискать
             </h2>
             <div className="flex flex-wrap gap-2">

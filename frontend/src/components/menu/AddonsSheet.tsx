@@ -63,7 +63,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChange({ ...sel, choiceId: o.id })}
-                      className={`min-h-11 rounded-full px-4 py-2 text-[17px] leading-6 border-2 transition-colors ${
+                      className={`min-h-[60px] rounded-full px-4 py-2 text-[19px] leading-6 border-2 transition-colors ${
                         active
                           ? 'bg-white text-[color:var(--c-blue)] border-[color:var(--c-blue-ring)] shadow-[inset_0_0_0_1px_var(--c-blue-ring)]'
                           : 'bg-white text-[color:var(--c-fg-ink)] border-[color:var(--c-line)]'
@@ -90,7 +90,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                     type="button"
                     aria-pressed={groupEmpty}
                     onClick={() => onChange(clearAddonGroup(cfg, sel, g.key))}
-                    className={`min-h-11 rounded-full px-4 py-2 text-[17px] leading-6 border-2 transition-colors ${
+                    className={`min-h-[60px] rounded-full px-4 py-2 text-[19px] leading-6 border-2 transition-colors ${
                       groupEmpty
                         ? 'bg-white text-[color:var(--c-blue)] border-[color:var(--c-blue-ring)] shadow-[inset_0_0_0_1px_var(--c-blue-ring)]'
                         : 'bg-white text-[color:var(--c-fg-ink)] border-[color:var(--c-line)]'

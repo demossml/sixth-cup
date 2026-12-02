@@ -112,9 +112,15 @@ export default function ProductPage() {
   if (!cfg || !sel) {
     return (
       <main className="px-4 pb-6" style={pad} aria-busy="true">
-        <div className="aspect-[4/5] w-full rounded-3xl bg-pale animate-pulse motion-reduce:animate-none" />
-        <div className="mt-4 h-7 w-2/3 rounded-lg bg-pale animate-pulse motion-reduce:animate-none" />
-        <div className="mt-2 h-4 w-1/2 rounded bg-pale animate-pulse motion-reduce:animate-none" />
+        <div className="flex items-center gap-3">
+          <div className="st-skeleton w-12 h-12" />
+          <div className="st-skeleton w-16 h-16" />
+          <div className="flex-1 space-y-2">
+            <div className="st-skeleton h-7 w-2/3" />
+            <div className="st-skeleton h-4 w-1/3" />
+          </div>
+        </div>
+        <div className="st-skeleton mt-4 h-24 w-full" />
       </main>
     )
   }
@@ -127,35 +133,36 @@ export default function ProductPage() {
   return (
     <main className="pb-44">
       <div className="px-4" style={pad}>
-        <button
-          type="button"
-          onClick={() => nav(-1)}
-          aria-label="Назад"
-          className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[color:var(--c-fg-ink)]"
-          style={{ boxShadow: 'var(--shadow-btn)' }}
-        >
-          <ArrowLeft size={20} strokeWidth={1.75} />
-        </button>
-
-        <div className="mt-3 relative rounded-3xl overflow-hidden bg-pale">
-          <ProductPhoto
-            name={cfg.name}
-            icon={item?.product.icon ?? 'Coffee'}
-            imageUrl={cfg.imageUrl}
-            mediaType={cfg.mediaType ?? null}
-            videoUrl={cfg.videoUrl ?? null}
-            posterUrl={cfg.posterUrl ?? null}
-            ratio="poster"
-            eager
-          />
-          {item?.badge ? <Badge kind={item.badge} className="absolute left-3 top-3" /> : null}
+        {/* Шапка листа (§8.8): высота 76, картинка 64, название 28/500, цена справа. */}
+        <div className="st-sheet__head !h-auto gap-3 py-1">
+          <button
+            type="button"
+            onClick={() => nav(-1)}
+            aria-label="Назад"
+            className="st-icon-btn st-icon-btn--sm shrink-0"
+          >
+            <ArrowLeft size={20} strokeWidth={1.75} />
+          </button>
+          <div className="w-16 h-16 shrink-0 rounded-[var(--r-control)] overflow-hidden bg-white">
+            <ProductPhoto
+              name={cfg.name}
+              icon={item?.product.icon ?? 'Coffee'}
+              imageUrl={cfg.imageUrl}
+              mediaType={cfg.mediaType ?? null}
+              videoUrl={cfg.videoUrl ?? null}
+              posterUrl={cfg.posterUrl ?? null}
+              ratio="square"
+              eager
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[28px] leading-8 font-medium text-[color:var(--c-fg-ink)] break-words">{cfg.name}</h1>
+            <p className="mt-0.5 text-[17px] leading-5 text-[color:var(--c-fg-secondary)] num">{formatPrice(price)}</p>
+          </div>
+          {item?.badge ? <Badge kind={item.badge} /> : null}
         </div>
 
-        <div className="mt-4 flex items-start justify-between gap-3">
-          <h1 className="text-[28px] leading-8 font-medium text-[color:var(--c-fg-ink)] min-w-0 break-words">{cfg.name}</h1>
-          <span className="text-[24px] leading-8 font-medium num text-[color:var(--c-fg-ink)] whitespace-nowrap">{formatPrice(price)}</span>
-        </div>
-        {cfg.description ? <p className="mt-1.5 text-[15px] leading-[22px] text-ink-secondary">{cfg.description}</p> : null}
+        {cfg.description ? <p className="mt-3 text-[17px] leading-[22px] text-ink-secondary">{cfg.description}</p> : null}
 
         {kbju.length > 0 && (
           <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border border-line bg-white px-3 py-3">
@@ -174,8 +181,8 @@ export default function ProductPage() {
         {cfg.volumes.length > 1 && (
           <section className="mt-5" aria-label="Объём">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-[12px] leading-4 font-semibold uppercase tracking-wide text-ink-secondary">Объём</h2>
-              <span className="text-[12px] leading-4 text-brand font-semibold">обязательно</span>
+              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">1</span>Объём</h2>
+              <span className="text-[14px] leading-4 text-ink-secondary">обязательно</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {cfg.volumes.map((v) => {
@@ -187,8 +194,8 @@ export default function ProductPage() {
                     aria-pressed={active}
                     disabled={!v.available}
                     onClick={() => setSel({ ...sel, volumeId: v.id })}
-                    className={`rounded-full px-3.5 py-2 text-[14px] leading-5 border num transition-colors disabled:opacity-40 ${
-                      active ? 'bg-brand text-white border-brand' : 'bg-white text-ink border-line active:bg-brand-tint'
+                    className={`rounded-full min-h-[60px] px-4 text-[19px] leading-6 border-2 num transition-colors disabled:opacity-45 ${
+                      active ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]' : 'bg-white text-ink border-line active:bg-brand-tint'
                     }`}
                   >
                     {v.label || 'Стандарт'}
@@ -203,8 +210,8 @@ export default function ProductPage() {
         {cfg.milk && cfg.milk.options.length > 0 && (
           <section className="mt-5" aria-label="Молоко">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-[12px] leading-4 font-semibold uppercase tracking-wide text-ink-secondary">Молоко</h2>
-              <span className="text-[12px] leading-4 text-brand font-semibold">обязательно</span>
+              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">2</span>Молоко</h2>
+              <span className="text-[14px] leading-4 text-ink-secondary">обязательно</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {cfg.milk.options.map((o) => {
@@ -216,8 +223,8 @@ export default function ProductPage() {
                     aria-pressed={active}
                     disabled={!o.available}
                     onClick={() => setSel({ ...sel, milkId: o.id })}
-                    className={`rounded-2xl px-3.5 py-2 text-[14px] leading-5 border text-left transition-colors disabled:opacity-40 ${
-                      active ? 'bg-brand text-white border-brand' : 'bg-white text-ink border-line active:bg-brand-tint'
+                    className={`rounded-[var(--r-pill)] min-h-[60px] px-4 py-2 text-[19px] leading-6 border-2 text-left transition-colors disabled:opacity-45 ${
+                      active ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]' : 'bg-white text-ink border-line active:bg-brand-tint'
                     }`}
                   >
                     <span className="block">{o.label}</span>
@@ -234,8 +241,8 @@ export default function ProductPage() {
         {(cfg.addons?.length || cfg.choice) && (
           <section className="mt-5" aria-label="Добавки">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-[12px] leading-4 font-semibold uppercase tracking-wide text-ink-secondary">Добавки</h2>
-              <span className="text-[12px] leading-4 text-ink-secondary">по желанию</span>
+              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">3</span>Добавки</h2>
+              <span className="text-[14px] leading-4 text-ink-secondary">по желанию</span>
             </div>
             <button
               type="button"
@@ -307,14 +314,15 @@ export default function ProductPage() {
             type="button"
             onClick={add}
             disabled={!check.ok || soldOut}
-            className="st-btn st-btn--primary flex-1 flex items-center justify-center gap-2 px-3 min-w-0"
-            style={{ height: 64, fontSize: 16, fontWeight: 500 }}
+            className="st-price-btn min-w-0"
+            style={{ height: 64 }}
           >
-            <span className="leading-6 whitespace-nowrap">
-              {lineKey ? 'Сохранить' : 'В заказ'} · {formatPrice(price * quantity)}
+            <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">
+              {lineKey ? 'Сохранить' : 'В заказ'}
             </span>
+            <span className="st-price-btn__total whitespace-nowrap num">{formatPrice(price * quantity)}</span>
             {quantity > 1 && (
-              <span className="text-[14px] leading-4 opacity-80 whitespace-nowrap shrink-0">{quantity} шт.</span>
+              <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">×{quantity}</span>
             )}
           </button>
         </div>

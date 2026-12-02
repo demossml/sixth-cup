@@ -28,7 +28,7 @@ html, body, #root {
 }
 
 @layer base {
-  /* Все `border` по умолчанию — кольцо Steel, а не серый Tailwind (#E5E7EB). */
+  /* Все `border` по умолчанию — кольцо Steel, а не дефолтный серый Tailwind. */
   *,
   ::before,
   ::after {

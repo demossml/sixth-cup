@@ -200,17 +200,17 @@ export default function CartPage() {
             type="button"
             onClick={() => nav('/menu')}
             aria-label="Назад"
-            className="w-11 h-11 rounded-full bg-white border border-line flex items-center justify-center text-ink shrink-0"
+            className="st-icon-btn st-icon-btn--sm shrink-0"
           >
             <ArrowLeft size={18} strokeWidth={1.75} />
           </button>
-          <h1 className="font-display text-[24px] leading-8 font-semibold text-ink">Корзина</h1>
+          <h1 className="text-[32px] leading-[38px] font-semibold text-ink tracking-[-0.02em]">Корзина</h1>
         </div>
         {store ? <p className="mt-2 text-[13px] leading-[18px] text-ink-secondary">{store.address}</p> : null}
 
         <section className="mt-3 rounded-2xl border border-line bg-white px-3.5 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[12px] leading-4 uppercase tracking-wide text-ink-secondary">Где заберёте</p>
+            <p className="text-[13px] leading-4 font-medium text-ink-secondary">Где заберёте</p>
             <p className="text-[15px] leading-5 font-semibold text-ink truncate">
               {store ? store.name : 'Кофейня не выбрана'}
             </p>
@@ -223,7 +223,7 @@ export default function CartPage() {
 
         {lines.length > 0 && (available?.gift || (available?.vouchers.length ?? 0) > 0 || (available?.cashbackRub ?? 0) > 0) && (
           <section className="mt-2 rounded-2xl border border-line bg-white px-3.5 py-3">
-            <p className="text-[12px] leading-4 uppercase tracking-wide text-ink-secondary">Скидки и бонусы</p>
+            <p className="text-[13px] leading-4 font-medium text-ink-secondary">Скидки и бонусы</p>
             <div className="mt-2 space-y-1.5">
               <BenefitRow
                 active={benefit == null}
@@ -273,12 +273,16 @@ export default function CartPage() {
             <li key={l.key} className="rounded-2xl border border-line bg-white px-3.5 py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[15px] leading-5 font-semibold text-ink truncate">{l.name}</p>
+                  <p className="text-[19px] leading-6 text-ink truncate">{l.name}</p>
                   {l.configText && l.configText !== l.name ? (
-                    <p className="mt-0.5 text-[12px] leading-4 text-ink-secondary">{l.configText}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {l.configText.split(/,\s*/).filter(Boolean).map((t) => (
+                        <span key={t} className="st-tag st-tag--sm">{t}</span>
+                      ))}
+                    </div>
                   ) : null}
                 </div>
-                <span className="text-[15px] leading-5 font-semibold num text-ink whitespace-nowrap">
+                <span className="text-[21px] leading-6 font-medium num text-ink whitespace-nowrap">
                   {formatPrice(l.unitPriceEstimate * l.quantity)}
                 </span>
               </div>
@@ -288,16 +292,16 @@ export default function CartPage() {
                     type="button"
                     aria-label={`Меньше: ${l.name}`}
                     onClick={() => bump(l.key, -1)}
-                    className="w-9 h-9 rounded-full border border-line bg-white flex items-center justify-center"
+                    className="w-11 h-11 rounded-full border border-line bg-white flex items-center justify-center"
                   >
                     <Minus size={16} strokeWidth={2} />
                   </button>
-                  <span className="w-6 text-center text-[15px] num">{l.quantity}</span>
+                  <span className="w-8 text-center text-[17px] num">{l.quantity}</span>
                   <button
                     type="button"
                     aria-label={`Больше: ${l.name}`}
                     onClick={() => bump(l.key, 1)}
-                    className="w-9 h-9 rounded-full border border-line bg-white flex items-center justify-center"
+                    className="w-11 h-11 rounded-full border border-line bg-white flex items-center justify-center"
                   >
                     <Plus size={16} strokeWidth={2} />
                   </button>
