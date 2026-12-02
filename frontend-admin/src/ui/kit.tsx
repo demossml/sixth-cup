@@ -1,5 +1,5 @@
 import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ReactElement, ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, SelectHTMLAttributes } from 'react'
+import type { ReactElement, ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, SelectHTMLAttributes, CSSProperties } from 'react'
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle, CircleDashed } from 'lucide-react'
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
@@ -13,19 +13,18 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 }
 export function Button({ variant = 'primary', size = 'md', loading, icon, className, children, disabled, ...rest }: BtnProps) {
   const v = {
-    primary: 'btn btn-primary',
-    secondary: 'btn btn-ghost',
-    ghost: 'btn btn-quiet',
-    danger: 'btn btn-ghost',
+    primary: 'st-btn st-btn--primary',
+    secondary: 'st-btn st-btn--secondary',
+    ghost: 'st-btn st-btn--ghost',
+    danger: 'st-btn st-btn--danger',
   }[variant]
-  const s = size === 'sm' ? 'btn-sm' : ''
+  const s = size === 'sm' ? 'st-btn--sm' : ''
   return (
     <button
       type="button"
       {...rest}
       disabled={disabled || loading}
-      className={cx(v, s, variant === 'danger' && 'is-danger', className)}
-      style={variant === 'danger' ? { color: 'var(--red)', borderColor: 'var(--red-line)' } : undefined}
+      className={cx(v, s, className)}
     >
       {loading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : icon}
       {children}
@@ -50,37 +49,15 @@ const TONE_ICON: Record<Tone, ReactNode> = {
   brand: <Info size={13} aria-hidden />,
 }
 export function Badge({ tone = 'neutral', children, icon = true }: { tone?: Tone; children: ReactNode; icon?: boolean }) {
-  const bg: Record<Tone, string> = {
-    ok: 'var(--green-soft)',
-    warn: 'var(--amber-soft)',
-    bad: 'var(--red-soft)',
-    neutral: 'var(--surface-2)',
-    brand: 'var(--yellow-soft)',
-  }
-  const fg: Record<Tone, string> = {
-    ok: 'var(--green)',
-    warn: 'var(--amber)',
-    bad: 'var(--red)',
-    neutral: 'var(--ink-2)',
-    brand: 'var(--yellow-ink)',
+  const cls: Record<Tone, string> = {
+    ok: 'st-tag st-tag--sm st-tag--ok',
+    warn: 'st-tag st-tag--sm st-tag--warn',
+    bad: 'st-tag st-tag--sm st-tag--bad',
+    neutral: 'st-tag st-tag--sm',
+    brand: 'st-tag st-tag--sm st-tag--blue',
   }
   return (
-    <span
-      className="badge"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 5,
-        height: 22,
-        padding: '0 8px',
-        borderRadius: 6,
-        fontSize: 11,
-        fontWeight: 650,
-        background: bg[tone],
-        color: fg[tone],
-        border: '1px solid transparent',
-      }}
-    >
+    <span className={cls[tone]} style={{ minHeight: 24 }}>
       {icon ? TONE_ICON[tone] : null}
       {children}
     </span>
@@ -94,15 +71,15 @@ export function StatusDot({ level, label }: { level: 'ok' | 'warn' | 'bad' | 'of
 
 /* ───────── Card / header / tabs ───────── */
 export function Card({ children, className, pad = true }: { children: ReactNode; className?: string; pad?: boolean }) {
-  return <div className={cx('card', pad && 'card-pad', className)} style={pad ? { padding: '14px 16px' } : undefined}>{children}</div>
+  return <div className={cx('st-card', className)} style={pad ? undefined : { padding: 0 }}>{children}</div>
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="page-h" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
       <div className="min-w-0">
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--ink)', lineHeight: 1.15 }}>{title}</h1>
-        {subtitle && <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--muted)', maxWidth: 560 }}>{subtitle}</p>}
+        <h1 style={{ margin: 0, fontSize: 'var(--ui-h1)', fontWeight: 600, letterSpacing: '-0.02em', color: 'var(--c-fg-ink)', lineHeight: 'var(--ui-h1-lh)' }}>{title}</h1>
+        {subtitle && <p style={{ margin: '4px 0 0', fontSize: 'var(--ui-meta)', lineHeight: 'var(--ui-meta-lh)', color: 'var(--c-fg-secondary)', maxWidth: 620 }}>{subtitle}</p>}
       </div>
       {actions && <div className="page-h-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{actions}</div>}
     </div>
@@ -112,7 +89,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export type TabItem<K extends string> = { key: K; label: string; count?: number | null }
 export function Tabs<K extends string>({ items, value, onChange }: { items: TabItem<K>[]; value: K; onChange: (k: K) => void }) {
   return (
-    <div className="seg" role="tablist" style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 2, padding: 3, background: 'var(--surface-2)', borderRadius: 10, marginBottom: 14, border: '1px solid var(--line)' }}>
+    <div className="st-tabs" role="tablist" style={{ marginBottom: 14 }}>
       {items.map((it) => {
         const on = it.key === value
         return (
@@ -121,24 +98,11 @@ export function Tabs<K extends string>({ items, value, onChange }: { items: TabI
             type="button"
             role="tab"
             aria-selected={on}
-            className={cx('seg-item', on && 'is-on')}
+            className={cx('st-tabs__tab', on && 'is-active')}
             onClick={() => onChange(it.key)}
-            style={{
-              height: 30,
-              padding: '0 12px',
-              borderRadius: 8,
-              fontSize: 12,
-              fontWeight: on ? 700 : 550,
-              background: on ? 'var(--surface)' : 'transparent',
-              color: on ? 'var(--ink)' : 'var(--muted)',
-              boxShadow: on ? 'var(--shadow)' : undefined,
-              border: on ? '1px solid var(--line)' : '1px solid transparent',
-            }}
           >
             {it.label}
-            {it.count != null && it.count > 0 && (
-              <span style={{ marginLeft: 6, fontFamily: 'var(--mono)', fontSize: 10, opacity: 0.8 }}>{it.count}</span>
-            )}
+            {it.count != null && it.count > 0 && <span className="st-tabs__count num">{it.count}</span>}
           </button>
         )
       })}
@@ -155,20 +119,19 @@ export function Field({ label, hint, children, error }: { label: string; hint?: 
   const single = only && typeof only.type !== 'string' ? true : only && ['input', 'select', 'textarea'].includes(only.type as string)
   const control = single && only ? cloneElement(only, { id: only.props.id ?? id }) : null
   return (
-    <div className="mb-3">
-      <label id={`${id}-l`} htmlFor={control ? (only!.props.id ?? id) : undefined} className="mb-1 block text-sm font-medium text-ink">{label}</label>
+    <div className="st-field" style={{ marginBottom: 12 }}>
+      <label id={`${id}-l`} htmlFor={control ? (only!.props.id ?? id) : undefined} className="st-field__label">{label}</label>
       {control ?? <div role="group" aria-labelledby={`${id}-l`}>{children}</div>}
-      {hint && !error && <p className="mt-1 text-xs text-ink-secondary">{hint}</p>}
-      {error && <p className="mt-1 text-xs text-bad">{error}</p>}
+      {hint && !error && <p className="st-field__hint">{hint}</p>}
+      {error && <p className="st-field__error">{error}</p>}
     </div>
   )
 }
-const FIELD_CLS = 'h-[35px] w-full rounded-[8px] border border-[var(--line)] bg-[var(--surface)] px-3 text-[12px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--line-2)] focus:outline-none'
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cx(FIELD_CLS, props.className)} />
+  return <input {...props} className={cx('st-input', props.className)} />
 }
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cx(FIELD_CLS, props.className)} />
+  return <select {...props} className={cx('st-select', props.className)} />
 }
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -179,10 +142,9 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cx('relative h-[17px] w-[30px] shrink-0 rounded-full transition disabled:opacity-50', checked ? 'bg-[var(--navy)]' : 'bg-[var(--line-2)]')}
-    >
-      <span className={cx('absolute top-[2px] h-[13px] w-[13px] rounded-full bg-white shadow transition-all', checked ? 'left-[15px]' : 'left-[2px]')} />
-    </button>
+      className="st-toggle"
+      style={disabled ? { opacity: 0.5 } : undefined}
+    />
   )
 }
 export function Check({
@@ -197,35 +159,39 @@ export function Check({
   hint?: ReactNode
 }) {
   return (
-    <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[15px]">
+    <label className="flex cursor-pointer items-center gap-2.5" style={{ minHeight: 44, fontSize: 'var(--ui-body)' }}>
       <input
         type="checkbox"
-        className="h-5 w-5 shrink-0 accent-[var(--c-blue)]"
+        className="h-5 w-5 shrink-0"
+        style={{ accentColor: 'var(--c-blue)' }}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
       <span className="min-w-0">
         {label}
-        {hint && <span className="mt-0.5 block text-[12px] leading-snug text-ink-secondary">{hint}</span>}
+        {hint && <span className="block" style={{ marginTop: 2, fontSize: 'var(--ui-caption)', lineHeight: '16px', color: 'var(--c-fg-secondary)' }}>{hint}</span>}
       </span>
     </label>
   )
 }
 
 /* ───────── States ───────── */
+/** Steel §9: спиннеров нет — загрузка рисуется скелетоном тех же размеров. */
 export function Spinner({ label = 'Загрузка…' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-ink-secondary" role="status">
-      <Loader2 size={18} className="animate-spin" aria-hidden /> {label}
+    <div className="flex flex-col gap-2 py-6" role="status" aria-label={label}>
+      <div className="st-skeleton" style={{ height: 20, width: '40%' }} />
+      <div className="st-skeleton" style={{ height: 44, width: '100%' }} />
+      <div className="st-skeleton" style={{ height: 44, width: '100%' }} />
     </div>
   )
 }
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx('animate-pulse rounded-xl bg-gray-200/70', className)} />
+export function Skeleton({ className, style }: { className?: string; style?: CSSProperties }) {
+  return <div className={cx('st-skeleton', className)} style={style} />
 }
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-bad">
+    <div role="alert" className="st-banner st-banner--bad">
       <XCircle size={18} aria-hidden />
       <span className="min-w-0 flex-1 break-words">{message}</span>
       {onRetry && <Button size="sm" variant="secondary" onClick={onRetry}>Повторить</Button>}
@@ -234,41 +200,36 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 }
 export function EmptyState({ title, text, action }: { title: string; text?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-      <div className="text-[15px] font-semibold">{title}</div>
-      {text && <div className="max-w-md text-sm text-ink-secondary">{text}</div>}
+    <div className="st-empty">
+      <div className="st-empty__title">{title}</div>
+      {text && <div className="st-empty__text">{text}</div>}
       {action}
     </div>
   )
 }
 export function Banner({ tone = 'warn', children }: { tone?: Tone; children: ReactNode }) {
+  const cls: Record<Tone, string> = {
+    ok: 'st-banner st-banner--ok',
+    warn: 'st-banner',
+    bad: 'st-banner st-banner--bad',
+    neutral: 'st-banner st-banner--info',
+    brand: 'st-banner st-banner--info',
+  }
   return (
-    <div className={cx('mb-3 flex items-start gap-2 rounded-xl p-3 text-sm', TONE[tone])} role={tone === 'bad' ? 'alert' : 'status'}>
-      <span className="mt-0.5">{TONE_ICON[tone]}</span>
+    <div className={cx(cls[tone], 'mb-3')} role={tone === 'bad' ? 'alert' : 'status'}>
+      <span>{TONE_ICON[tone]}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   )
 }
 
 export function KpiTile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
+  const color = tone === 'bad' ? 'var(--c-fg-red)' : tone === 'warn' ? 'var(--c-fg-warn)' : 'var(--c-fg-ink)'
   return (
-    <div className="card kpi" style={{ padding: '14px 16px', minWidth: 0 }}>
-      <div className="l" style={{ fontSize: 10.5, fontWeight: 650, color: 'var(--muted)', letterSpacing: '0.02em' }}>{label}</div>
-      <div
-        className="v"
-        style={{
-          fontFamily: 'var(--mono)',
-          fontSize: 22,
-          fontWeight: 600,
-          letterSpacing: '-0.04em',
-          marginTop: 6,
-          lineHeight: 1,
-          color: tone === 'bad' ? 'var(--red)' : tone === 'warn' ? 'var(--amber)' : 'var(--ink)',
-        }}
-      >
-        {value}
-      </div>
-      {sub && <div className="n" style={{ fontSize: 10, color: 'var(--faint)', marginTop: 4 }}>{sub}</div>}
+    <div className="st-kpi" style={{ minWidth: 0 }}>
+      <div className="st-kpi__label">{label}</div>
+      <div className="st-kpi__value num" style={{ color }}>{value}</div>
+      {sub && <div className="st-kpi__sub">{sub}</div>}
     </div>
   )
 }
@@ -311,40 +272,27 @@ export function Drawer({
   }, [open])
   if (!open) return null
   return (
-    <div
-      className={cx(
-        'fixed inset-0 z-50 flex bg-black/40',
-        centered ? 'items-end justify-center sm:items-center sm:p-5' : 'items-end justify-end sm:items-stretch',
-      )}
-      style={{ zIndex: layer }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <>
+      <div className="st-drawer-backdrop" style={{ zIndex: layer }} onMouseDown={onClose} aria-hidden="true" />
       <div
         ref={ref}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cx(
-          'flex w-full flex-col bg-white shadow-soft outline-none',
-          centered
-            ? 'max-h-[92dvh] rounded-t-3xl sm:max-h-[calc(100dvh-2.5rem)] sm:rounded-2xl'
-            : 'max-h-[92dvh] rounded-t-3xl sm:max-h-none sm:rounded-none sm:rounded-l-3xl',
-          centered
-            ? wide ? 'sm:max-w-5xl' : 'sm:max-w-2xl'
-            : wide ? 'sm:max-w-2xl' : 'sm:max-w-md',
-        )}
+        className="st-drawer"
+        style={{ zIndex: layer + 1 }}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 className="min-w-0 truncate text-lg font-bold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Закрыть" className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-gray-100">
+        <header className="st-drawer__head">
+          <h2 className="st-drawer__title truncate">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Закрыть" className="st-icon-btn st-icon-btn--sm">
             <X size={20} />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
-        {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer>}
+        <div className="st-drawer__body">{children}</div>
+        {footer && <footer className="st-drawer__foot">{footer}</footer>}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -366,17 +314,17 @@ export function ConfirmDialog({
   if (!open) return null
   const ok = !typed || text.trim().toLowerCase() === typed.toLowerCase()
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div role="alertdialog" aria-modal="true" aria-label={title} className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-soft">
-        <h2 className="text-lg font-bold">{title}</h2>
-        {children && <div className="mt-2 text-sm text-ink-secondary">{children}</div>}
+    <div className="st-confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div role="alertdialog" aria-modal="true" aria-label={title} className="st-confirm">
+        <h2 className="st-confirm__title">{title}</h2>
+        {children && <div className="st-confirm__text">{children}</div>}
         {typed && (
-          <div className="mt-3">
-            <label className="mb-1 block text-sm">Для подтверждения введите <b>{typed}</b></label>
+          <div className="st-field" style={{ marginTop: 12 }}>
+            <label className="st-field__label">Для подтверждения введите <b>{typed}</b></label>
             <Input value={text} onChange={(e) => setText(e.target.value)} autoFocus autoComplete="off" />
           </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="st-confirm__actions">
           <Button variant="secondary" onClick={onCancel} disabled={busy}>Отмена</Button>
           <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={!ok} loading={busy}>{confirmLabel}</Button>
         </div>
@@ -402,7 +350,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[70] flex flex-col items-center gap-2 px-4 sm:bottom-6" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={cx('pointer-events-auto max-w-md rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-soft', t.tone === 'bad' ? 'bg-bad' : t.tone === 'ok' ? 'bg-ink' : 'bg-ink-secondary')}>
+          <div key={t.id} className={cx('st-toast', t.tone === 'ok' && 'st-toast--ok', t.tone === 'bad' && 'st-toast--error')} style={{ pointerEvents: 'auto', position: 'static', transform: 'none' }}>
             {t.text}
           </div>
         ))}
@@ -454,17 +402,17 @@ export function DataTable<T>({
   return (
     <>
       {/* desktop / tablet */}
-      <div className="hidden overflow-x-auto rounded-2xl border border-line bg-card shadow-card md:block">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-ink-secondary">
+      <div className="st-table-wrap hidden md:block">
+        <table className="st-table">
+          <thead>
             <tr>
               {selectable && (
-                <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label="Выбрать все" className="h-4 w-4 accent-[var(--c-blue)]" checked={allSel} onChange={toggleAll} /></th>
+                <th style={{ width: 44 }}><input type="checkbox" aria-label="Выбрать все" className="h-4 w-4" style={{ accentColor: 'var(--c-blue)' }} checked={allSel} onChange={toggleAll} /></th>
               )}
               {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortKey && sort?.key === c.sortKey ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cx('whitespace-nowrap px-3 py-2.5 font-semibold', c.align === 'right' && 'text-right', c.className)}>
+                <th key={c.key} scope="col" aria-sort={c.sortKey && sort?.key === c.sortKey ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cx('whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>
                   {c.sortKey && onSort ? (
-                    <button type="button" className="inline-flex items-center gap-1 uppercase hover:text-brand" onClick={() => onSort(c.sortKey!)}>
+                    <button type="button" className="inline-flex items-center gap-1" style={{ color: 'inherit' }} onClick={() => onSort(c.sortKey!)}>
                       {c.header}{sort?.key === c.sortKey && (sort.dir === 'asc' ? ' ↑' : ' ↓')}
                     </button>
                   ) : c.header}
@@ -481,15 +429,15 @@ export function DataTable<T>({
                   onClick={onRowClick ? () => onRowClick(r) : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onKeyDown={onRowClick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRowClick(r) } } : undefined}
-                  className={cx('border-t border-line', onRowClick && 'cursor-pointer hover:bg-brand-light focus-visible:bg-brand-light focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-mid', selection?.has(k) && 'bg-brand-soft', rowClassName?.(r))}
+                  className={cx(onRowClick && 'cursor-pointer', selection?.has(k) && 'is-selected', rowClassName?.(r))}
                 >
                   {selectable && (
-                    <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label="Выбрать строку" className="h-4 w-4 accent-[var(--c-blue)]" checked={selection!.has(k)} onChange={() => toggle(k)} />
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" aria-label="Выбрать строку" className="h-4 w-4" style={{ accentColor: 'var(--c-blue)' }} checked={selection!.has(k)} onChange={() => toggle(k)} />
                     </td>
                   )}
                   {columns.map((c) => (
-                    <td key={c.key} className={cx('px-3 py-2 align-middle', c.align === 'right' && 'text-right tabular-nums', c.className)}>{c.render(r)}</td>
+                    <td key={c.key} className={cx(c.align === 'right' && 'is-num', c.className)}>{c.render(r)}</td>
                   ))}
                 </tr>
               )
@@ -507,7 +455,8 @@ export function DataTable<T>({
               onClick={onRowClick ? () => onRowClick(r) : undefined}
               tabIndex={onRowClick ? 0 : undefined}
               onKeyDown={onRowClick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRowClick(r) } } : undefined}
-              className={cx('rounded-2xl border border-line bg-card p-3.5 shadow-card', onRowClick && 'cursor-pointer active:bg-brand-light', selection?.has(k) && 'border-brand bg-brand-soft', rowClassName?.(r))}
+              className={cx('st-card', onRowClick && 'cursor-pointer', rowClassName?.(r))}
+              style={selection?.has(k) ? { boxShadow: 'inset 0 0 0 1px var(--c-blue-ring)' } : undefined}
             >
               <div className="flex items-start gap-2.5">
                 {selectable && (
@@ -518,7 +467,7 @@ export function DataTable<T>({
                   <dl className="mt-1.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-sm">
                     {rest.map((c) => (
                       <div key={c.key} className="contents">
-                        <dt className="text-ink-secondary">{c.header}</dt>
+                        <dt style={{ color: 'var(--c-fg-secondary)' }}>{c.header}</dt>
                         <dd className="min-w-0 text-right">{c.render(r)}</dd>
                       </div>
                     ))}

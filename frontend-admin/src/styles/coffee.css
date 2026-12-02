@@ -2518,3 +2518,85 @@ html, body, #root {
 }
 .drawer { border-radius: var(--r-panel); }
 .sheet { border-radius: var(--r-panel); }
+
+/* ============================================================
+   STEEL SHELL (DESIGN-STEEL-DESKTOP §5.1–5.3)
+   Плотность из --ui-*: ноутбук — 44/15, телефон — 64/19.
+   ============================================================ */
+.side { width: 240px; }
+.brand-name { font-family: var(--font-brand); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.brand-sub { font-size: var(--ui-caption); line-height: 16px; color: rgba(255, 255, 255, .56); }
+.nav-cap {
+  font-size: var(--ui-caption);
+  line-height: 16px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, .48);
+  margin: 16px 0 6px;
+  padding: 0 12px;
+}
+.nav-item {
+  min-height: var(--ui-control);
+  height: auto;
+  padding: 0 14px;
+  gap: 12px;
+  font-size: var(--ui-body);
+  line-height: var(--ui-body-lh);
+  border-radius: var(--r-pill);
+}
+.nav-item svg { width: 20px; height: 20px; }
+.nav-item .label { font-weight: 500; }
+
+.topbar {
+  height: 56px;
+  background: var(--c-paper);
+  border-bottom: 1px solid var(--c-line);
+  padding: 0 16px;
+  gap: 12px;
+}
+.crumbs { font-size: var(--ui-meta); color: var(--c-fg-secondary); }
+.content { padding: 20px 24px 72px; }
+.main-scroll { background: var(--c-sheet); }
+
+/* Заголовки страниц и карточек — Steel §3.2, без 700 */
+.page-head h1, .view h1 { font-size: var(--ui-h1); line-height: var(--ui-h1-lh); font-weight: 600; letter-spacing: -0.02em; }
+.card h2, .card h3 { font-size: var(--ui-title); line-height: var(--ui-title-lh); font-weight: 500; letter-spacing: -0.02em; }
+.card h3 { font-size: var(--ui-body); line-height: var(--ui-body-lh); }
+
+/* Поля и кнопки shell-уровня */
+.top-search, .mini-search { height: var(--ui-control-sm); border-radius: var(--r-pill); background: var(--c-bg); }
+.btn, .btn-primary, .btn-ghost, .btn-quiet {
+  min-height: var(--ui-control);
+  height: auto;
+  padding: 0 20px;
+  font-size: var(--ui-body);
+  font-weight: 500;
+  border-radius: var(--r-pill);
+}
+.btn-sm { height: auto; min-height: var(--ui-control-sm); font-size: var(--ui-meta); padding: 0 14px; }
+.icon-btn { width: var(--ui-control-sm); height: var(--ui-control-sm); border-radius: 50%; }
+.cash-pill { height: var(--ui-control-sm); min-height: var(--ui-control-sm); border-radius: var(--r-pill); font-size: var(--ui-meta); }
+.chip { height: auto; min-height: var(--ui-control-sm); border-radius: var(--r-pill); font-size: var(--ui-meta); }
+.badge, .tag { border-radius: var(--r-pill); font-size: var(--ui-caption); font-weight: 500; }
+
+/* Телефон: нижнее меню как Steel nav-pill (256 × 72) */
+.mobile-nav {
+  width: 256px;
+  height: 72px;
+  padding: 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, .8);
+  box-shadow: inset 0 0 0 1px var(--c-line), 0 4px 12px rgba(0, 0, 0, .08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.mobile-nav button {
+  height: 56px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-fg-secondary);
+}
+.mobile-nav button[aria-current="page"], .mobile-nav button.is-active {
+  background: var(--c-blue);
+  color: #fff;
+}
