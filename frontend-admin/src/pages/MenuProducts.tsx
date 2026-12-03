@@ -10,7 +10,7 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import type { AddonGroup } from '../lib/addonScheme'
-import { MILK_GROUP, buildGroupChoices, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
+import { MILK_GROUP, buildGroupChoices, checkedCount, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
@@ -55,23 +55,19 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
   /**
-   * В схеме добавок этого товара — только те группы, которые там реально есть.
-   * Справочник задаёт подписи, схема — какие группы вообще относятся к товару.
+   * Список галок — весь справочник групп владельца (подписи можно переименовать в разделе «Группы»).
+   * Схема добавок товара только задаёт, у каких групп есть опции — это показываем подсказкой.
    */
   const activeAddonScheme = d?.modifierSchemeId != null ? schemes.find((sc) => sc.id === d.modifierSchemeId) ?? null : null
   const schemeGroupKeys = useMemo(() => collectSchemeGroupKeys(activeAddonScheme), [activeAddonScheme])
-  /** Галка молока нужна, только если у карточки есть схема молока (или она уже отмечена). */
-  const milkRelevant = d?.milkSchemeId != null || (visibleGroups != null && visibleGroups.includes(MILK_GROUP))
-  /** Показываем группы схемы + уже отмеченные, чтобы сохранённая настройка не пропадала из UI. */
-  const allowedGroupKeys = useMemo(() => {
-    if (visibleGroups == null) return schemeGroupKeys
-    return new Set([...schemeGroupKeys, ...visibleGroups.filter((k) => k !== MILK_GROUP)])
-  }, [schemeGroupKeys, visibleGroups])
-  const groupChoices = useMemo(
-    () => buildGroupChoices(optionGroups, { includeMilk: milkRelevant, onlyKeys: allowedGroupKeys }),
-    [optionGroups, milkRelevant, allowedGroupKeys],
-  )
+  const groupChoices = useMemo(() => buildGroupChoices(optionGroups, { includeMilk: true }), [optionGroups])
   const addonGroupChoices = groupChoices.filter((g) => g.kind === 'addon')
+  /** Пояснение к галке: почему включение ничего не даст (нет опций в схеме / нет схемы молока). */
+  const groupHint = (choice: { kind: 'milk' | 'addon'; key: string }): string | null => {
+    if (choice.kind === 'milk') return d?.milkSchemeId == null ? 'схема молока не назначена' : null
+    if (!d?.modifierSchemeId) return 'схема добавок не назначена'
+    return schemeGroupKeys.has(choice.key) ? null : 'в схеме нет опций этой группы'
+  }
   const allGroupKeys = groupChoices.map((g) => g.key)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
   const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
@@ -513,7 +509,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       </Field>
       <Field
         label="Группы в карточке"
-        hint="Показаны только группы из схемы добавок этого товара и схема молока. В меню и на кассе будут только отмеченные; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
+        hint="Все группы из справочника: подписи меняются в разделе «Группы». В меню и на кассе будут только отмеченные; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
       >
         <div className="rounded-xl border border-line px-3">
           {optionGroupsApi.loading && !optionGroupsApi.data ? (
@@ -524,9 +520,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           ) : null}
           {!optionGroupsApi.loading && !optionGroupsApi.error && addonGroupChoices.length === 0 ? (
             <p className="py-2 text-[13px] text-ink-secondary">
-              {optionGroups.length === 0
-                ? 'Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».'
-                : 'В схеме добавок этого товара пока нет групп — галок нет. Добавьте опции в «Схемы добавок».'}
+              Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».
             </p>
           ) : null}
           {groupChoices.map((g) => (
@@ -538,13 +532,17 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
                 <span>
                   {g.label}
                   {g.active ? null : <span className="ml-1 text-[12px] text-ink-secondary">(группа выключена в разделе «Группы»)</span>}
+                  {(() => {
+                    const hint = groupHint(g)
+                    return hint ? <span className="ml-1 text-[12px] text-ink-secondary">— {hint}</span> : null
+                  })()}
                 </span>
               )}
             />
           ))}
           {visibleGroups != null && (
             <p className="pb-2 text-[12px] text-ink-secondary">
-              Показаны {groupChoices.filter((g) => visibleGroups.includes(g.key)).length} из {groupChoices.length}.
+              Показаны {checkedCount(visibleGroups, allGroupKeys)} из {groupChoices.length}.
               <button type="button" className="ml-2 underline" onClick={() => setVisibleGroups(null)}>Показать все</button>
             </p>
           )}

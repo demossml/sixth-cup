@@ -33,7 +33,7 @@ export const MILK_LABEL = 'Молоко (схема молока)'
  */
 export function buildGroupChoices(
   groups: ReadonlyArray<{ key: string; label: string; active?: boolean }> | null | undefined,
-  opts: { includeMilk?: boolean; onlyKeys?: ReadonlySet<string> | null } = {},
+  opts: { includeMilk?: boolean } = {},
 ): GroupChoice[] {
   const choices: GroupChoice[] = []
   if (opts.includeMilk !== false) {
@@ -43,9 +43,6 @@ export function buildGroupChoices(
   for (const group of groups ?? []) {
     const key = String(group.key ?? '').trim()
     if (!key || seen.has(key)) continue
-    // Галка имеет смысл только для группы, которая есть у этого товара (в его схеме добавок)
-    // либо уже отмечена — иначе это «группа из справочника», которую владелец не заводил.
-    if (opts.onlyKeys && !opts.onlyKeys.has(key)) continue
     seen.add(key)
     choices.push({ key, label: String(group.label ?? key), active: group.active !== false, kind: 'addon' })
   }
@@ -54,7 +51,8 @@ export function buildGroupChoices(
 
 /**
  * Ключи групп, которые реально есть в схеме добавок товара (канон `options` или легаси `items`).
- * Пустое множество — в схеме нет опций, галок по группам быть не должно.
+ * Галки строятся по справочнику; это множество нужно только для подсказки
+ * «в схеме нет опций этой группы».
  */
 export function collectSchemeGroupKeys(
   scheme: { options?: Array<{ groupKey?: string | null }>; items?: Array<{ groupKey?: string | null }> } | null | undefined,

@@ -59,7 +59,7 @@ describe('список галок = справочник addon_groups', () => {
   })
 })
 
-describe('галки только по группам схемы товара', () => {
+describe('справочник групп и схема товара', () => {
   const dict = [
     { key: 'sprinkle', label: 'Посыпки', active: true },
     { key: 'foam', label: 'Пенки и муссы', active: true },
@@ -82,14 +82,8 @@ describe('галки только по группам схемы товара', 
     expect([...collectSchemeGroupKeys(null)]).toEqual([])
   })
 
-  it('в карточке остаются только группы схемы (Молоко + Пенки), а не весь справочник', () => {
-    const only = new Set(['foam'])
-    const choices = buildGroupChoices(dict, { includeMilk: true, onlyKeys: only })
-    expect(choices.map((c) => c.key)).toEqual(['milk', 'foam'])
-  })
-
-  it('без схемы — только молоко, никаких групп из справочника', () => {
-    expect(buildGroupChoices(dict, { includeMilk: true, onlyKeys: new Set() }).map((c) => c.key)).toEqual(['milk'])
-    expect(buildGroupChoices(dict, { includeMilk: false, onlyKeys: new Set() })).toEqual([])
+  it('в карточке показываем весь справочник владельца', () => {
+    const choices = buildGroupChoices(dict, { includeMilk: true })
+    expect(choices.map((c) => c.key)).toEqual(['milk', ...dict.map((g) => g.key)])
   })
 })
