@@ -59,6 +59,51 @@ export function serializeVisibleGroups(input: unknown): string | null {
   return list == null ? null : JSON.stringify(list)
 }
 
+/**
+ * Ключи из справочника `addon_groups`. `null` — справочник недоступен (старая БД,
+ * миграция не применена): тогда валидация не блокирует сохранение.
+ */
+export function knownAddonGroupKeys(db: Database.Database): Set<string> | null {
+  try {
+    const rows = db.prepare('SELECT key FROM addon_groups').all() as { key: string }[]
+    if (!rows.length) return null
+    return new Set(rows.map((r) => String(r.key)))
+  } catch {
+    return null
+  }
+}
+
+export type VisibleGroupsValidation = { groups: string[] | null; unknown: string[] }
+
+/**
+ * Строгая проверка для админских запросов: неизвестные ключи → ошибка (400 на маршруте).
+ * Разрешены только `milk` и ключи, реально существующие в `addon_groups`.
+ * Синонимы («сироп», «посыпки») приводятся к каноническому ключу справочника.
+ */
+export function validateVisibleGroups(db: Database.Database, input: unknown): VisibleGroupsValidation {
+  if (input == null) return { groups: null, unknown: [] }
+  if (!Array.isArray(input)) return { groups: null, unknown: [] }
+  const known = knownAddonGroupKeys(db)
+  const groups: string[] = []
+  const unknown: string[] = []
+  for (const item of input) {
+    const raw = String(item ?? '').trim()
+    if (!raw) continue
+    if (raw.toLowerCase() === MILK_GROUP_KEY || raw.toLowerCase() === 'молоко') {
+      if (!groups.includes(MILK_GROUP_KEY)) groups.push(MILK_GROUP_KEY)
+      continue
+    }
+    const key = resolveAddonGroupKey(raw)
+    if (!key || (known && !known.has(key))) {
+      // Ключ из JSON без записи в справочнике не сохраняем: галки = справочник.
+      if (!unknown.includes(raw)) unknown.push(raw)
+      continue
+    }
+    if (!groups.includes(key)) groups.push(key)
+  }
+  return { groups, unknown }
+}
+
 /** Входит ли группа в разрешённые. `visible === null` → разрешены все (легаси). */
 export function isGroupVisible(visible: Set<string> | null, key: string | null | undefined): boolean {
   if (!visible) return true

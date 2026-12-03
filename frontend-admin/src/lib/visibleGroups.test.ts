@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkedCount, isGroupChecked, parseVisibleGroups, toggleGroup } from './visibleGroups'
+import { buildGroupChoices, checkedCount, isGroupChecked, parseVisibleGroups, toggleGroup } from './visibleGroups'
 
 const ALL = ['milk', 'syrup', 'sprinkle']
 
@@ -26,5 +26,35 @@ describe('галки групп опций', () => {
   it('возврат всех галок снова даёт null и порядок ключей стабилен', () => {
     expect(toggleGroup(['syrup', 'sprinkle'], 'milk', ALL)).toBeNull()
     expect(toggleGroup(null, 'syrup', ALL)).toEqual(['milk', 'sprinkle'])
+  })
+})
+
+describe('список галок = справочник addon_groups', () => {
+  it('показывает только реальные группы владельца + отдельное молоко', () => {
+    const choices = buildGroupChoices([
+      { key: 'penka', label: 'Пенки', active: true },
+      { key: 'syrup', label: 'Сиропы', active: false },
+    ])
+    expect(choices.map((c) => c.key)).toEqual(['milk', 'penka', 'syrup'])
+    expect(choices[0]).toMatchObject({ kind: 'milk', label: 'Молоко (схема молока)' })
+    expect(choices[2]).toMatchObject({ kind: 'addon', active: false })
+  })
+
+  it('пустой справочник не выдумывает группы (fallback запрещён)', () => {
+    expect(buildGroupChoices([]).map((c) => c.key)).toEqual(['milk'])
+    expect(buildGroupChoices(null).map((c) => c.key)).toEqual(['milk'])
+    // без молока — пусто, никаких syrup/sprinkle из констант
+    expect(buildGroupChoices([], { includeMilk: false })).toEqual([])
+  })
+
+  it('дубли ключей и пустые строки отбрасываются', () => {
+    const choices = buildGroupChoices([
+      { key: 'milk', label: 'Псевдо-молоко', active: true },
+      { key: 'syrup', label: 'Сиропы', active: true },
+      { key: 'syrup', label: 'Сиропы 2', active: true },
+      { key: '', label: 'Пусто', active: true },
+    ])
+    expect(choices.map((c) => c.key)).toEqual(['milk', 'syrup'])
+    expect(choices[0].label).toBe('Молоко (схема молока)')
   })
 })

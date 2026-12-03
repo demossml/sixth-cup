@@ -9,8 +9,8 @@ import { FIELD_LABEL, filterProducts, showChangeValue, sortProducts, syncState, 
 import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
-import { ADDON_GROUPS_FALLBACK, type AddonGroup } from '../lib/addonScheme'
-import { MILK_GROUP, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
+import type { AddonGroup } from '../lib/addonScheme'
+import { buildGroupChoices, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
@@ -48,19 +48,15 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const [clearMedia, setClearMedia] = useState(false)
   // Фото группы нужно только когда карточка открыта: лишний запрос на списке не делаем.
   const groupsApi = useApi<{ groups: { id: number; name: string; imageUrl: string | null }[] }>(draft ? '/product-groups' : null)
-  // Справочник групп опций — единственный источник подписей для галок.
+  // Справочник групп опций — единственный источник подписей и ключей для галок.
+  // Fallback-список здесь запрещён: галка существует только для группы владельца.
   const optionGroupsApi = useApi<{ groups: AddonGroup[] }>(draft ? '/addon-groups/all' : null)
-  const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups?.length ? optionGroupsApi.data.groups : ADDON_GROUPS_FALLBACK
+  const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups ?? []
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
-  /** Все ключи в порядке UI: молоко первым, дальше справочник. */
-  const groupChoices = useMemo(
-    () => [
-      { key: MILK_GROUP, label: 'Молоко', active: true },
-      ...optionGroups.map((g) => ({ key: g.key, label: g.label, active: g.active })),
-    ],
-    [optionGroups],
-  )
+  /** Все ключи в порядке UI: молоко первым, дальше только реальные группы справочника. */
+  const groupChoices = useMemo(() => buildGroupChoices(optionGroups, { includeMilk: true }), [optionGroups])
+  const addonGroupChoices = groupChoices.filter((g) => g.kind === 'addon')
   const allGroupKeys = groupChoices.map((g) => g.key)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
   const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
@@ -505,6 +501,17 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         hint="В меню и на кассе будут только отмеченные группы; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
       >
         <div className="rounded-xl border border-line px-3">
+          {optionGroupsApi.loading && !optionGroupsApi.data ? (
+            <p className="py-3 text-[13px] text-ink-secondary">Загружаем группы…</p>
+          ) : null}
+          {optionGroupsApi.error ? (
+            <p className="py-3 text-[13px] text-bad">Не удалось загрузить группы: {optionGroupsApi.error}</p>
+          ) : null}
+          {!optionGroupsApi.loading && !optionGroupsApi.error && addonGroupChoices.length === 0 ? (
+            <p className="py-2 text-[13px] text-ink-secondary">
+              Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».
+            </p>
+          ) : null}
           {groupChoices.map((g) => (
             <Check
               key={g.key}

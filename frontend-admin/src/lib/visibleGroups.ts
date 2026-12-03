@@ -22,6 +22,33 @@ export function parseVisibleGroups(raw: unknown): VisibleGroupsState {
   }
 }
 
+export type GroupChoice = { key: string; label: string; active: boolean; kind: 'milk' | 'addon' }
+
+/** Подпись синтетической галки молока: это отдельная схема, а не запись `addon_groups`. */
+export const MILK_LABEL = 'Молоко (схема молока)'
+
+/**
+ * Список галок = справочник `addon_groups` из API + отдельная галка молока.
+ * **Без fallback**: если владелец не завёл групп, выдуманных ключей быть не должно.
+ */
+export function buildGroupChoices(
+  groups: ReadonlyArray<{ key: string; label: string; active?: boolean }> | null | undefined,
+  opts: { includeMilk?: boolean } = {},
+): GroupChoice[] {
+  const choices: GroupChoice[] = []
+  if (opts.includeMilk !== false) {
+    choices.push({ key: MILK_GROUP, label: MILK_LABEL, active: true, kind: 'milk' })
+  }
+  const seen = new Set<string>([MILK_GROUP])
+  for (const group of groups ?? []) {
+    const key = String(group.key ?? '').trim()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    choices.push({ key, label: String(group.label ?? key), active: group.active !== false, kind: 'addon' })
+  }
+  return choices
+}
+
 /** Отмечена ли группа. `null` (не настроено) — отмечены все. */
 export function isGroupChecked(state: VisibleGroupsState, key: string): boolean {
   return state == null ? true : state.includes(key)

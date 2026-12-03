@@ -223,12 +223,35 @@ describe('только «в продаже»', () => {
 })
 
 describe('валидация настроек', () => {
-  it('мусорные ключи отбрасываются, неизвестные не скрывают группы', async () => {
-    await adm('POST', '/products', {
+  it('синонимы приводятся к ключам справочника', async () => {
+    const r = await adm('POST', '/products', {
       id: drinkId, name: `Капучино-группы-${T}`, price: 250, icon: 'Coffee', available: true,
-      milkSchemeId, modifierSchemeId: addonSchemeId, visibleAddonGroups: ['сироп', 'мусор', 'MILK'],
+      milkSchemeId, modifierSchemeId: addonSchemeId, visibleAddonGroups: ['сироп', 'MILK'],
     })
+    expect(r.s).toBe(200)
     const row = (await adm('GET', '/products')).j.products.find((p: any) => Number(p.id) === drinkId)
     expect(JSON.parse(row.visibleAddonGroups).sort()).toEqual(['milk', 'syrup'])
+  })
+
+  it('неизвестная группа → 400 с понятной ошибкой (галки только из справочника)', async () => {
+    const r = await adm('POST', '/products', {
+      id: drinkId, name: `Капучино-группы-${T}`, price: 250, icon: 'Coffee', available: true,
+      milkSchemeId, modifierSchemeId: addonSchemeId, visibleAddonGroups: ['no_such_group'],
+    })
+    expect(r.s).toBe(400)
+    expect(String(r.j.error)).toContain('no_such_group')
+    // Ничего не сохранилось: прежнее значение не затёрто.
+    const row = (await adm('GET', '/products')).j.products.find((p: any) => Number(p.id) === drinkId)
+    expect(JSON.parse(row.visibleAddonGroups).sort()).toEqual(['milk', 'syrup'])
+  })
+
+  it('карточка с размерами: неизвестная группа тоже 400', async () => {
+    const r = await adm('POST', '/product-groups', {
+      name: `Группы-бэд-${T}`, icon: 'Coffee', sortOrder: 0,
+      visibleAddonGroups: ['nope'],
+      variants: [{ label: '300 мл', price: 280 }],
+    })
+    expect(r.s).toBe(400)
+    expect(String(r.j.error)).toContain('nope')
   })
 })

@@ -24,7 +24,7 @@ import {
   saveChoiceScheme,
 } from '../catalog/choiceScheme'
 import { catalogReadiness, cardReadiness } from '../catalog/readiness'
-import { serializeVisibleGroups } from '../catalog/visibleAddonGroups'
+import { serializeVisibleGroups, validateVisibleGroups } from '../catalog/visibleAddonGroups'
 import { getPreorderSettings, hasStorePreorderSettings, setPreorderSettings } from '../../lib/preorderSettings'
 import {
   ensurePreorderTables,
@@ -1150,6 +1150,14 @@ export const adminRoutes = new Hono()
     expectedUpdatedAt: z.number().int().nullable().optional(),
   }).refine((v) => (v.sizeValue == null) === (v.sizeUnit == null), { message: 'Укажите и число, и единицу (г/мл) для веса/объёма', path: ['sizeUnit'] })), (c) => {
     const p = c.req.valid('json')
+    // Галки групп: только ключи из справочника addon_groups (+ зарезервированный milk).
+    if (p.visibleAddonGroups !== undefined) {
+      const check = validateVisibleGroups(db, p.visibleAddonGroups)
+      if (check.unknown.length) {
+        throw bad(`Неизвестные группы опций: ${check.unknown.join(', ')}. Сначала заведите их в разделе «Группы».`, 400)
+      }
+      p.visibleAddonGroups = check.groups
+    }
     if (p.categoryId != null) {
       const cat = db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)
       if (!cat) throw bad('Category not found', 404)
@@ -1358,6 +1366,14 @@ export const adminRoutes = new Hono()
     message: 'Названия размеров не должны повторяться', path: ['variants'],
   })), (c) => {
     const p = c.req.valid('json')
+    // Галки групп: только ключи из справочника addon_groups (+ зарезервированный milk).
+    if (p.visibleAddonGroups !== undefined) {
+      const check = validateVisibleGroups(db, p.visibleAddonGroups)
+      if (check.unknown.length) {
+        throw bad(`Неизвестные группы опций: ${check.unknown.join(', ')}. Сначала заведите их в разделе «Группы».`, 400)
+      }
+      p.visibleAddonGroups = check.groups
+    }
     if (p.categoryId != null && !db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)) {
       throw bad('Category not found', 404)
     }
