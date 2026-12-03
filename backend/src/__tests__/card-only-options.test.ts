@@ -192,6 +192,49 @@ describe('галка группы = все добавки этой группы'
   })
 })
 
+describe('параметры группы: признак добавки, обязательность, лимит, порядок', () => {
+  const mkMod = async (name: string, price: number, groupKey: string) => {
+    const r = await adm('POST', '/modifiers', { name: `${name}-${T}`, price, groupKey, available: true })
+    expect(r.s).toBe(200)
+    return r.j as { id: number; productId?: number | null }
+  }
+
+  it('группа «не для добавок» не принимается в карточке', async () => {
+    await adm('POST', '/addon-groups', { label: 'Служебная', key: `service_${T}`, isAddon: false })
+    const drinkId = await mkProduct('Служебный напиток')
+    const r = await adm('POST', `/products/${drinkId}/option-groups`, { groups: [`service_${T}`] })
+    expect(r.s).toBe(400)
+    expect(String(r.j.error ?? r.j.message ?? '')).toMatch(/не используется как добавка/)
+  })
+
+  it('обязательная группа проставляет required, лимит — max_count, порядок берётся из группы', async () => {
+    const first = await mkMod('Сироп-обяз', 40, 'syrup')
+    const second = await mkMod('Топпинг-лимит', 35, 'topping')
+    for (const m of [first, second]) if (m.productId) link(Number(m.productId), `u-param-${m.id}`)
+
+    await adm('PATCH', '/addon-groups/syrup', { minSelect: 1, maxSelect: 3, sortOrder: 10 })
+    await adm('PATCH', '/addon-groups/topping', { minSelect: 0, maxSelect: 1, sortOrder: 5 })
+
+    const drinkId = await mkProduct('Порядок-напиток')
+    link(drinkId, 'u-order-drink')
+    // галки ставим в обратном порядке — сервер обязан выстроить по sort_order группы
+    const r = await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup', 'topping'] })
+    expect(r.s).toBe(200)
+
+    const cfg = await configuration(drinkId)
+    const opts = cfg.additions.byProductId[String(drinkId)].options as any[]
+    const syrupOpts = opts.filter((o) => o.groupKey === 'syrup')
+    const toppingOpts = opts.filter((o) => o.groupKey === 'topping')
+    expect(syrupOpts.length).toBeGreaterThan(0)
+    expect(syrupOpts.every((o) => o.maxCount === 3 && o.required === true)).toBe(true)
+    // у обязательной группы нет «Без сиропа»: выбор обязан быть сделан
+    expect(syrupOpts.some((o) => o.zeroOption)).toBe(false)
+    expect(toppingOpts.every((o) => o.maxCount === 1 && o.required === false)).toBe(true)
+    // topping идёт первым: у него sort_order 5 против 10 у сиропов
+    expect(opts.findIndex((o) => o.groupKey === 'topping')).toBeLessThan(opts.findIndex((o) => o.groupKey === 'syrup'))
+  })
+})
+
 describe('группы добавок: создание и удаление владельцем', () => {
   it('создаёт группу с ключом из названия и принимает её в опциях', async () => {
     const created = await adm('POST', '/addon-groups', { label: `Топпинги-${T}` })

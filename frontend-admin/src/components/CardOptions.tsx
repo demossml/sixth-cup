@@ -62,16 +62,19 @@ export function GroupsEditor({
     <div className="mb-3 rounded-xl border border-line p-3">
       <div className="text-[15px] font-semibold">Добавки: группы в карточке</div>
       <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
-        Отметьте группу — в неё попадут <b>все</b> её добавки. «Сиропы» → все сиропы, «Топпинги» → все топпинги.
-        Группы и их состав берутся из раздела «Группы» и справочника добавок; на кассе и в приложении видно
-        только то, что продаётся на точке.
+        Отметьте группу — в неё попадут <b>все</b> её добавки. Группы, их порядок и правила
+        («обязательно», «максимум разных», «без сиропа») настраиваются в «Каталог → Группы → Группы добавок».
+        В карточке появляются только группы с признаком «используется как добавка».
       </p>
       {err && <ErrorBox message={err} />}
       {!groups.length && (
         <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы → Группы добавок».</p>
       )}
       <div className="space-y-1">
-        {groups.map((g) => {
+        {[...groups]
+          .filter((g) => g.isAddon === undefined || Number(g.isAddon) !== 0)
+          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+          .map((g) => {
           const goods = Number(g.goods ?? 0)
           return (
             <div key={g.key} className="flex items-start justify-between gap-3 rounded-lg px-1 py-1.5 hover:bg-canvas">
@@ -84,6 +87,8 @@ export function GroupsEditor({
                     <span className="ml-2 text-[12px] text-ink-secondary">
                       {goods > 0 ? `${goods} шт.` : 'нет добавок в группе'}
                     </span>
+                    {Number(g.minSelect ?? 0) > 0 ? <span className="ml-1 text-[12px] text-warn">обязательно</span> : null}
+                    {Number(g.maxSelect ?? 0) > 1 ? <span className="ml-1 text-[12px] text-ink-secondary">до {g.maxSelect}</span> : null}
                     {g.active ? null : <span className="ml-1 text-[12px] text-warn">(группа выключена)</span>}
                   </span>
                 )}

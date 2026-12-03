@@ -16,6 +16,8 @@ export type GroupOptionRow = {
   groupKey: string
   maxCount: number
   sortOrder: number
+  /** Группа с min_select > 0: кассир обязан закрыть выбор внутри группы. */
+  required?: boolean
 }
 
 type ModifierRow = {
@@ -53,15 +55,31 @@ export function groupGoodsCount(db: Database.Database, groupKey: string): number
  */
 export function optionsFromGroups(db: Database.Database, groupKeys: string[]): GroupOptionRow[] {
   const out: GroupOptionRow[] = []
+  // Порядок секций — order группы (как владелец расставил слева направо), а не порядок галок.
   const wanted = [...new Set(groupKeys.map((k) => normalizeAddonGroupKey(k)))]
+    .map((key) => ({
+      key,
+      meta: db
+        .prepare(
+          `SELECT label, zero_label AS zeroLabel, selection_mode AS selectionMode,
+                  is_addon AS isAddon, min_select AS minSelect, max_select AS maxSelect,
+                  sort_order AS sortOrder
+             FROM addon_groups WHERE key=?`,
+        )
+        .get(key) as
+        | { label: string; zeroLabel: string | null; selectionMode: string; isAddon: number; minSelect: number; maxSelect: number; sortOrder: number }
+        | undefined,
+    }))
+    // Группы «не для добавок» в схему не попадают.
+    .filter((g) => g.meta == null || Number(g.meta.isAddon) !== 0)
+    .sort((a, b) => Number(a.meta?.sortOrder ?? 1000) - Number(b.meta?.sortOrder ?? 1000))
   let sort = 0
-  for (const key of wanted) {
-    const meta = db
-      .prepare('SELECT label, zero_label AS zeroLabel, selection_mode AS selectionMode FROM addon_groups WHERE key=?')
-      .get(key) as { label: string; zeroLabel: string | null; selectionMode: string } | undefined
-    const maxCount = meta?.selectionMode === 'single' ? 1 : 2
+  for (const { key, meta } of wanted) {
+    const single = meta?.selectionMode === 'single'
+    const maxCount = Math.max(1, Number(meta?.maxSelect ?? (single ? 1 : 2)) || 1)
+    const required = Number(meta?.minSelect ?? 0) > 0
     const zeroLabel = (meta?.zeroLabel || '').trim()
-    if (zeroLabel) {
+    if (zeroLabel && !required) {
       out.push({ kind: 'zero', productId: null, name: zeroLabel, groupKey: key, maxCount: 1, sortOrder: sort++ })
     }
     for (const m of modifiersOfGroup(db, key)) {
@@ -75,6 +93,7 @@ export function optionsFromGroups(db: Database.Database, groupKeys: string[]): G
         groupKey: key,
         maxCount,
         sortOrder: sort++,
+        required,
       })
     }
   }

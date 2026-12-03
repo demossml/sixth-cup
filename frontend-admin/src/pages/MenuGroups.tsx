@@ -75,7 +75,17 @@ function Groups({ products }: { products: Product[] }) {
 
 
 /* ───────── группы топпингов (Drinkit) ───────── */
-type ToppingGroup = { key: string; label: string; sortOrder: number; active: number }
+type ToppingGroup = {
+  key: string
+  label: string
+  sortOrder: number
+  active: number
+  isAddon?: number
+  minSelect?: number
+  maxSelect?: number
+  zeroLabel?: string | null
+  goods?: number
+}
 
 function ToppingGroups() {
   const { data, error, loading, reload } = useApi<{ groups: ToppingGroup[] }>('/addon-groups/all')
@@ -111,7 +121,7 @@ function ToppingGroups() {
                   }} />
               </Field>
             </div>
-            <Field label="Порядок">
+            <Field label="Порядок слева→направо">
               <Input type="number" defaultValue={g.sortOrder} className="w-24"
                 onBlur={(e) => {
                   const sortOrder = Number(e.target.value)
@@ -119,6 +129,26 @@ function ToppingGroups() {
                 }} />
             </Field>
             <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label={`Удалить группу ${g.label}`} onClick={() => setDel(g)} />
+            <div className="flex flex-wrap items-center gap-3 pl-1 pb-2">
+              <Check
+                checked={Number(g.isAddon ?? 1) !== 0}
+                label="Используется как добавка"
+                onChange={(v) => void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { isAddon: v } }), v ? 'Группа доступна в карточках' : 'Группа убрана из карточек')}
+              />
+              <Check
+                checked={Number(g.minSelect ?? 0) > 0}
+                label="Обязательно выбрать"
+                onChange={(v) => void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { minSelect: v ? 1 : 0 } }), 'Правило сохранено')}
+              />
+              <Field label="Макс. разных">
+                <Input type="number" min={1} defaultValue={g.maxSelect ?? 1} className="w-20"
+                  onBlur={(e) => {
+                    const maxSelect = Math.max(1, Number(e.target.value) || 1)
+                    if (maxSelect !== (g.maxSelect ?? 1)) void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { maxSelect } }), 'Лимит сохранён')
+                  }} />
+              </Field>
+              <span className="text-[12px] text-ink-secondary">{Number(g.goods ?? 0)} добавок</span>
+            </div>
           </div>
         ))}
       </div>

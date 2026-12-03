@@ -590,6 +590,8 @@ function withZeroDefaults(schemeId: number, list: CatalogTopping[]): CatalogTopp
   for (const [key, label, n] of spec) {
     const inGroup = list.filter((x) => x.groupKey === key)
     if (!inGroup.length || inGroup.some((x) => x.zeroOption)) continue
+    // Обязательная группа («выберите сироп») не получает автоматический «Без сиропа».
+    if (inGroup.some((x) => x.required)) continue
     const hasDefault = inGroup.some((x) => x.isDefault)
     list.unshift({
       id: -(schemeId * 10 + n), productId: null, name: label, price: 0, priceRub: 0, groupKey: key,

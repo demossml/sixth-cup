@@ -325,7 +325,8 @@ export function buildProductConfiguration(
             groupKey: t.groupKey,
             evotorUuid: t.evotorUuid,
             priceRub: t.priceRub,
-            required: false,
+            // Группа может быть обязательной («выберите сироп»): флаг приходит из справочника групп.
+            required: !!t.required,
             maxCount: t.maxCount,
             isDefault: t.isDefault,
             zeroOption: t.zeroOption,

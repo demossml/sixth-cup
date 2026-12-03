@@ -15,6 +15,12 @@ export type AddonGroup = {
   goods?: number
   /** Подпись zero-option группы («Без сиропа»); пусто — zero-option не создаётся. */
   zeroLabel?: string | null
+  /** Группа участвует в схемах добавок (0 — просто справочник, в карточке не появляется). */
+  isAddon?: number | boolean
+  /** 1 = «обязательно выбрать» (нельзя без добавки из группы). */
+  minSelect?: number
+  /** Максимум разных добавок из группы. */
+  maxSelect?: number
 }
 
 /** Fallback до ответа `/admin/addon-groups/all`: те же ключи, что отдаёт backend. */

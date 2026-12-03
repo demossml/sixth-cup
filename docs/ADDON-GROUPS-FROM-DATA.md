@@ -41,9 +41,21 @@
 | надо заполнять «Схему добавок» | поставил галку — все добавки группы в карточке |
 | «Сахар 0 позиций» | пустые группы показываются как «нет добавок в группе» и не отмечаются |
 
+## Параметры группы (как «группы модификаторов» в iiko)
+
+| Поле | Что значит |
+|---|---|
+| `is_addon` | группа участвует в схемах добавок; `0` — просто справочник, в карточке её нет |
+| `min_select` | `1` — «обязательно выбрать» (без автоматического «Без …») |
+| `max_select` | максимум разных добавок из группы |
+| `zero_label` | подпись нулевого варианта («Без сиропа», «Обычное молоко») |
+| `sort_order` | порядок секций слева→направо в карточке, PWA и на кассе |
+
+Подробнее — [ADDON-GROUPS-IIKO-ANALOGY.md](./ADDON-GROUPS-IIKO-ANALOGY.md).
+
 ## API
 
-- `GET /api/admin/addon-groups/all` → `{ key, label, sortOrder, active, selectionMode, iconKey, zeroLabel, goods }`
+- `GET /api/admin/addon-groups/all` → `{ key, label, sortOrder, active, selectionMode, iconKey, zeroLabel, isAddon, minSelect, maxSelect, goods }`
 - `POST /api/admin/addon-groups` `{ label, key?, zeroLabel? }`
 - `PATCH /api/admin/addon-groups/:key` `{ label?, sortOrder?, active?, selectionMode?, iconKey?, zeroLabel? }`
 - `DELETE /api/admin/addon-groups/:key` (непустая → 409)

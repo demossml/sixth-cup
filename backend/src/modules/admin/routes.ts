@@ -1635,6 +1635,7 @@ export const adminRoutes = new Hono()
         `SELECT g.key, g.label, g.sort_order AS sortOrder, g.active,
                 g.selection_mode AS selectionMode, g.icon_key AS iconKey,
                 g.zero_label AS zeroLabel,
+                g.is_addon AS isAddon, g.min_select AS minSelect, g.max_select AS maxSelect,
                 (SELECT COUNT(*) FROM modifiers m WHERE lower(m.group_key)=g.key AND m.available=1) AS goods
            FROM addon_groups g ORDER BY g.sort_order, g.key`,
       )
@@ -1655,11 +1656,18 @@ export const adminRoutes = new Hono()
     iconKey: z.enum(['Coffee', 'CupSoda', 'Milk', 'Leaf', 'Croissant', 'Sparkles']).optional(),
     /** Подпись zero-option группы («Без сиропа»). Пусто — zero-option не создаётся. */
     zeroLabel: z.string().max(60).nullable().optional(),
+    /** Группа участвует в схемах добавок (иначе — просто справочник). */
+    isAddon: z.boolean().optional(),
+    /** 1 = «обязательно выбрать» (нельзя без добавки из группы). */
+    minSelect: z.number().int().min(0).max(99).optional(),
+    /** Максимум разных добавок из группы. */
+    maxSelect: z.number().int().min(1).max(99).optional(),
   })), (c) => {
     const key = c.req.param('key')
     const cur = db.prepare(
       `SELECT key, label, sort_order AS sortOrder, active,
-              selection_mode AS selectionMode, icon_key AS iconKey, zero_label AS zeroLabel
+              selection_mode AS selectionMode, icon_key AS iconKey, zero_label AS zeroLabel,
+              is_addon AS isAddon, min_select AS minSelect, max_select AS maxSelect
          FROM addon_groups WHERE key=?`,
     ).get(key) as {
       key: string
@@ -1669,12 +1677,16 @@ export const adminRoutes = new Hono()
       selectionMode: 'single' | 'multiple'
       iconKey: string
       zeroLabel: string | null
+      isAddon: number
+      minSelect: number
+      maxSelect: number
     } | undefined
     if (!cur) throw bad('Addon group not found', 404)
     const p = c.req.valid('json')
     db.prepare(
       `UPDATE addon_groups
-          SET label=?, sort_order=?, active=?, selection_mode=?, icon_key=?, zero_label=?
+          SET label=?, sort_order=?, active=?, selection_mode=?, icon_key=?, zero_label=?,
+              is_addon=?, min_select=?, max_select=?
         WHERE key=?`,
     ).run(
       p.label ?? cur.label,
@@ -1682,7 +1694,10 @@ export const adminRoutes = new Hono()
       p.active !== undefined ? (p.active ? 1 : 0) : cur.active,
       p.selectionMode ?? cur.selectionMode,
       p.iconKey ?? cur.iconKey,
-      p.zeroLabel !== undefined ? (p.zeroLabel || null) : (cur as { zeroLabel?: string | null }).zeroLabel ?? null,
+      p.zeroLabel !== undefined ? (p.zeroLabel || null) : cur.zeroLabel ?? null,
+      p.isAddon !== undefined ? (p.isAddon ? 1 : 0) : cur.isAddon,
+      p.minSelect ?? cur.minSelect,
+      p.maxSelect ?? cur.maxSelect,
       key,
     )
     return c.json({ ok: true })
@@ -1699,6 +1714,9 @@ export const adminRoutes = new Hono()
     selectionMode: z.enum(['single', 'multiple']).optional(),
     iconKey: z.enum(['Coffee', 'CupSoda', 'Milk', 'Leaf', 'Croissant', 'Sparkles']).optional(),
     zeroLabel: z.string().max(60).nullable().optional(),
+    isAddon: z.boolean().optional(),
+    minSelect: z.number().int().min(0).max(99).optional(),
+    maxSelect: z.number().int().min(1).max(99).optional(),
   })), (c) => {
     const p = c.req.valid('json')
     const label = p.label.trim()
@@ -1710,9 +1728,13 @@ export const adminRoutes = new Hono()
     if (exists) throw bad(`Группа с ключом «${key}» уже есть — выберите другое название`, 409)
     const next = (db.prepare('SELECT COALESCE(MAX(sort_order),0)+10 AS n FROM addon_groups').get() as { n: number }).n
     db.prepare(
-      `INSERT INTO addon_groups(key,label,sort_order,active,selection_mode,icon_key,zero_label)
-       VALUES(?,?,?,1,?,?,?)`,
-    ).run(key, label, p.sortOrder ?? Number(next), p.selectionMode ?? 'multiple', p.iconKey ?? 'Coffee', p.zeroLabel || null)
+      `INSERT INTO addon_groups(key,label,sort_order,active,selection_mode,icon_key,zero_label,
+                                is_addon,min_select,max_select)
+       VALUES(?,?,?,1,?,?,?,?,?,?)`,
+    ).run(
+      key, label, p.sortOrder ?? Number(next), p.selectionMode ?? 'multiple', p.iconKey ?? 'Coffee',
+      p.zeroLabel || null, p.isAddon === false ? 0 : 1, p.minSelect ?? 0, p.maxSelect ?? 2,
+    )
     return c.json({ key }, 201)
   })
 
@@ -1802,6 +1824,10 @@ export const adminRoutes = new Hono()
     for (const raw of body.groups) {
       const key = normalizeAddonGroupKey(raw)
       if (known && !known.has(key)) throw bad(`Неизвестная группа добавки: ${raw}`, 400)
+      const meta = db.prepare('SELECT is_addon AS isAddon FROM addon_groups WHERE key=?').get(key) as
+        | { isAddon: number }
+        | undefined
+      if (meta && Number(meta.isAddon) === 0) throw bad(`Группа «${raw}» не используется как добавка`, 400)
       if (!groups.includes(key)) groups.push(key)
     }
     let result: { schemeId: number; cloned: boolean } | null = null
