@@ -6,6 +6,15 @@
 html, body, #root {
   min-height: 100%;
 }
+
+/* PWA работает как мобильное приложение: pinch-zoom и выделение не изменяют UI. */
+html,
+body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 /* Desktop: колонка приложения на белом поле без серых полей */
 #root {
   isolation: isolate;

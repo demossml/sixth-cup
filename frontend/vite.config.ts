@@ -21,9 +21,11 @@ export default defineConfig({
         short_name: '6.7 Coffee',
         lang: 'ru',
         display: 'standalone',
+        display_override: ['standalone', 'fullscreen', 'minimal-ui'],
+        orientation: 'portrait',
         start_url: '/',
-        background_color: '#FFFFFF',
-        theme_color: '#0B4A8D',
+        background_color: '#F2F7F8',
+        theme_color: '#F2F7F8',
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
