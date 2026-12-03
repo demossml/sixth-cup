@@ -9,6 +9,8 @@ import { FIELD_LABEL, filterProducts, showChangeValue, sortProducts, syncState, 
 import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
+import { ADDON_GROUPS_FALLBACK, type AddonGroup } from '../lib/addonScheme'
+import { MILK_GROUP, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
@@ -46,6 +48,20 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const [clearMedia, setClearMedia] = useState(false)
   // Фото группы нужно только когда карточка открыта: лишний запрос на списке не делаем.
   const groupsApi = useApi<{ groups: { id: number; name: string; imageUrl: string | null }[] }>(draft ? '/product-groups' : null)
+  // Справочник групп опций — единственный источник подписей для галок.
+  const optionGroupsApi = useApi<{ groups: AddonGroup[] }>(draft ? '/addon-groups/all' : null)
+  const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups?.length ? optionGroupsApi.data.groups : ADDON_GROUPS_FALLBACK
+  /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
+  const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
+  /** Все ключи в порядке UI: молоко первым, дальше справочник. */
+  const groupChoices = useMemo(
+    () => [
+      { key: MILK_GROUP, label: 'Молоко', active: true },
+      ...optionGroups.map((g) => ({ key: g.key, label: g.label, active: g.active })),
+    ],
+    [optionGroups],
+  )
+  const allGroupKeys = groupChoices.map((g) => g.key)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
   const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
     Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])),
@@ -70,6 +86,7 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     setClearMedia(false)
     setGroupId(draft?.groupId ?? null)
     setVolumePrices(Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])))
+    setVisibleGroups(parseVisibleGroups(draft?.visibleAddonGroups))
     // Размеры берём из уже загруженного списка: они обычные товары этой же группы.
     setVariants(
       draft?.groupId
@@ -208,6 +225,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             milkSchemeId: d.milkSchemeId ?? null,
             choiceSchemeId: d.choiceSchemeId ?? null,
             volumeSchemeId: d.volumeSchemeId ?? null,
+            // Группы опций раскладываются на все размеры карточки (null — все группы).
+            visibleAddonGroups: visibleGroups,
             volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
             countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
             tax: d.tax || undefined, measure: d.measure || undefined,
@@ -238,7 +257,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
           ...((mediaDirty && !clearMedia && d.imageUrl) || (!d.id && d.imageUrl) ? { imageUrl: d.imageUrl } : {}),
           sortOrder: d.sortOrder ?? 0, modifierSchemeId: d.modifierSchemeId ?? null, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
-          volumeSchemeId: d.volumeSchemeId ?? null, volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
+          volumeSchemeId: d.volumeSchemeId ?? null, visibleAddonGroups: visibleGroups,
+          volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
           countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
           sizeValue: d.sizeValue ?? null, sizeUnit: d.sizeValue ? (d.sizeUnit ?? 'g') : null, calories: d.calories ?? null,
@@ -479,6 +499,32 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           <option value="">Без обязательного выбора</option>
           {choiceSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.active ? '' : ' (выключена)'}</option>)}
         </Select>
+      </Field>
+      <Field
+        label="Группы в карточке"
+        hint="В меню и на кассе будут только отмеченные группы; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
+      >
+        <div className="rounded-xl border border-line px-3">
+          {groupChoices.map((g) => (
+            <Check
+              key={g.key}
+              checked={isGroupChecked(visibleGroups, g.key)}
+              onChange={() => setVisibleGroups(toggleGroup(visibleGroups, g.key, allGroupKeys))}
+              label={(
+                <span>
+                  {g.label}
+                  {g.active ? null : <span className="ml-1 text-[12px] text-ink-secondary">(группа выключена в разделе «Группы»)</span>}
+                </span>
+              )}
+            />
+          ))}
+          {visibleGroups != null && (
+            <p className="pb-2 text-[12px] text-ink-secondary">
+              Показаны {groupChoices.filter((g) => visibleGroups.includes(g.key)).length} из {groupChoices.length}.
+              <button type="button" className="ml-2 underline" onClick={() => setVisibleGroups(null)}>Показать все</button>
+            </p>
+          )}
+        </div>
       </Field>
       <Field label="Вес или объём" hint="Необязательно. Гость видит на карточке меню, например «250 мл».">
         <div className="flex gap-2">

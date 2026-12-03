@@ -103,6 +103,13 @@ export type Product = {
   volumeSchemeId?: number | null
   /** Цены объёмов этой карточки: itemId → цена в рублях. */
   volumePrices?: { itemId: number; price: number }[]
+  /**
+   * Какие группы опций показывать в карточке (`milk` + ключи `addon_groups`).
+   * `null` — все группы (легаси).
+   */
+  visibleAddonGroups?: string | null
+  /** Настройка карточки с размерами — фолбэк для SKU без своего значения. */
+  groupVisibleAddonGroups?: string | null
   recipeText: string | null
   recipeCostRub: number | null
   recipeSeconds: number | null
@@ -144,6 +151,8 @@ export type ProductGroup = {
   categoryId: number | null
   description: string | null
   modifierSchemeId: number | null
+  /** Группы опций карточки (`null` — все); раскладывается на все размеры. */
+  visibleAddonGroups?: string | null
   countsAsCup: number | null
   freeEligible: number | null
   sortOrder: number

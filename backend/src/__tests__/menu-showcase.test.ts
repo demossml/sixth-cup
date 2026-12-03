@@ -189,9 +189,11 @@ describe('B: гостевой конфиг товара', () => {
     expect(atStore.milk?.options.find((option) => option.label === 'Кокосовое')?.available).toBe(true)
     expect(atStore.addons?.flatMap((group) => group.options).find((option) => option.name === toppingName)?.available).toBe(true)
 
+    // Другая точка: платные варианты не продаются → их нет в ответе (бесплатное молоко и zero остаются).
     const otherStore = guestMenuConfig(db, drink, `${storeUuid}-other`)!
-    expect(otherStore.milk?.options.find((option) => option.label === 'Кокосовое')?.available).toBe(false)
-    expect(otherStore.addons?.flatMap((group) => group.options).find((option) => option.name === toppingName)?.available).toBe(false)
+    expect(otherStore.milk?.options.find((option) => option.label === 'Кокосовое')).toBeUndefined()
+    expect(otherStore.milk?.options.some((option) => option.priceRub === 0)).toBe(true)
+    expect(otherStore.addons?.flatMap((group) => group.options).find((option) => option.name === toppingName)).toBeUndefined()
   })
 
   it('обязательный выбор без цены и добавки с лимитом количества', async () => {

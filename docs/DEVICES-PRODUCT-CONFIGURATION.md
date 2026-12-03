@@ -97,6 +97,9 @@ X-Evotor-Device-UUID: {deviceUuid}
 | `additions.required` | всегда `false`: кассир может не выбрать ни одной добавки |
 | `configErrors[]` | **массив строк**: `links`, `milk_scheme_empty` (см. §5) |
 
+Состав `options` уже отфильтрован: опции вне отмеченных на карточке групп и позиции,
+которые нельзя продать на точке, в ответ не попадают (см. `docs/OPTION-GROUPS-VISIBILITY.md`).
+
 Нулевое молоко (`isFree: true`) показывается в окне, но **не создаёт позицию в чеке**.
 Платное (`sendToReceipt: true`) пробивается отдельной позицией по своему `evotorUuid`.
 

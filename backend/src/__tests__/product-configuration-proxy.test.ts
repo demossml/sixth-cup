@@ -292,7 +292,7 @@ describe('молоко', () => {
     expect(block.options[1]).toMatchObject({ label: 'Кокосовое молоко', sendToReceipt: true, evotorUuid: `u-oatA-${T}`, available: true })
   })
 
-  it('платное молоко без UUID точки — available=false, без подстановки чужого', async () => {
+  it('платное молоко без UUID точки не отдаётся (чужой uuid не подставляется)', async () => {
     const oat = await mkProduct('Овсяное-2', 60)
     link(oat, STORE_A, `u-oatA2-${T}`)
     const scheme = await mkMilkScheme(oat)
@@ -301,7 +301,10 @@ describe('молоко', () => {
     await adm('POST', '/products', { id, name: `Капучино-безмолока-${T}`, price: 250, milkSchemeId: scheme })
 
     const b = await config_of(id, STORE_B)
-    expect(b.j.milk.byProductId[String(id)].options[1]).toMatchObject({ evotorUuid: null, available: false, notReadyReason: 'no_evotor_uuid' })
+    const options = b.j.milk.byProductId[String(id)].options as any[]
+    // Платное молоко без uuid пробить нельзя — в ответе только бесплатный вариант.
+    expect(options.some((o) => o.sendToReceipt)).toBe(false)
+    expect(options.find((o) => o.isFree)).toBeTruthy()
   })
 
   it('неактивная схема не выдаётся как действующая', async () => {
@@ -361,7 +364,7 @@ describe('добавки', () => {
     expect(block.options.find((o: any) => !o.zeroOption)).toMatchObject({ evotorUuid: `u-syrupA-${T}`, priceRub: 40, maxCount: 2, sendToReceipt: true })
   })
 
-  it('нет UUID у платной добавки — available=false, zero остаётся доступным', async () => {
+  it('нет UUID у платной добавки — её нет в ответе, zero остаётся', async () => {
     const syrup = await mkProduct('Сироп-без-uuid', 40)
     const scheme = await mkAddonScheme(syrup)
     const id = await mkProduct('Капучино-без-uuid')
@@ -369,8 +372,7 @@ describe('добавки', () => {
     await adm('POST', '/products', { id, name: `Капучино-без-uuid-${T}`, price: 250, modifierSchemeId: scheme })
 
     const block = (await config_of(id, STORE_A)).j.additions.byProductId[String(id)]
-    const paid = block.options.find((o: any) => !o.zeroOption)
-    expect(paid).toMatchObject({ evotorUuid: null, available: false })
+    expect(block.options.some((o: any) => !o.zeroOption)).toBe(false)
     const zero = block.options.find((o: any) => o.zeroOption)
     expect(zero).toMatchObject({ available: true, evotorUuid: null, sendToReceipt: false })
   })
@@ -384,7 +386,8 @@ describe('добавки', () => {
     await adm('POST', '/products', { id, name: `Капучино-чужая-точка-${T}`, price: 250, modifierSchemeId: scheme })
 
     const block = (await config_of(id, STORE_A)).j.additions.byProductId[String(id)]
-    expect(block.options.find((o: any) => !o.zeroOption).evotorUuid).toBeNull()
+    // uuid соседней точки не подставляется: платной опции просто нет.
+    expect(block.options.filter((o: any) => !o.zeroOption)).toEqual([])
   })
 })
 
@@ -481,8 +484,9 @@ describe('сквозной сценарий: админка → схема → �
     // платные позиции получают UUID своей точки
     expect(a.j.milk.byProductId[String(rows[0].id)].options.find((o: any) => o.sendToReceipt).evotorUuid).toBe(`u-oatA-${T}`)
     expect(b.j.additions.byProductId[String(rows[0].id)].options.find((o: any) => !o.zeroOption).evotorUuid).toBe(`u-syrupB-${T}`)
-    // третья точка: платные позиции недоступны
-    expect(c.j.milk.byProductId[String(rows[0].id)].options.find((o: any) => o.sendToReceipt).available).toBe(false)
+    // третья точка: платных позиций нет в ответе (бесплатное молоко остаётся)
+    expect(c.j.milk.byProductId[String(rows[0].id)].options.some((o: any) => o.sendToReceipt)).toBe(false)
+    expect(c.j.milk.byProductId[String(rows[0].id)].options.some((o: any) => o.isFree)).toBe(true)
   })
 })
 

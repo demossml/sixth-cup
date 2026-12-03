@@ -150,7 +150,7 @@ describe('каталог добавок: регрессии F и J', () => {
     expect(t).toMatchObject({ required: true, maxCount: 3 })
   })
 
-  it('недоступный товар добавки (available=0) помечается как недоступный для кассы', async () => {
+  it('недоступный товар добавки (available=0) не попадает в toppings кассы', async () => {
     const cat = ensureAddonsCategory(db)
     const off = makeProduct({ name: 'Отключённый-' + T, price: 20, categoryId: cat, available: 0 })
     linkStore(off, 'u-off-' + T)
@@ -159,6 +159,6 @@ describe('каталог добавок: регрессии F и J', () => {
     const drink = makeProduct({ name: 'Флэт-' + T, price: 220, schemeId: scheme })
 
     const t = toppingsOf(await catalog(), drink).find((x) => x.name === 'Отключённый-' + T)
-    expect(t).toMatchObject({ available: false })
+    expect(t).toBeUndefined()
   })
 })

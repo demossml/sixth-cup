@@ -113,9 +113,9 @@ describe('один вход: админ вводит добавки → касс
     const j = await catalog()
     const p = j.products.find((x: any) => x.id === raf)
     const tops = p.toppings as any[]
+    // Платные опции до выгрузки на точку не отдаются кассе вовсе (не серым, не disabled).
     const paid = tops.filter((t) => !t.zeroOption)
-    expect(paid.length).toBe(3)
-    expect(paid.every((t) => t.evotorUuid === null && t.available === false)).toBe(true) // ещё не выгружено в Эвотор
+    expect(paid.length).toBe(0)
     const zeros = tops.filter((t) => t.zeroOption)
     // Молока в схеме добавок больше нет: единственный zero — «Без сиропа».
     expect(zeros.map((z) => [z.groupKey, z.name, z.isDefault]).sort()).toEqual([['syrup', 'Без сиропа', true]])

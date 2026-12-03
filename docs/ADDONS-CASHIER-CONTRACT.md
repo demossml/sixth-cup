@@ -12,7 +12,8 @@ Topping fields: `id`, `productId`, `name`, `price`, `priceRub`, `groupKey` (`syr
 Rules:
 - Group by `groupKey`; syrup/sugar = single-select; preselect `isDefault`.
 - `zeroOption` → do not add receipt line.
-- Paid without `evotorUuid` → disabled.
+- Paid without `evotorUuid` (или выключенная позиция) → **не приходит в ответе**: сервер отдаёт
+  только продаваемые опции. Клиент не рисует серое (см. `docs/OPTION-GROUPS-VISIBILITY.md`).
 - **Блок добавок необязателен**: кассир может подтвердить продажу без единой добавки
   (`additions.required = false` в конфигурации карточки).
 - Receipt: size variant UUID + paid toppings with UUID only.

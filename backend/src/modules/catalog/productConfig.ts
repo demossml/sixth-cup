@@ -17,6 +17,7 @@ import type Database from 'better-sqlite3'
 import { buildCatalogToppings, effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { ensureMilkSchemeSchema, milkForProduct } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
+import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
 
 export const PRODUCT_CONFIG_SCHEMA_VERSION = 1
 
@@ -244,13 +245,19 @@ export function buildProductConfiguration(
   let hasAddons = false
 
   for (const sku of skus) {
+    // Группы, отмеченные галками на карточке: null — все группы (легаси).
+    const visible = effectiveVisibleGroups(db, sku.id)
+    const milkEnabled = isGroupVisible(visible, MILK_GROUP_KEY)
+
     // Молоко: только собственное назначение SKU (наследования от группы нет по модели БД).
-    if (sku.milkSchemeId == null) {
+    if (sku.milkSchemeId == null || !milkEnabled) {
       // Ключ присутствует у каждого объёма: пустые options = схемы нет (касса блок не рисует).
+      // Галка «Молоко» снята — секции нет и выбор не обязателен.
       milkBySku[String(sku.id)] = { schemeId: null, options: [] }
     } else {
       milkRequired = true
-      const options = milkForProduct(db, Number(sku.milkSchemeId), uuidByProduct)
+      // Варианты без uuid на точке касса пробить не сможет — их не отдаём.
+      const options = filterMilkOptions(milkForProduct(db, Number(sku.milkSchemeId), uuidByProduct), { visible })
       if (!options.length) {
         milkBySku[String(sku.id)] = { schemeId: Number(sku.milkSchemeId), options: [], error: 'empty_scheme' }
         errorCodes.add('milk_scheme_empty')
@@ -298,7 +305,12 @@ export function buildProductConfiguration(
     if (schemeId == null) {
       addonsBySku[String(sku.id)] = { schemeId: null, options: [] }
     } else {
-      const toppings = buildCatalogToppings(db, schemeId, uuidByProduct)
+      // Только группы в галках и только то, что продаётся на этой точке.
+      const toppings = filterToppings(buildCatalogToppings(db, schemeId, uuidByProduct), {
+        channel: 'devices',
+        visible,
+        uuidByProduct,
+      })
       if (!toppings.length) {
         addonsBySku[String(sku.id)] = { schemeId, options: [] }
       } else {

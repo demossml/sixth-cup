@@ -138,17 +138,16 @@ describe('назначение схемы товару и каталог', () =>
     expect(b.milk[1].evotorUuid).toBe(`coconut-B-${T}`)
   })
 
-  it('платное молоко без UUID на точке помечается недоступным, а не подменяется', async () => {
+  it('платное молоко без UUID на точке не отдаётся, а не подменяется', async () => {
     const paid = await mkProduct('Кокос-7', 60) // ни одной связи
     const scheme = await mkScheme(paid)
     const drink = await mkProduct('Капучино-nouuid')
     await adm('POST', '/products', { id: drink, name: `Капучино-nouuid-${T}`, price: 250, icon: 'Coffee', available: true, milkSchemeId: scheme.id })
 
     const p = (await catalog(STORE)).products.find((x: any) => x.id === drink)
-    const paidVariant = p.milk.find((v: any) => v.sendToReceipt)
-    expect(paidVariant.evotorUuid).toBeNull()
-    expect(paidVariant.available).toBe(false)
-    expect(paidVariant.notReadyReason).toBe('no_evotor_uuid')
+    // Пробить платное молоко без uuid нельзя — касса его не получает; бесплатное остаётся.
+    expect(p.milk.filter((v: any) => v.sendToReceipt)).toEqual([])
+    expect(p.milk.find((v: any) => v.isFree)).toMatchObject({ available: true, evotorUuid: null })
   })
 
   it('снятие назначения (milkSchemeId: null) очищает схему', async () => {
@@ -169,7 +168,9 @@ describe('назначение схемы товару и каталог', () =>
     await adm('POST', '/products', { id: drink, name: `Капучино-mix-${T}`, price: 250, icon: 'Coffee', available: true, milkSchemeId: scheme.id })
     const p = (await catalog(STORE)).products.find((x: any) => x.id === drink)
     expect(p.toppings).toEqual([]) // схема добавок не назначена
-    expect(p.milk).toHaveLength(2)
+    // Платное молоко без uuid на точке не отдаётся; в блоке только бесплатный вариант.
+    expect(p.milk).toHaveLength(1)
+    expect(p.milk[0]).toMatchObject({ isFree: true })
   })
 })
 

@@ -158,11 +158,11 @@ describe('STEP-B2: uuid добавок строго по точке из зап�
     expect(milkA).toMatchObject({ evotorUuid: 'milk-A', available: true })
     expect(milkB).toMatchObject({ evotorUuid: 'milk-B', available: true })
 
+    // Точка без связи: платную добавку пробить нельзя → её нет в ответе (zero остаётся).
     const c = find(await catalog(STORE_EMPTY), 'SrvA-капучино')
-    const milkC = (c.toppings as any[]).find((t) => t.groupKey === 'syrup' && !t.zeroOption)
-    expect(milkC.evotorUuid).toBeNull()
-    expect(milkC.available).toBe(false)
-    expect(milkC.notReadyReason).toBe('no_evotor_uuid')
+    const paidC = (c.toppings as any[]).filter((t) => t.groupKey === 'syrup' && !t.zeroOption)
+    expect(paidC).toEqual([])
+    expect((c.toppings as any[]).some((t) => t.zeroOption)).toBe(true)
   })
 
   it('zeroOption не требует uuid и всегда доступна', async () => {

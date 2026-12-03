@@ -24,6 +24,7 @@ import {
   saveChoiceScheme,
 } from '../catalog/choiceScheme'
 import { catalogReadiness, cardReadiness } from '../catalog/readiness'
+import { serializeVisibleGroups } from '../catalog/visibleAddonGroups'
 import { getPreorderSettings, hasStorePreorderSettings, setPreorderSettings } from '../../lib/preorderSettings'
 import {
   ensurePreorderTables,
@@ -1043,9 +1044,12 @@ export const adminRoutes = new Hono()
              p.group_id AS groupId, p.variant_label AS variantLabel, p.variant_sort AS variantSort,
              p.milk_scheme_id AS milkSchemeId,
              p.choice_scheme_id AS choiceSchemeId,
-             p.volume_scheme_id AS volumeSchemeId
+             p.volume_scheme_id AS volumeSchemeId,
+             p.visible_addon_groups AS visibleAddonGroups,
+             g.visible_addon_groups AS groupVisibleAddonGroups
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN product_groups g ON g.id = p.group_id
       ORDER BY p.sort_order, p.id
     `).all() as Record<string, unknown>[]
     const links = db.prepare(`
@@ -1107,6 +1111,11 @@ export const adminRoutes = new Hono()
     choiceSchemeId: z.number().int().positive().nullable().optional(),
     /** Схема объёмов — третье независимое назначение (шаблон объёмов). */
     volumeSchemeId: z.number().int().positive().nullable().optional(),
+    /**
+     * Какие группы опций показывать в карточке (PWA и касса).
+     * undefined — не трогать, null — все группы (легаси), массив — только эти ключи.
+     */
+    visibleAddonGroups: z.array(z.string().min(1).max(32)).max(20).nullable().optional(),
     /** Цены объёмов для этого товара: itemId — объём из назначенной схемы. */
     volumePrices: z
       .array(z.object({ itemId: z.number().int().positive(), price: z.number().int().min(0) }))
@@ -1175,7 +1184,9 @@ export const adminRoutes = new Hono()
           -- и для схемы выбора без цены
           choice_scheme_id=CASE WHEN ?=1 THEN ? ELSE choice_scheme_id END,
           -- то же правило для схемы объёмов
-          volume_scheme_id=CASE WHEN ?=1 THEN ? ELSE volume_scheme_id END
+          volume_scheme_id=CASE WHEN ?=1 THEN ? ELSE volume_scheme_id END,
+          -- группы опций на карточке: undefined = не трогать, null = все группы
+          visible_addon_groups=CASE WHEN ?=1 THEN ? ELSE visible_addon_groups END
         WHERE id=?
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
@@ -1205,6 +1216,8 @@ export const adminRoutes = new Hono()
         p.choiceSchemeId ?? null,
         p.volumeSchemeId === undefined ? 0 : 1,
         p.volumeSchemeId ?? null,
+        p.visibleAddonGroups === undefined ? 0 : 1,
+        serializeVisibleGroups(p.visibleAddonGroups),
         p.id
       )
     } else {
@@ -1214,8 +1227,8 @@ export const adminRoutes = new Hono()
       db.prepare(`
         INSERT INTO products(name,price,icon,available,description,category_id,image_url,sort_order,created_at,updated_at,
           modifier_scheme_id,recipe_text,recipe_cost_rub,recipe_seconds,counts_as_cup,free_eligible,tax,measure,cost_price_kopecks,season_start_at,season_end_at,evotor_extra_json,catalog_source,size_value,size_unit,calories,milk_scheme_id,volume_scheme_id,choice_scheme_id,
-          protein_g,fat_g,carbs_g,is_popular,badge,caffeine_mg,is_decaf,media_type,video_url,poster_url)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          protein_g,fat_g,carbs_g,is_popular,badge,caffeine_mg,is_decaf,media_type,video_url,poster_url,visible_addon_groups)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
         p.description ?? null, p.categoryId ?? null, p.imageUrl ?? null,
@@ -1231,7 +1244,8 @@ export const adminRoutes = new Hono()
         p.isPopular ? 1 : 0, p.badge ?? null,
         p.caffeineMg ?? null,
         p.isDecaf ? 1 : 0,
-        p.mediaType ?? 'image', p.videoUrl ?? null, p.posterUrl ?? null
+        p.mediaType ?? 'image', p.videoUrl ?? null, p.posterUrl ?? null,
+        serializeVisibleGroups(p.visibleAddonGroups)
       )
     }
     const productId = p.id ?? (db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id
@@ -1281,7 +1295,8 @@ export const adminRoutes = new Hono()
     const groups = db.prepare(`
       SELECT id, name, image_url AS imageUrl, category_id AS categoryId, description,
              modifier_scheme_id AS modifierSchemeId, counts_as_cup AS countsAsCup,
-             free_eligible AS freeEligible, sort_order AS sortOrder
+             free_eligible AS freeEligible, sort_order AS sortOrder,
+             visible_addon_groups AS visibleAddonGroups
       FROM product_groups ORDER BY sort_order, id
     `).all() as Record<string, unknown>[]
     const rows = db.prepare(`
@@ -1318,6 +1333,11 @@ export const adminRoutes = new Hono()
     choiceSchemeId: z.number().int().positive().nullable().optional(),
     /** Схема объёмов — шаблон, общий для карточки. */
     volumeSchemeId: z.number().int().positive().nullable().optional(),
+    /**
+     * Группы опций карточки: раскладываются на все размеры (как схема молока).
+     * undefined — не трогать, null — все группы.
+     */
+    visibleAddonGroups: z.array(z.string().min(1).max(32)).max(20).nullable().optional(),
     volumePrices: z.array(z.object({ itemId: z.number().int().positive(), price: z.number().int().min(0) })).max(20).optional(),
     countsAsCup: z.boolean().optional(),
     freeEligible: z.boolean().optional(),
@@ -1351,7 +1371,9 @@ export const adminRoutes = new Hono()
           -- Пусто/null без флага = «не трогать»: правка названия/цен не стирает фото карточки.
           image_url=CASE WHEN ?=1 THEN ? WHEN ?=2 THEN NULL ELSE image_url END,
           category_id=?, description=?,
-          modifier_scheme_id=?, counts_as_cup=?, free_eligible=?, sort_order=?, updated_at=?
+          modifier_scheme_id=?, counts_as_cup=?, free_eligible=?, sort_order=?, updated_at=?,
+          -- undefined = не трогать, null = все группы
+          visible_addon_groups=CASE WHEN ?=1 THEN ? ELSE visible_addon_groups END
         WHERE id=?
       `).run(
         p.name,
@@ -1360,19 +1382,23 @@ export const adminRoutes = new Hono()
         p.modifierSchemeId ?? null,
         p.countsAsCup === undefined ? null : (p.countsAsCup ? 1 : 0),
         p.freeEligible === undefined ? null : (p.freeEligible ? 1 : 0),
-        p.sortOrder, t, groupId,
+        p.sortOrder, t,
+        p.visibleAddonGroups === undefined ? 0 : 1,
+        serializeVisibleGroups(p.visibleAddonGroups),
+        groupId,
       )
     } else {
       db.prepare(`
         INSERT INTO product_groups(name, image_url, category_id, description, modifier_scheme_id,
-          counts_as_cup, free_eligible, sort_order, created_at, updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)
+          counts_as_cup, free_eligible, sort_order, created_at, updated_at, visible_addon_groups)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)
       `).run(
         p.name, p.imageUrl ?? null, p.categoryId ?? null, p.description ?? null,
         p.modifierSchemeId ?? null,
         p.countsAsCup === undefined ? null : (p.countsAsCup ? 1 : 0),
         p.freeEligible === undefined ? null : (p.freeEligible ? 1 : 0),
         p.sortOrder, t, t,
+        serializeVisibleGroups(p.visibleAddonGroups),
       )
       groupId = (db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id
     }
@@ -1404,6 +1430,8 @@ export const adminRoutes = new Hono()
             milk_scheme_id=CASE WHEN ?=1 THEN ? ELSE milk_scheme_id END,
             choice_scheme_id=CASE WHEN ?=1 THEN ? ELSE choice_scheme_id END,
             volume_scheme_id=CASE WHEN ?=1 THEN ? ELSE volume_scheme_id END,
+            -- Группы опций карточки раскладываем на все размеры (как схему молока).
+            visible_addon_groups=CASE WHEN ?=1 THEN ? ELSE visible_addon_groups END,
             catalog_source='SIXTH_CUP'
           WHERE id=?
         `).run(
@@ -1415,6 +1443,7 @@ export const adminRoutes = new Hono()
           p.milkSchemeId === undefined ? 0 : 1, p.milkSchemeId ?? null,
           p.choiceSchemeId === undefined ? 0 : 1, p.choiceSchemeId ?? null,
           p.volumeSchemeId === undefined ? 0 : 1, p.volumeSchemeId ?? null,
+          p.visibleAddonGroups === undefined ? 0 : 1, serializeVisibleGroups(p.visibleAddonGroups),
           v.id,
         )
         saveProductVolumePrices(db, Number(v.id), p.volumeSchemeId ?? null, p.volumePrices)
@@ -1424,14 +1453,15 @@ export const adminRoutes = new Hono()
           INSERT INTO products(name,price,icon,available,description,category_id,image_url,sort_order,
             created_at,updated_at,modifier_scheme_id,counts_as_cup,free_eligible,tax,measure,
             size_value,size_unit,calories,group_id,variant_label,variant_sort,catalog_source,
-            milk_scheme_id,volume_scheme_id,choice_scheme_id)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?)
+            milk_scheme_id,volume_scheme_id,choice_scheme_id,visible_addon_groups)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?)
         `).run(
           name, v.price, p.icon, available, p.description ?? null, p.categoryId ?? null,
           p.imageUrl ?? null, p.sortOrder, t, t, p.modifierSchemeId ?? null,
           cup ?? (looksLikeDrink(name, p.icon) ? 1 : 0), free ?? 0, p.tax ?? 'NO_VAT', p.measure ?? 'шт',
           sizeValue, sizeUnit, calories, groupId, label, i,
           p.milkSchemeId ?? null, p.volumeSchemeId ?? null, p.choiceSchemeId ?? null,
+          serializeVisibleGroups(p.visibleAddonGroups),
         )
         const newId = (db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id
         saveProductVolumePrices(db, Number(newId), p.volumeSchemeId ?? null, p.volumePrices)

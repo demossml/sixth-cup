@@ -13,6 +13,7 @@
  */
 import type Database from 'better-sqlite3'
 import { buildCatalogToppings, effectiveSchemeId, ensureAddonSchemeSchema, listAddonProductIds } from './addonScheme'
+import { effectiveVisibleGroups, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
 import { ensureMilkSchemeSchema } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { ensureVolumeSchemeSchema } from './volumeScheme'
@@ -192,6 +193,8 @@ export function cardReadiness(
   let milkRequired = false
   for (const s of skus) {
     if (s.milkSchemeId == null) continue
+    // Галка «Молоко» снята — это не проблема готовности, секции просто нет.
+    if (!isGroupVisible(effectiveVisibleGroups(db, s.id), MILK_GROUP_KEY)) continue
     milkSchemeId = milkSchemeId ?? Number(s.milkSchemeId)
     const rows = db
       .prepare(
@@ -237,7 +240,10 @@ export function cardReadiness(
     const schemeId = effectiveSchemeId(db, s.modifierSchemeId, s.groupSchemeId)
     if (schemeId == null) continue
     addonSchemeId = addonSchemeId ?? schemeId
+    const visible = effectiveVisibleGroups(db, s.id)
     for (const t of buildCatalogToppings(db, schemeId, links.uuid)) {
+      // Скрытые галкой группы не должны попадать в «не готово»: это осознанная настройка.
+      if (!isGroupVisible(visible, t.groupKey)) continue
       const paid = !t.zeroOption && t.price > 0
       const ready = t.available
       if (!ready && paid) {

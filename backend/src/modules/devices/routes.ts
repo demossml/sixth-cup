@@ -9,6 +9,7 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { allowRequest } from '../../lib/rateLimit'
 import { buildCatalogToppings, effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolveAddonsCategoryIds, type CatalogTopping } from '../catalog/addonScheme'
+import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
 import { PRODUCT_CONFIG_SCHEMA_VERSION, buildProductConfiguration, pickStoreUuid } from '../catalog/productConfig'
@@ -597,7 +598,9 @@ export const deviceRoutes = new Hono<DeviceEnv>()
                p.milk_scheme_id AS milkSchemeId,
                p.choice_scheme_id AS choiceSchemeId,
                p.volume_scheme_id AS volumeSchemeId,
-               p.modifier_scheme_id AS modifierSchemeId
+               p.modifier_scheme_id AS modifierSchemeId,
+               p.visible_addon_groups AS visibleAddonGroups,
+               g.visible_addon_groups AS groupVisibleAddonGroups
         FROM products p
         LEFT JOIN product_groups g ON g.id = p.group_id
         WHERE (p.season_start_at IS NULL OR p.season_start_at<=?)
@@ -750,11 +753,14 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       ensureMilkSchemeSchema(db)
       ensureChoiceSchemeSchema(db)
       const choiceCache = new Map<number | null, ReturnType<typeof choiceForProduct>>()
-      const milkCache = new Map<number | null, ReturnType<typeof milkForProduct>>()
+      // Ключ включает галки: одна схема молока может быть у карточек с разными группами.
+      const milkCache = new Map<string, ReturnType<typeof milkForProduct>>()
       // Схема объёмов — третий независимый тип конфигурации: шаблон объёмов, цены — на товаре.
       ensureVolumeSchemeSchema(db)
       const out = products.map((p) => {
         const id = Number(p.id)
+        // Группы, отмеченные галками на карточке: null — все группы (легаси).
+        const visible = visibleGroupsFromRow(p as { visibleAddonGroups?: string | null; groupVisibleAddonGroups?: string | null })
         const skuScheme = p.skuSchemeId != null ? Number(p.skuSchemeId) : null
         const grpScheme = p.groupSchemeId != null ? Number(p.groupSchemeId) : null
         const effKey = `${skuScheme}:${grpScheme}`
@@ -763,7 +769,11 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           schemeId = effectiveSchemeId(db, skuScheme, grpScheme)
           effectiveCache.set(effKey, schemeId)
         }
-        const toppings = buildCatalogToppings(db, schemeId, uuidByProduct, toppingsCache)
+        // Только группы в галках и только продаваемые на этой точке опции (касса не рисует серое).
+        const toppings = filterToppings(
+          buildCatalogToppings(db, schemeId, uuidByProduct, toppingsCache),
+          { channel: 'devices', visible, uuidByProduct },
+        )
         // «Рекомендовать вместе с этим» + общий список: склеиваем, чтобы и старые APK
         // (читают только product.upsell) видели рекомендации. Выключено — пусто.
         const upsell = upsellCfg.enabled
@@ -775,10 +785,11 @@ export const deviceRoutes = new Hono<DeviceEnv>()
               .slice(0, UPSELL_PER_PRODUCT_MAX)
           : []
         const milkSchemeId = p.milkSchemeId != null ? Number(p.milkSchemeId) : null
-        let milk = milkCache.get(milkSchemeId)
+        const milkKey = `${milkSchemeId}:${visible ? [...visible].sort().join(',') : '*'}`
+        let milk = milkCache.get(milkKey)
         if (milk === undefined) {
-          milk = milkForProduct(db, milkSchemeId, uuidByProduct)
-          milkCache.set(milkSchemeId, milk)
+          milk = filterMilkOptions(milkForProduct(db, milkSchemeId, uuidByProduct), { visible })
+          milkCache.set(milkKey, milk)
         }
         // Обязательный выбор без цены (корица): не товар Эвотор, без uuid/цены; null — блока нет.
         const choiceSchemeId = p.choiceSchemeId != null ? Number(p.choiceSchemeId) : null
