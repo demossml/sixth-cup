@@ -22,7 +22,7 @@ export function milkSchemeUsage(db: Database.Database, schemeId: number): number
 }
 
 /** Все размеры карточки (SKU) + сама карточка: настройка в карточке действует на всю группу. */
-function cardProductIds(db: Database.Database, productId: number, groupId: number | null): number[] {
+export function cardProductIds(db: Database.Database, productId: number, groupId: number | null): number[] {
   if (groupId == null) return [productId]
   const rows = db
     .prepare('SELECT id FROM products WHERE group_id=? AND COALESCE(is_group,0)=0 ORDER BY COALESCE(variant_sort,0), id')
@@ -169,4 +169,24 @@ export function milkVariantsOf(db: Database.Database, schemeId: number | null) {
   if (schemeId == null) return []
   const scheme = getMilkScheme(schemeId, db)
   return scheme?.variants ?? []
+}
+
+
+/**
+ * Галки групп «в карточке» — на всех размерах одной карточки.
+ * Пустой массив = секций нет (в отличие от легаси `NULL` = «все группы схемы»).
+ */
+export function setVisibleGroupsForCard(
+  db: Database.Database,
+  productId: number,
+  groups: string[],
+): string | null {
+  const row = db.prepare('SELECT group_id AS groupId FROM products WHERE id=?').get(productId) as
+    | { groupId: number | null }
+    | undefined
+  const ids = cardProductIds(db, productId, row?.groupId ?? null)
+  const value = groups.length ? JSON.stringify(groups) : JSON.stringify([])
+  const upd = db.prepare('UPDATE products SET visible_addon_groups=?, updated_at=? WHERE id=?')
+  for (const id of ids) upd.run(value, Date.now(), id)
+  return value
 }

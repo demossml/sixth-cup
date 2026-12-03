@@ -69,6 +69,9 @@ let sprinkleOptionId = 0
 
 async function seed() {
   const cat = await adm('POST', '/categories', { name: `кофе-${T}`, sortOrder: 1 })
+  // Справочник групп пуст (группы создаются из реальных добавок) — заводим нужные явно.
+  await adm('POST', '/addon-groups', { label: 'Сиропы', key: 'syrup', zeroLabel: 'Без сиропа' })
+  await adm('POST', '/addon-groups', { label: 'Посыпки', key: 'sprinkle' })
 
   // Платные опции: молоко, сироп, посыпка — все товары с uuid на точке.
   oatProductId = await mkProduct('Овсяное молоко', 60)

@@ -59,7 +59,8 @@ describe('addon maxCount default', () => {
 
   it('unknown and russian group keys resolve to the same defaults as the catalog emits', () => {
     expect(normalizeAddonGroupKey('Сахар')).toBe('sugar')
-    expect(normalizeAddonGroupKey('Другое')).toBe('extra')
+    // «Прочее» — самостоятельная группа владельца, а не «Добавки» (extra).
+    expect(normalizeAddonGroupKey('Другое')).toBe('other')
     expect(defaultAddonMaxCount(normalizeAddonGroupKey('Другое'))).toBe(2)
   })
 })

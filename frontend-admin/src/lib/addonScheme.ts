@@ -11,6 +11,10 @@ export type AddonGroup = {
   active: boolean
   selectionMode: 'single' | 'multiple'
   iconKey: string
+  /** Сколько реальных добавок в группе (`modifiers.group_key`) — приходит из API. */
+  goods?: number
+  /** Подпись zero-option группы («Без сиропа»); пусто — zero-option не создаётся. */
+  zeroLabel?: string | null
 }
 
 /** Fallback до ответа `/admin/addon-groups/all`: те же ключи, что отдаёт backend. */

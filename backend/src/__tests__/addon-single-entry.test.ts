@@ -28,7 +28,7 @@ describe('один вход: админ вводит добавки → касс
   let oat = 0, lav = 0, cin = 0, caramel = 0, scheme = 0, raf = 0, oatProd = 0, lavProd = 0, cinProd = 0, karProd = 0
 
   it('добавка в справочнике сама создаёт товар в категории «Добавки» (категория создаётся сама)', async () => {
-    expect((await adm('POST', '/modifiers', { name: 'Овсяное-' + T, price: 40, groupKey: 'extra' })).s).toBe(200)
+    expect((await adm('POST', '/modifiers', { name: 'Овсяное-' + T, price: 40, groupKey: 'topping' })).s).toBe(200)
     expect((await adm('POST', '/modifiers', { name: 'Лаванда-' + T, price: 30, groupKey: 'syrup' })).s).toBe(200)
     expect((await adm('POST', '/modifiers', { name: 'Корица-' + T, price: 20, groupKey: 'topping' })).s).toBe(200)
     const mods = (await adm('GET', '/modifiers')).j.modifiers as any[]
@@ -127,9 +127,9 @@ describe('один вход: админ вводит добавки → касс
     const j = await catalog()
     const p = j.products.find((x: any) => x.id === raf)
     const by = (n: string) => p.toppings.find((t: any) => t.name === n + '-' + T)
-    expect(by('Овсяное')).toMatchObject({ evotorUuid: 'u-oat-' + T, available: true, groupKey: 'extra', price: 40 })
+    expect(by('Овсяное')).toMatchObject({ evotorUuid: 'u-oat-' + T, available: true, groupKey: 'topping', price: 40 })
     expect(by('Лаванда')).toMatchObject({ evotorUuid: 'u-lav-' + T, available: true, groupKey: 'syrup' })
-    expect(by('Корица')).toMatchObject({ evotorUuid: 'u-cin-' + T, available: true, groupKey: 'extra' })
+    expect(by('Корица')).toMatchObject({ evotorUuid: 'u-cin-' + T, available: true, groupKey: 'topping' })
     for (const id of [oatProd, lavProd, cinProd, karProd]) {
       const x = j.products.find((q: any) => q.id === id)
       expect(x.hideFromMenu).toBe(true); expect(x.isModifier).toBe(true); expect(x.countsAsCup).toBe(false); expect(x.freeEligible).toBe(false)
@@ -146,7 +146,7 @@ describe('один вход: админ вводит добавки → касс
   })
 
   it('изменение цены добавки уходит в товар (одно место правки)', async () => {
-    await adm('POST', '/modifiers', { id: oat, name: 'Овсяное-' + T, price: 55, groupKey: 'extra' })
+    await adm('POST', '/modifiers', { id: oat, name: 'Овсяное-' + T, price: 55, groupKey: 'topping' })
     expect((db.prepare('SELECT price FROM products WHERE id=?').get(oatProd) as any).price).toBe(55)
     const p = (await catalog()).products.find((x: any) => x.id === raf)
     expect(p.toppings.find((t: any) => t.name === 'Овсяное-' + T).price).toBe(55)

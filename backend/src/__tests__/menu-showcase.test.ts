@@ -245,7 +245,8 @@ describe('B: гостевой конфиг товара', () => {
     const id = await mkProduct({ modifierSchemeId: Number(scheme.j.id) })
     const { j } = await configOf(id)
     const labels = Object.fromEntries((j.addons as any[]).map((g) => [g.key, g.label]))
-    expect(labels.extra).toBe('Добавки')
+    // Подпись берётся из справочника групп (extra = служебная группа «Дополнительно»).
+    expect(labels.extra).toBe('Дополнительно')
     expect(Object.values(labels)).not.toContain('extra')
   })
 

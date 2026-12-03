@@ -10,8 +10,8 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import { schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
-import { AddonsEditor, MilkEditor } from '../components/CardOptions'
-import { MILK_GROUP, buildGroupChoices, checkedCount, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
+import { GroupsEditor, MilkEditor } from '../components/CardOptions'
+import { parseVisibleGroups, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
@@ -55,33 +55,11 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups ?? []
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
-  /**
-   * Список галок — весь справочник групп владельца (подписи можно переименовать в разделе «Группы»).
-   * Схема добавок товара только задаёт, у каких групп есть опции — это показываем подсказкой.
-   */
-  const activeAddonScheme = d?.modifierSchemeId != null ? schemes.find((sc) => sc.id === d.modifierSchemeId) ?? null : null
-  const schemeGroupKeys = useMemo(() => collectSchemeGroupKeys(activeAddonScheme), [activeAddonScheme])
-  const groupChoices = useMemo(() => buildGroupChoices(optionGroups, { includeMilk: true }), [optionGroups])
-  const addonGroupChoices = groupChoices.filter((g) => g.kind === 'addon')
-  /** Пояснение к галке: почему включение ничего не даст (нет опций в схеме / нет схемы молока). */
-  const groupHint = (choice: { kind: 'milk' | 'addon'; key: string }): string | null => {
-    if (choice.kind === 'milk') return d?.milkSchemeId == null ? 'схема молока не назначена' : null
-    if (!d?.modifierSchemeId) return 'схема добавок не назначена'
-    return schemeGroupKeys.has(choice.key) ? null : 'в схеме нет опций этой группы'
-  }
-  const allGroupKeys = groupChoices.map((g) => g.key)
-  /** Платные позиции добавок — товары категории «Добавки»: других источников в карточке нет. */
+  /** Платные позиции добавок и молока — товары каталога (для селектов в карточке). */
   const addonProducts = useMemo(
-    () => products
-      .filter((p) => categories.some((c) => c.id === p.categoryId && /добавк/i.test(c.name)))
-      .map((p) => ({ id: p.id, name: p.name, price: p.price })),
-    [products, categories],
+    () => products.map((p) => ({ id: p.id, name: p.name, price: p.price })),
+    [products],
   )
-  /** Состав добавок «как в схеме товара»: правится прямо здесь и сохраняется в схему (с копией при необходимости). */
-  const addonOptionsDraft: SchemeOptionDraft[] = useMemo(() => {
-    const scheme = d?.modifierSchemeId != null ? schemes.find((sc) => sc.id === d.modifierSchemeId) ?? null : null
-    return scheme ? schemeToDraft(scheme) : []
-  }, [d?.modifierSchemeId, schemes])
   /** Варианты молока из назначенной схемы (null — блока нет). */
   const milkVariantDraft = useMemo(() => {
     const scheme = d?.milkSchemeId != null ? milkSchemes.find((sc) => sc.id === d.milkSchemeId) ?? null : null
@@ -253,8 +231,6 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             milkSchemeId: d.milkSchemeId ?? null,
             choiceSchemeId: d.choiceSchemeId ?? null,
             volumeSchemeId: d.volumeSchemeId ?? null,
-            // Группы опций раскладываются на все размеры карточки (null — все группы).
-            visibleAddonGroups: visibleGroups,
             volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
             countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
             tax: d.tax || undefined, measure: d.measure || undefined,
@@ -285,7 +261,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
           ...((mediaDirty && !clearMedia && d.imageUrl) || (!d.id && d.imageUrl) ? { imageUrl: d.imageUrl } : {}),
           sortOrder: d.sortOrder ?? 0, modifierSchemeId: d.modifierSchemeId ?? null, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
-          volumeSchemeId: d.volumeSchemeId ?? null, visibleAddonGroups: visibleGroups,
+          volumeSchemeId: d.volumeSchemeId ?? null,
           volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
           countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
@@ -493,11 +469,10 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         </Field>
       )}
       </details>
-      <AddonsEditor
+      <GroupsEditor
         productId={d.id}
-        options={addonOptionsDraft}
         groups={optionGroups}
-        addonProducts={addonProducts}
+        selected={visibleGroups ?? []}
         onSaved={onSaved}
       />
       <details className="mb-3 rounded-xl border border-line px-3 py-2">
@@ -553,47 +528,6 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           <option value="">Без обязательного выбора</option>
           {choiceSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.active ? '' : ' (выключена)'}</option>)}
         </Select>
-      </Field>
-      <Field
-        label="Группы в карточке"
-        hint="Все группы из справочника: подписи меняются в разделе «Группы». В меню и на кассе будут только отмеченные; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
-      >
-        <div className="rounded-xl border border-line px-3">
-          {optionGroupsApi.loading && !optionGroupsApi.data ? (
-            <p className="py-3 text-[13px] text-ink-secondary">Загружаем группы…</p>
-          ) : null}
-          {optionGroupsApi.error ? (
-            <p className="py-3 text-[13px] text-bad">Не удалось загрузить группы: {optionGroupsApi.error}</p>
-          ) : null}
-          {!optionGroupsApi.loading && !optionGroupsApi.error && addonGroupChoices.length === 0 ? (
-            <p className="py-2 text-[13px] text-ink-secondary">
-              Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».
-            </p>
-          ) : null}
-          {groupChoices.map((g) => (
-            <Check
-              key={g.key}
-              checked={isGroupChecked(visibleGroups, g.key)}
-              onChange={() => setVisibleGroups(toggleGroup(visibleGroups, g.key, allGroupKeys))}
-              label={(
-                <span>
-                  {g.label}
-                  {g.active ? null : <span className="ml-1 text-[12px] text-ink-secondary">(группа выключена в разделе «Группы»)</span>}
-                  {(() => {
-                    const hint = groupHint(g)
-                    return hint ? <span className="ml-1 text-[12px] text-ink-secondary">— {hint}</span> : null
-                  })()}
-                </span>
-              )}
-            />
-          ))}
-          {visibleGroups != null && (
-            <p className="pb-2 text-[12px] text-ink-secondary">
-              Показаны {checkedCount(visibleGroups, allGroupKeys)} из {groupChoices.length}.
-              <button type="button" className="ml-2 underline" onClick={() => setVisibleGroups(null)}>Показать все</button>
-            </p>
-          )}
-        </div>
       </Field>
       <Field label="Вес или объём" hint="Необязательно. Гость видит на карточке меню, например «250 мл».">
         <div className="flex gap-2">

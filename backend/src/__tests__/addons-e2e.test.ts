@@ -106,7 +106,7 @@ beforeAll(async () => {
       { kind: 'product', groupKey: 'syrup', productId: syrupVanilla, maxCount: 1 },
       // Молоко в схемах добавок больше не хранится — только syrup/extra.
       { kind: 'product', groupKey: 'syrup', productId: milkOat, maxCount: 1 },
-      { kind: 'product', groupKey: 'extra', productId: cinnamon, maxCount: 2 },
+      { kind: 'product', groupKey: 'other', productId: cinnamon, maxCount: 2 },
     ],
   })
   expect(created.status).toBe(200)
@@ -164,14 +164,14 @@ describe('3.3 каталог отдаёт все опции и совпадае�
     const drinkTop = (id: number) => j.products.find((p: any) => p.id === id).toppings as any[]
     const tops = drinkTop(ids.cap200)
     expect(tops).toHaveLength(5)
-    expect(tops.map((t) => t.groupKey)).toEqual(['syrup', 'syrup', 'syrup', 'syrup', 'extra'])
+    expect(tops.map((t) => t.groupKey)).toEqual(['syrup', 'syrup', 'syrup', 'syrup', 'other'])
     expect(tops.filter((t) => t.zeroOption).map((t) => t.name)).toEqual(['Без сиропа'])
     const zero = tops.find((t) => t.zeroOption)
     expect(zero).toMatchObject({ isDefault: true, available: true, evotorUuid: null, maxCount: 1 })
     const oat = tops.find((t) => t.productId === ids.milkOat)
     expect(oat).toMatchObject({ required: false, evotorUuid: 'uuid-oat', available: true, priceRub: 60 })
-    const extra = tops.find((t) => t.groupKey === 'extra')
-    expect(extra).toMatchObject({ maxCount: 2, evotorUuid: 'uuid-cinnamon', available: true })
+    const misc = tops.find((t) => t.groupKey === 'other')
+    expect(misc).toMatchObject({ maxCount: 2, evotorUuid: 'uuid-cinnamon', available: true })
     // та же схема доезжает до товара с собственной схемой и до второго варианта группы
     expect(drinkTop(ids.cap400)).toEqual(tops)
     expect(drinkTop(ids.latte)).toEqual(tops)
@@ -240,7 +240,7 @@ describe('R1: старая админка пишет items — каталог о
 
     const after = (await catalog()).products.find((p: any) => p.id === ids.croissant).toppings
     expect(after.map((t: any) => t.name)).toEqual(['Сироп ваниль'])
-    expect(after[0]).toMatchObject({ groupKey: 'extra', required: true })
+    expect(after[0]).toMatchObject({ groupKey: 'topping', required: true })
     const legacyRows = (db.prepare('SELECT COUNT(*) AS n FROM modifier_scheme_items WHERE scheme_id=?').get(scheme) as any).n
     expect(legacyRows).toBe(0)
   })
@@ -268,7 +268,7 @@ describe('R3: словарь групп — один источник', () => {
     const scheme = Number(((await ok.json()) as any).id)
     const keys = (db.prepare('SELECT group_key AS k FROM modifier_scheme_options WHERE scheme_id=? ORDER BY sort_order, id')
       .all(scheme) as { k: string }[]).map((r) => r.k)
-    expect(keys).toEqual(['syrup', 'extra', 'sugar'])
+    expect(keys).toEqual(['syrup', 'topping', 'sugar'])
 
     const milkRejected = await admin('POST', '/modifier-schemes', {
       name: 'Схема с молоком',
@@ -301,6 +301,7 @@ describe('R4: Studio берёт группу из нормализатора и 
     const scheme = Number(((await created2.json()) as any).id)
     const rows = db.prepare('SELECT modifier_id AS m, group_key AS g, max_count AS c FROM modifier_scheme_options WHERE scheme_id=? ORDER BY sort_order, id')
       .all(scheme) as { m: number; g: string; c: number }[]
-    expect(rows.map((r) => [r.m, r.g, r.c])).toEqual([[sugarMod, 'sugar', 1], [toppingMod, 'extra', 2]])
+    // «Топпинги» — своя группа: лимит по умолчанию 1, а не как у «Добавок».
+    expect(rows.map((r) => [r.m, r.g, r.c])).toEqual([[sugarMod, 'sugar', 1], [toppingMod, 'topping', 1]])
   })
 })

@@ -41,7 +41,7 @@ export type CatalogTopping = {
  * Канонический словарь групп добавок — единственный источник для админки, каталога и валидации.
  * Платная «Топпинг»/«Другое» в UI сохраняются как `extra`: касса трактует их одной группой.
  */
-export const ADDON_GROUP_KEYS = ['syrup', 'sugar', 'extra', 'sprinkle', 'foam', 'protein_milk', 'butter'] as const
+export const ADDON_GROUP_KEYS = ['syrup', 'sugar', 'extra', 'sprinkle', 'foam', 'protein_milk', 'butter', 'topping', 'other'] as const
 export type AddonGroupKey = (typeof ADDON_GROUP_KEYS)[number]
 
 /**
@@ -79,10 +79,13 @@ const ADDON_GROUP_ALIASES: Record<string, AddonGroupKey> = {
   sugar: 'sugar',
   'сахар': 'sugar',
   extra: 'extra',
-  topping: 'extra',
-  'топпинг': 'extra',
-  other: 'extra',
-  'прочее': 'extra',
+  // «Топпинги» и «Прочее» — самостоятельные группы владельца, а не «Добавки».
+  topping: 'topping',
+  'топпинг': 'topping',
+  'топпинги': 'topping',
+  other: 'other',
+  'прочее': 'other',
+  'другое': 'other',
   'добавки': 'extra',
   'добавка': 'extra',
   'дополнительно': 'extra',
@@ -142,9 +145,9 @@ export function normalizeAddonGroupKey(value: unknown): string {
   return resolveGroupSlug(value) ?? 'extra'
 }
 
-/** Лимит по умолчанию для группы: extra — 2 разные опции, одиночные группы — 1. */
+/** Лимит по умолчанию: у «сборных» групп (extra/other) — 2 разные опции, у остальных — 1. */
 export function defaultAddonMaxCount(groupKey: string): number {
-  return groupKey === 'extra' ? 2 : 1
+  return groupKey === 'extra' || groupKey === 'other' ? 2 : 1
 }
 
 let ensured = false
@@ -274,6 +277,26 @@ export function ensureAddonsCategory(db: Database.Database): number {
  * Одна добавка справочника ↔ товар категории «Добавки» (для UUID Эвотор).
  * Поиск одноимённого — только в категории «Добавки» (не привязываем напиток с тем же именем).
  */
+/**
+ * Группа для ключа добавки: если владелец завёл добавку с новым group_key,
+ * группа появляется в справочнике сама (подпись — из известных названий или сам ключ).
+ */
+export function ensureAddonGroup(db: Database.Database, groupKey: unknown): string {
+  const key = normalizeAddonGroupKey(groupKey)
+  const known = ADDON_GROUPS.find((g) => g.key === key)?.label
+  const label = known ?? key.charAt(0).toUpperCase() + key.slice(1)
+  const next = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM addon_groups').get() as { n: number }).n
+  try {
+    db.prepare(
+      `INSERT OR IGNORE INTO addon_groups(key,label,sort_order,active,selection_mode,icon_key)
+       VALUES(?,?,?,1,'multiple','Coffee')`,
+    ).run(key, label, Number(next))
+  } catch {
+    /* таблицы может не быть в очень старой БД — группа появится после миграции */
+  }
+  return key
+}
+
 /** Canonical Evotor group name for a modifier group_key. */
 export function groupNameForKey(groupKey: unknown): string {
   const k = normName(groupKey)

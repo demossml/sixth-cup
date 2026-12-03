@@ -9,111 +9,98 @@ import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { MilkVariant } from '../api/types'
-import { defaultMaxCount, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
+import type { AddonGroup } from '../lib/addonScheme'
 import { Button, Check, ErrorBox, Field, Input, Select, useToast } from '../ui/kit'
 
 type AddonProduct = { id: number; name: string; price: number }
 
-export function AddonsEditor({
-  productId, options, groups, addonProducts, onSaved,
+/**
+ * Галки групп: «Сиропы» = все сиропы справочника, «Топпинги» = все топпинги.
+ * Состав схемы собирает сервер из реальных добавок группы, поэтому руками
+ * перечислять позиции не нужно.
+ */
+export function GroupsEditor({
+  productId, groups, selected, onSaved,
 }: {
   productId: number | undefined
-  options: SchemeOptionDraft[]
   groups: AddonGroup[]
-  addonProducts: AddonProduct[]
+  selected: string[]
   onSaved: () => void
 }) {
   const toast = useToast()
-  const [rows, setRows] = useState<SchemeOptionDraft[]>(options)
+  const [picked, setPicked] = useState<string[]>(selected)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
 
-  useEffect(() => { setRows(options); setDirty(false) }, [options])
+  useEffect(() => { setPicked(selected); setDirty(false) }, [selected])
 
-  const patch = (idx: number, p: Partial<SchemeOptionDraft>) => {
-    setRows((list) => list.map((r, i) => (i === idx ? { ...r, ...p } : r)))
+  const toggle = (key: string) => {
+    setPicked((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]))
     setDirty(true)
   }
-  const add = () => {
-    setRows((list) => [...list, {
-      kind: 'product', productId: null, modifierId: null, name: '',
-      groupKey: groups[0]?.key ?? 'extra', isDefault: false, required: false,
-      maxCount: defaultMaxCount(groups[0]?.key ?? 'extra'), priceOverride: null,
-    }])
-    setDirty(true)
-  }
-  const remove = (idx: number) => { setRows((list) => list.filter((_, i) => i !== idx)); setDirty(true) }
 
   const save = async () => {
-    if (!productId) { setErr('Сначала сохраните товар — потом добавки'); return }
-    if (rows.some((r) => r.kind === 'product' && r.productId == null)) { setErr('Выберите товар-добавку для каждой платной позиции'); return }
-    if (rows.some((r) => (r.kind === 'zero' ? !r.name.trim() : false))) { setErr('У позиции «без добавки» должно быть название'); return }
+    if (!productId) { setErr('Сначала сохраните товар — потом группы'); return }
     setBusy(true); setErr('')
     try {
-      const res = await api<{ cloned: boolean }>(`/products/${productId}/addons`, {
+      const res = await api<{ cloned: boolean; options: number }>(`/products/${productId}/option-groups`, {
         method: 'POST',
-        body: {
-          options: rows.map((r, idx) => ({
-            kind: r.kind,
-            productId: r.kind === 'zero' ? null : r.productId,
-            modifierId: null,
-            name: r.name.trim() || null,
-            groupKey: r.groupKey,
-            isDefault: r.isDefault,
-            required: r.required,
-            maxCount: r.maxCount || 1,
-            priceOverride: r.kind === 'zero' ? null : r.priceOverride,
-            sortOrder: idx,
-          })),
-        },
+        body: { groups: picked },
       })
-      toast.push(res.cloned ? 'Сохранено в копии схемы (общая схема не тронута)' : 'Добавки сохранены')
+      toast.push(
+        res.cloned
+          ? `Сохранено в копии схемы: ${res.options} поз.`
+          : `Группы сохранены: ${res.options} поз.`,
+      )
       setDirty(false)
       onSaved()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось сохранить добавки') } finally { setBusy(false) }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось сохранить группы') } finally { setBusy(false) }
   }
 
   return (
     <div className="mb-3 rounded-xl border border-line p-3">
-      <div className="text-[15px] font-semibold">Добавки в карточке</div>
+      <div className="text-[15px] font-semibold">Добавки: группы в карточке</div>
       <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
-        Группы задают секции, позиции — что внутри. На кассе и в приложении показываем только то, что продаётся на точке.
-        Если схема общая с другими товарами, при сохранении она скопируется для этого товара.
+        Отметьте группу — в неё попадут <b>все</b> её добавки. «Сиропы» → все сиропы, «Топпинги» → все топпинги.
+        Группы и их состав берутся из раздела «Группы» и справочника добавок; на кассе и в приложении видно
+        только то, что продаётся на точке.
       </p>
       {err && <ErrorBox message={err} />}
-      {!groups.length && <p className="py-2 text-[13px] text-ink-secondary">Сначала создайте группы добавок в разделе «Группы».</p>}
-      <div className="space-y-2">
-        {rows.map((r, i) => (
-          <div key={i} className="rounded-lg border border-line p-2 space-y-1">
-            <div className="flex items-center gap-2">
-              <Select className="flex-1" value={r.groupKey} onChange={(e) => patch(i, { groupKey: e.target.value, maxCount: defaultMaxCount(e.target.value) })}>
-                {groups.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
-              </Select>
-              <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label={`Удалить позицию ${i + 1}`} onClick={() => remove(i)} />
+      {!groups.length && (
+        <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы → Группы добавок».</p>
+      )}
+      <div className="space-y-1">
+        {groups.map((g) => {
+          const goods = Number(g.goods ?? 0)
+          return (
+            <div key={g.key} className="flex items-start justify-between gap-3 rounded-lg px-1 py-1.5 hover:bg-canvas">
+              <Check
+                checked={goods > 0 && picked.includes(g.key)}
+                onChange={() => (goods > 0 ? toggle(g.key) : undefined)}
+                label={(
+                  <span>
+                    {g.label}
+                    <span className="ml-2 text-[12px] text-ink-secondary">
+                      {goods > 0 ? `${goods} шт.` : 'нет добавок в группе'}
+                    </span>
+                    {g.active ? null : <span className="ml-1 text-[12px] text-warn">(группа выключена)</span>}
+                  </span>
+                )}
+              />
+              {g.zeroLabel ? <span className="shrink-0 text-[11px] text-ink-tertiary">zero: «{g.zeroLabel}»</span> : null}
             </div>
-            <Check checked={r.kind === 'zero'} label="Zero-option («Без сиропа», цена 0, без чека)" onChange={(v) => patch(i, {
-              kind: v ? 'zero' : 'product', productId: v ? null : r.productId, name: v ? (r.name || 'Без добавки') : '', maxCount: 1,
-            })} />
-            {r.kind === 'zero' ? (
-              <Input value={r.name} placeholder="Без сиропа" maxLength={60} onChange={(e) => patch(i, { name: e.target.value })} />
-            ) : (
-              <Select value={r.productId ?? ''} onChange={(e) => patch(i, { productId: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">— выберите добавку —</option>
-                {addonProducts.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.price} ₽</option>)}
-              </Select>
-            )}
-            <div className="flex items-center gap-3">
-              <Check checked={r.required} label="Обязательно выбрать" onChange={(v) => patch(i, { required: v })} />
-              <Field label="Макс. разных"><Input type="number" min={1} className="w-20" value={r.maxCount} onChange={(e) => patch(i, { maxCount: Math.max(1, Number(e.target.value) || 1) })} /></Field>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" variant="secondary" onClick={add} disabled={!groups.length}><Plus size={16} /> Добавить позицию</Button>
-        <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>Сохранить добавки</Button>
+        <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>
+          Сохранить добавки
+        </Button>
         {!productId && <span className="text-[12px] text-ink-secondary">Сначала сохраните товар</span>}
+        <span className="text-[12px] text-ink-secondary">
+          Отмечено групп: {picked.length}
+        </span>
       </div>
     </div>
   )

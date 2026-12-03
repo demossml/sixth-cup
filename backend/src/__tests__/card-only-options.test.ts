@@ -70,6 +70,8 @@ describe('добавки и молоко из карточки товара', ()
     link(syrup, 'u-syrup-clone')
     const foam = await mkProduct('Пенка-клон', 40)
     link(foam, 'u-foam-clone')
+    const foamGroup = await adm('POST', '/addon-groups', { label: 'Пенки', key: 'foam' })
+    expect([200, 201, 409]).toContain(foamGroup.s)
 
     const shared = await adm('POST', '/modifier-schemes', {
       name: `Общая-${T}`,
@@ -131,6 +133,62 @@ describe('добавки и молоко из карточки товара', ()
     const cfgSecond = await configuration(second)
     expect(cfgFirst.milk.byProductId[String(first)].options.length).toBe(2)
     expect(cfgSecond.milk.byProductId[String(second)].options.length).toBe(3)
+  })
+})
+
+describe('галка группы = все добавки этой группы', () => {
+  const mkModifier = async (name: string, price: number, groupKey: string) => {
+    const r = await adm('POST', '/modifiers', { name: `${name}-${T}`, price, groupKey, available: true })
+    expect(r.s).toBe(200)
+    return r.j as { id: number; productId?: number | null }
+  }
+
+  it('«Сиропы» раскрываются во все сиропы группы, а не в одну позицию', async () => {
+    const vanilla = await mkModifier('Сироп ваниль-гр', 40, 'syrup')
+    const caramel = await mkModifier('Сироп карамель-гр', 45, 'syrup')
+    const nut = await mkModifier('Сироп орех-гр', 50, 'syrup')
+    for (const m of [vanilla, caramel, nut]) {
+      // Платная добавка продаётся только с uuid на точке.
+      if (m.productId) link(Number(m.productId), `u-mod-${m.id}`)
+    }
+    const drinkId = await mkProduct('Раф-группа-сиропов')
+    link(drinkId, 'u-raf-groups')
+
+    const r = await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup'] })
+    expect(r.s).toBe(200)
+    expect(r.j.groups).toEqual(['syrup'])
+    expect(r.j.goods.syrup).toBeGreaterThanOrEqual(3)
+
+    const cfg = await configuration(drinkId)
+    const opts = cfg.additions.byProductId[String(drinkId)].options
+    const names = opts.map((o: any) => String(o.name))
+    expect(names).toEqual(expect.arrayContaining([
+      `Сироп ваниль-гр-${T}`, `Сироп карамель-гр-${T}`, `Сироп орех-гр-${T}`,
+    ]))
+    // zero-option группы остаётся (подпись из справочника)
+    expect(opts.some((o: any) => o.groupKey === 'syrup' && o.zeroOption)).toBe(true)
+
+    // галки сохраняются на карточке и работают как фильтр
+    const row = (await adm('GET', '/products')).j.products.find((p: any) => p.id === drinkId)
+    expect(JSON.parse(row.visibleAddonGroups)).toEqual(['syrup'])
+  })
+
+  it('снятая галка убирает всю секцию, вторая группа остаётся', async () => {
+    const drinkId = await mkProduct('Раф-две-группы')
+    link(drinkId, 'u-raf-two')
+    const coco = await mkModifier('Сироп кокос-гр', 40, 'syrup')
+    const marshmallow = await mkModifier('Топпинг зефир-гр', 35, 'topping')
+    for (const m of [coco, marshmallow]) {
+      if (m.productId) link(Number(m.productId), `u-mod-${m.id}`)
+    }
+
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup', 'topping'] })
+    const both = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options
+    expect(new Set(both.map((o: any) => o.groupKey))).toEqual(new Set(['syrup', 'topping']))
+
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['topping'] })
+    const onlyTopping = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options
+    expect(new Set(onlyTopping.map((o: any) => o.groupKey))).toEqual(new Set(['topping']))
   })
 })
 
