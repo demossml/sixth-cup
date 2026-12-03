@@ -10,7 +10,7 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import type { AddonGroup } from '../lib/addonScheme'
-import { buildGroupChoices, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
+import { MILK_GROUP, buildGroupChoices, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
@@ -54,8 +54,23 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups ?? []
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
-  /** Все ключи в порядке UI: молоко первым, дальше только реальные группы справочника. */
-  const groupChoices = useMemo(() => buildGroupChoices(optionGroups, { includeMilk: true }), [optionGroups])
+  /**
+   * В схеме добавок этого товара — только те группы, которые там реально есть.
+   * Справочник задаёт подписи, схема — какие группы вообще относятся к товару.
+   */
+  const activeAddonScheme = d?.modifierSchemeId != null ? schemes.find((sc) => sc.id === d.modifierSchemeId) ?? null : null
+  const schemeGroupKeys = useMemo(() => collectSchemeGroupKeys(activeAddonScheme), [activeAddonScheme])
+  /** Галка молока нужна, только если у карточки есть схема молока (или она уже отмечена). */
+  const milkRelevant = d?.milkSchemeId != null || (visibleGroups != null && visibleGroups.includes(MILK_GROUP))
+  /** Показываем группы схемы + уже отмеченные, чтобы сохранённая настройка не пропадала из UI. */
+  const allowedGroupKeys = useMemo(() => {
+    if (visibleGroups == null) return schemeGroupKeys
+    return new Set([...schemeGroupKeys, ...visibleGroups.filter((k) => k !== MILK_GROUP)])
+  }, [schemeGroupKeys, visibleGroups])
+  const groupChoices = useMemo(
+    () => buildGroupChoices(optionGroups, { includeMilk: milkRelevant, onlyKeys: allowedGroupKeys }),
+    [optionGroups, milkRelevant, allowedGroupKeys],
+  )
   const addonGroupChoices = groupChoices.filter((g) => g.kind === 'addon')
   const allGroupKeys = groupChoices.map((g) => g.key)
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
@@ -498,7 +513,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       </Field>
       <Field
         label="Группы в карточке"
-        hint="В меню и на кассе будут только отмеченные группы; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
+        hint="Показаны только группы из схемы добавок этого товара и схема молока. В меню и на кассе будут только отмеченные; внутри — только позиции, которые продаются на выбранной точке. Снятая галка убирает секцию целиком."
       >
         <div className="rounded-xl border border-line px-3">
           {optionGroupsApi.loading && !optionGroupsApi.data ? (
@@ -509,7 +524,9 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           ) : null}
           {!optionGroupsApi.loading && !optionGroupsApi.error && addonGroupChoices.length === 0 ? (
             <p className="py-2 text-[13px] text-ink-secondary">
-              Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».
+              {optionGroups.length === 0
+                ? 'Групп добавок в справочнике нет — галок нет. Сначала создайте группы в разделе «Группы».'
+                : 'В схеме добавок этого товара пока нет групп — галок нет. Добавьте опции в «Схемы добавок».'}
             </p>
           ) : null}
           {groupChoices.map((g) => (

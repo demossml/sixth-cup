@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildGroupChoices, checkedCount, isGroupChecked, parseVisibleGroups, toggleGroup } from './visibleGroups'
+import { buildGroupChoices, checkedCount, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup } from './visibleGroups'
 
 const ALL = ['milk', 'syrup', 'sprinkle']
 
@@ -56,5 +56,40 @@ describe('список галок = справочник addon_groups', () => {
     ])
     expect(choices.map((c) => c.key)).toEqual(['milk', 'syrup'])
     expect(choices[0].label).toBe('Молоко (схема молока)')
+  })
+})
+
+describe('галки только по группам схемы товара', () => {
+  const dict = [
+    { key: 'sprinkle', label: 'Посыпки', active: true },
+    { key: 'foam', label: 'Пенки и муссы', active: true },
+    { key: 'protein_milk', label: 'Молоко протеиновое', active: true },
+    { key: 'butter', label: 'Масло', active: true },
+    { key: 'syrup', label: 'Сиропы', active: true },
+    { key: 'sugar', label: 'Сахар', active: true },
+    { key: 'extra', label: 'Добавки', active: true },
+  ]
+
+  it('берёт ключи из канона схемы и игнорирует легаси-молоко', () => {
+    expect([...collectSchemeGroupKeys({ options: [
+      { groupKey: 'sprinkle' },
+      { groupKey: 'foam' },
+      { groupKey: null },
+      { groupKey: 'milk' },
+    ] })]).toEqual(['sprinkle', 'foam'])
+    // легаси-схема (items), если канона нет
+    expect([...collectSchemeGroupKeys({ options: [], items: [{ groupKey: 'syrup' }] })]).toEqual(['syrup'])
+    expect([...collectSchemeGroupKeys(null)]).toEqual([])
+  })
+
+  it('в карточке остаются только группы схемы (Молоко + Пенки), а не весь справочник', () => {
+    const only = new Set(['foam'])
+    const choices = buildGroupChoices(dict, { includeMilk: true, onlyKeys: only })
+    expect(choices.map((c) => c.key)).toEqual(['milk', 'foam'])
+  })
+
+  it('без схемы — только молоко, никаких групп из справочника', () => {
+    expect(buildGroupChoices(dict, { includeMilk: true, onlyKeys: new Set() }).map((c) => c.key)).toEqual(['milk'])
+    expect(buildGroupChoices(dict, { includeMilk: false, onlyKeys: new Set() })).toEqual([])
   })
 })

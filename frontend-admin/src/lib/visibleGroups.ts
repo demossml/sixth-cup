@@ -33,7 +33,7 @@ export const MILK_LABEL = 'Молоко (схема молока)'
  */
 export function buildGroupChoices(
   groups: ReadonlyArray<{ key: string; label: string; active?: boolean }> | null | undefined,
-  opts: { includeMilk?: boolean } = {},
+  opts: { includeMilk?: boolean; onlyKeys?: ReadonlySet<string> | null } = {},
 ): GroupChoice[] {
   const choices: GroupChoice[] = []
   if (opts.includeMilk !== false) {
@@ -43,10 +43,31 @@ export function buildGroupChoices(
   for (const group of groups ?? []) {
     const key = String(group.key ?? '').trim()
     if (!key || seen.has(key)) continue
+    // Галка имеет смысл только для группы, которая есть у этого товара (в его схеме добавок)
+    // либо уже отмечена — иначе это «группа из справочника», которую владелец не заводил.
+    if (opts.onlyKeys && !opts.onlyKeys.has(key)) continue
     seen.add(key)
     choices.push({ key, label: String(group.label ?? key), active: group.active !== false, kind: 'addon' })
   }
   return choices
+}
+
+/**
+ * Ключи групп, которые реально есть в схеме добавок товара (канон `options` или легаси `items`).
+ * Пустое множество — в схеме нет опций, галок по группам быть не должно.
+ */
+export function collectSchemeGroupKeys(
+  scheme: { options?: Array<{ groupKey?: string | null }>; items?: Array<{ groupKey?: string | null }> } | null | undefined,
+): Set<string> {
+  const rows = scheme?.options?.length ? scheme.options : scheme?.items ?? []
+  const keys = new Set<string>()
+  for (const row of rows) {
+    const key = String(row.groupKey ?? '').trim()
+    // Молоко в схемах добавок — легаси-строки, каталог их не отдаёт: галка молока отдельная.
+    if (!key || key === MILK_GROUP || key === 'молоко') continue
+    keys.add(key)
+  }
+  return keys
 }
 
 /** Отмечена ли группа. `null` (не настроено) — отмечены все. */
