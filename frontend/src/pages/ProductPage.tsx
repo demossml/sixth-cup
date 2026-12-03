@@ -58,7 +58,7 @@ export default function ProductPage() {
 
   useEffect(() => {
     if (!cartFeedback) return
-    const timeout = window.setTimeout(() => setCartFeedback(null), 2600)
+    const timeout = window.setTimeout(() => setCartFeedback(null), 1800)
     return () => window.clearTimeout(timeout)
   }, [cartFeedback])
 
@@ -230,7 +230,8 @@ export default function ProductPage() {
   }, quantity)
   const rows = nutritionRows(values)
   const methods = dir?.paymentMethods ?? { card: true, sbp: true }
-  const canPayOnline = dir?.onlinePayments === true && (methods.card || methods.sbp)
+  // Channel choice is order metadata; CartPage gates actual gateway payments separately.
+  const hasPaymentMethods = methods.card || methods.sbp
   const paymentChannel = methods[channel] ? channel : methods.card ? 'card' : 'sbp'
   const channelLabel = paymentChannel === 'sbp' ? 'СБП' : 'Карта'
 
@@ -402,7 +403,7 @@ export default function ProductPage() {
       </div>
 
       <PaymentMethodSheet
-        open={payOpen && canPayOnline}
+        open={payOpen && hasPaymentMethods}
         value={paymentChannel}
         methods={methods}
         totalLabel={formatPrice(total)}
@@ -412,15 +413,21 @@ export default function ProductPage() {
       />
 
       {cartFeedback && (
-        <div key={cartFeedback.id} className="cart-added-toast st-toast" role="status" aria-live="polite">
+        <div
+          key={cartFeedback.id}
+          className="cart-added-toast"
+          role="status"
+          aria-live="polite"
+          aria-label={`${cartFeedback.quantity > 1 ? `${cartFeedback.quantity} × ` : ''}${cartFeedback.name} добавлено в корзину`}
+        >
           <span className="cart-added-toast__icon" aria-hidden="true"><Check size={18} strokeWidth={2.5} /></span>
-          <span className="cart-added-toast__copy">
-            <span className="cart-added-toast__title">Добавлено в корзину</span>
-            <span className="cart-added-toast__item">
-              {cartFeedback.quantity > 1 ? `${cartFeedback.quantity} × ` : ''}{cartFeedback.name}
-            </span>
-          </span>
-          <button type="button" className="cart-added-toast__action" onClick={() => nav('/cart')}>
+          <span className="cart-added-toast__title" aria-hidden="true">В корзине</span>
+          <button
+            type="button"
+            className="cart-added-toast__action"
+            aria-label="Перейти в корзину"
+            onClick={() => nav('/cart')}
+          >
             <ShoppingBag size={16} aria-hidden="true" />
             Корзина
           </button>
@@ -430,7 +437,7 @@ export default function ProductPage() {
       <div className="product-sheet__foot">
         {!lineKey && (
           <div className="product-customizer__foot-meta">
-            {canPayOnline && (
+            {hasPaymentMethods && (
               <button type="button" onClick={() => setPayOpen(true)}>
                 Способ оплаты · {channelLabel} <ChevronDown size={14} />
               </button>
@@ -483,7 +490,7 @@ export default function ProductPage() {
             )}
           </button>
         </div>
-        {!lineKey && canPayOnline && (
+        {!lineKey && hasPaymentMethods && (
           <button
             type="button"
             className="product-customizer__pay"

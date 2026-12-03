@@ -356,8 +356,8 @@ body,
 }
 .product-customizer__hero {
   position: relative;
-  height: min(62dvh, 590px);
-  min-height: 400px;
+  height: min(17dvh, 240px);
+  min-height: 145px;
   overflow: hidden;
   background: var(--c-app-2);
   color: #fff;
@@ -781,6 +781,16 @@ body,
   background: transparent;
   color: var(--c-cta);
   font: 500 13px/18px var(--font-ui);
+}
+@media (max-height: 780px) {
+  .product-customizer__hero {
+    height: min(16dvh, 125px);
+    min-height: 115px;
+  }
+  .product-options__items { margin-bottom: 8px; }
+  .product-options__hint { margin: 4px; }
+  .product-options__group { height: 92px; }
+  .product-option-card { height: 142px; min-height: 142px; }
 }
 @media (min-width: 600px) {
   .product-sheet__paper {
