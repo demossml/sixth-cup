@@ -1574,7 +1574,11 @@ export const adminRoutes = new Hono()
   // Drinkit: все группы, включая посыпки/пенки/протеиновое молоко/масло.
   .get('/addon-groups/all', (c) => {
     try {
-      const rows = db.prepare('SELECT key, label, sort_order AS sortOrder, active FROM addon_groups ORDER BY sort_order, key')
+      const rows = db.prepare(
+        `SELECT key, label, sort_order AS sortOrder, active,
+                selection_mode AS selectionMode, icon_key AS iconKey
+           FROM addon_groups ORDER BY sort_order, key`,
+      )
         .all()
       if (rows.length) return c.json({ groups: rows })
     } catch {
@@ -1587,16 +1591,34 @@ export const adminRoutes = new Hono()
     label: z.string().min(1).max(60).optional(),
     sortOrder: z.number().int().optional(),
     active: z.boolean().optional(),
+    selectionMode: z.enum(['single', 'multiple']).optional(),
+    iconKey: z.enum(['Coffee', 'CupSoda', 'Milk', 'Leaf', 'Croissant', 'Sparkles']).optional(),
   })), (c) => {
     const key = c.req.param('key')
-    const cur = db.prepare('SELECT key, label, sort_order AS sortOrder, active FROM addon_groups WHERE key=?')
-      .get(key) as { key: string; label: string; sortOrder: number; active: number } | undefined
+    const cur = db.prepare(
+      `SELECT key, label, sort_order AS sortOrder, active,
+              selection_mode AS selectionMode, icon_key AS iconKey
+         FROM addon_groups WHERE key=?`,
+    ).get(key) as {
+      key: string
+      label: string
+      sortOrder: number
+      active: number
+      selectionMode: 'single' | 'multiple'
+      iconKey: string
+    } | undefined
     if (!cur) throw bad('Addon group not found', 404)
     const p = c.req.valid('json')
-    db.prepare('UPDATE addon_groups SET label=?, sort_order=?, active=? WHERE key=?').run(
+    db.prepare(
+      `UPDATE addon_groups
+          SET label=?, sort_order=?, active=?, selection_mode=?, icon_key=?
+        WHERE key=?`,
+    ).run(
       p.label ?? cur.label,
       p.sortOrder ?? cur.sortOrder,
       p.active !== undefined ? (p.active ? 1 : 0) : cur.active,
+      p.selectionMode ?? cur.selectionMode,
+      p.iconKey ?? cur.iconKey,
       key,
     )
     return c.json({ ok: true })

@@ -154,6 +154,17 @@ function productPrice(db: Db, productId: number | null): number {
   return Number(row?.price) || 0
 }
 
+function singleSelectAddonGroups(db: Db): Set<string> {
+  try {
+    const rows = db.prepare(
+      "SELECT key FROM addon_groups WHERE active=1 AND selection_mode='single'",
+    ).all() as { key: string }[]
+    return new Set(rows.map((row) => row.key))
+  } catch {
+    return new Set()
+  }
+}
+
 /**
  * Резолв добавок позиции.
  * Неизвестная опция (чужая схема, опечатка, подделка) → `ModifierError('modifier_not_allowed')`.
@@ -169,6 +180,8 @@ export function resolveItemModifiers(
   const out: ResolvedModifier[] = []
   const warnings: string[] = []
   const counts = new Map<string, number>()
+  const selectedSingleGroups = new Set<string>()
+  const singleGroups = singleSelectAddonGroups(db)
   let unitPrice = Number(basePrice) || 0
   let choiceTaken = false
 
@@ -232,6 +245,13 @@ export function resolveItemModifiers(
     if (seen > Math.max(1, Number(t.maxCount) || 1)) {
       throw new ModifierError('modifier_limit', `«${t.name}» можно добавить не больше ${t.maxCount} раз`)
     }
+    const addonGroupKey = String(t.groupKey || group || 'extra')
+    if (singleGroups.has(addonGroupKey)) {
+      if (selectedSingleGroups.has(addonGroupKey)) {
+        throw new ModifierError('modifier_limit', `В группе «${addonGroupKey}» можно выбрать только один вариант`)
+      }
+      selectedSingleGroups.add(addonGroupKey)
+    }
     counts.set(id, seen)
     const price = t.zeroOption ? 0 : Number(t.priceRub) || 0
     unitPrice += price
@@ -239,7 +259,7 @@ export function resolveItemModifiers(
       warnings.push(`modifier_without_product:${t.name}`)
     }
     out.push({
-      groupKey: String(t.groupKey || group || 'extra'),
+      groupKey: addonGroupKey,
       optionId: id,
       name: String(t.name),
       priceRub: price,

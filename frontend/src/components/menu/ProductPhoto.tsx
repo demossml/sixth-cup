@@ -11,7 +11,7 @@ type Props = {
   videoUrl?: string | null
   posterUrl?: string | null
   /** square — 1:1, poster — 4:5 (витрина и карточка товара, как в макете), wide — 4:3. */
-  ratio?: 'square' | 'poster' | 'wide'
+  ratio?: 'square' | 'poster' | 'wide' | 'full'
   /** Первые экранные карточки грузим сразу, остальные lazy. */
   eager?: boolean
   /** Медленный незаметный дрейф фото (только для большого фото в sheet). Число — seed направления. */
@@ -61,7 +61,13 @@ export default function ProductPhoto({
     return () => io.disconnect()
   }, [playVideo])
 
-  const box = ratio === 'wide' ? 'aspect-[4/3]' : ratio === 'poster' ? 'aspect-[4/5]' : 'aspect-square'
+  const box = ratio === 'wide'
+    ? 'aspect-[4/3]'
+    : ratio === 'poster'
+      ? 'aspect-[4/5]'
+      : ratio === 'full'
+        ? 'w-full h-full'
+        : 'aspect-square'
   const big = ratio !== 'square'
 
   if (video && ratio !== 'square') {

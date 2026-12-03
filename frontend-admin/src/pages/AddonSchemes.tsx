@@ -18,11 +18,12 @@ function useSave(reload: () => void) {
 function AddonSchemesInner({ products }: { products: Product[] }) {
   const toast = useToast()
   const { data, error, loading, reload } = useApi<{ schemes: Scheme[] }>('/modifier-schemes')
-  const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups')
+  const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups/all')
   const save = useSave(reload)
   const groups: AddonGroup[] = groupsApi.data?.groups?.length ? groupsApi.data.groups : ADDON_GROUPS_FALLBACK
   const labelOf = (key: string) => groups.find((g) => g.key === key)?.label ?? key
   const [edit, setEdit] = useState<{ id?: number; name: string; options: SchemeOptionDraft[] } | null>(null)
+  const [groupEdit, setGroupEdit] = useState<AddonGroup | null>(null)
   const [preview, setPreview] = useState<{ scheme: { id: number; name: string }; items: any[]; products: any[] } | null>(null)
   const [del, setDel] = useState<Scheme | null>(null)
   const used = (id: number) => products.filter((p) => p.modifierSchemeId === id).length
@@ -70,6 +71,26 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
     if (!s) { setEdit({ name: '', options: [] }); return }
     setEdit({ id: s.id, name: s.name, options: schemeToDraft(s) })
   }
+  const saveGroup = async () => {
+    if (!groupEdit) return
+    try {
+      await api(`/addon-groups/${encodeURIComponent(groupEdit.key)}`, {
+        method: 'PATCH',
+        body: {
+          label: groupEdit.label.trim(),
+          sortOrder: groupEdit.sortOrder,
+          active: groupEdit.active,
+          selectionMode: groupEdit.selectionMode,
+          iconKey: groupEdit.iconKey,
+        },
+      })
+      toast.push('Группа сохранена')
+      groupsApi.reload()
+      setGroupEdit(null)
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
+    }
+  }
   const newZero = (): SchemeOptionDraft => ({ kind: 'zero', productId: null, modifierId: null, name: 'Без сиропа', groupKey: 'syrup', isDefault: true, required: false, maxCount: 1, priceOverride: null })
   const newProduct = (): SchemeOptionDraft => ({ kind: 'product', productId: null, modifierId: null, name: '', groupKey: 'extra', isDefault: false, required: false, maxCount: defaultMaxCount('extra'), priceOverride: null })
   return (
@@ -78,6 +99,28 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
         <Button icon={<Plus size={16} />} onClick={() => openEdit()}>Новая схема</Button>
         <span className="text-[12px] text-ink/50">Платные позиции — товар из меню (категория «Добавки»); «Без сиропа» / «Обычное» — zero-option без UUID. {GROUP_KEY_NOTE}</span>
       </div>
+      <section className="mb-4 rounded-xl border border-line bg-white p-3" aria-label="Группы добавок">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">Группы в карточке товара</h2>
+            <p className="text-xs text-ink/60">Порядок, вид выбора и значок категорий для витрины.</p>
+          </div>
+          {groupsApi.loading && <Spinner />}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {groups.map((group) => (
+            <Button
+              key={group.key}
+              size="sm"
+              variant="secondary"
+              onClick={() => setGroupEdit({ ...group })}
+            >
+              {group.label} · {group.selectionMode === 'single' ? 'один вариант' : 'несколько'}
+              {!group.active ? ' · скрыта' : ''}
+            </Button>
+          ))}
+        </div>
+      </section>
       {emptyAssigned.length > 0 && (
         <div className="mb-3">
           <Banner tone="warn">
@@ -86,6 +129,36 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
         </div>
       )}
       <DataTable rows={data?.schemes ?? []} columns={cols} rowKey={(s) => s.id} onRowClick={(s) => openEdit(s)} empty={<EmptyState title="Схем пока нет" />} />
+      <Drawer open={!!groupEdit} onClose={() => setGroupEdit(null)} title="Настройки группы"
+        footer={<><Button variant="secondary" onClick={() => setGroupEdit(null)}>Отмена</Button><Button onClick={() => void saveGroup()}>Сохранить</Button></>}>
+        {groupEdit && (
+          <div className="space-y-3">
+            <Field label="Название"><Input value={groupEdit.label} maxLength={60}
+              onChange={(e) => setGroupEdit({ ...groupEdit, label: e.target.value })} /></Field>
+            <Field label="Порядок на витрине"><Input type="number" value={groupEdit.sortOrder}
+              onChange={(e) => setGroupEdit({ ...groupEdit, sortOrder: Number(e.target.value) || 0 })} /></Field>
+            <Field label="Выбор вариантов">
+              <Select value={groupEdit.selectionMode}
+                onChange={(e) => setGroupEdit({ ...groupEdit, selectionMode: e.target.value as AddonGroup['selectionMode'] })}>
+                <option value="multiple">Можно выбрать несколько</option>
+                <option value="single">Только один вариант</option>
+              </Select>
+            </Field>
+            <Field label="Значок">
+              <Select value={groupEdit.iconKey}
+                onChange={(e) => setGroupEdit({ ...groupEdit, iconKey: e.target.value })}>
+                <option value="Sparkles">Искры</option>
+                <option value="CupSoda">Напиток</option>
+                <option value="Milk">Молоко</option>
+                <option value="Leaf">Лист</option>
+                <option value="Croissant">Выпечка</option>
+                <option value="Coffee">Кофе</option>
+              </Select>
+            </Field>
+            <Check checked={groupEdit.active} onChange={(active) => setGroupEdit({ ...groupEdit, active })} label="Показывать группу в карточке товара" />
+          </div>
+        )}
+      </Drawer>
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Схема добавок' : 'Новая схема'}
         footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Отмена</Button><Button disabled={!edit?.name.trim()} onClick={async () => {
           if (!edit) return
@@ -101,7 +174,7 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
               <Button size="sm" variant="secondary" onClick={() => setEdit(edit ? { ...edit, options: [...edit.options, newProduct()] } : edit)}>+ Товар</Button>
             </div>
           </div>
-          <div className="text-[12px] text-ink/50">Лимит — число разных опций в группе (не количество одной добавки): молоко/сироп/сахар — 1, «Дополнительно» — 2.</div>
+          <div className="text-[12px] text-ink/50">Лимит — максимум порций одной добавки. Возможность выбрать несколько разных вариантов задаётся в настройках группы.</div>
           {(edit?.options ?? []).map((it, idx) => {
             const patch = (p: Partial<SchemeOptionDraft>) => {
               const options = [...(edit?.options ?? [])]

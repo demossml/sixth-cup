@@ -19,6 +19,11 @@ export type VolumeOption = {
   available: boolean
   isDefault: boolean
   skuProductId: number | null
+  calories?: number | null
+  proteinG?: number | null
+  fatG?: number | null
+  carbsG?: number | null
+  caffeineMg?: number | null
 }
 
 export type MilkOption = { id: number; label: string; priceRub: number; isDefault: boolean; available: boolean }
@@ -37,7 +42,15 @@ export type AddonOption = {
   imageUrl?: string | null
 }
 
-export type AddonGroup = { key: string; label: string; required: boolean; options: AddonOption[] }
+export type AddonGroup = {
+  key: string
+  label: string
+  required: boolean
+  selectionMode?: 'single' | 'multiple'
+  sortOrder?: number
+  iconKey?: string
+  options: AddonOption[]
+}
 
 export type ChoiceOption = { id: number; label: string; isDefault: boolean }
 
@@ -91,11 +104,17 @@ export function initialSelection(cfg: ProductConfig): Selection {
       cfg.choice.options.find((o) => /^без\b/i.test(o.label) || /^обычн/i.test(o.label)) ??
       null
     : null
+  const addons: Record<number, number> = {}
+  for (const group of cfg.addons ?? []) {
+    const defaults = group.options.filter((o) => o.isDefault && o.available && !o.zeroOption)
+    const chosen = group.selectionMode === 'single' ? defaults.slice(0, 1) : defaults
+    for (const option of chosen) addons[option.id] = 1
+  }
   return {
     volumeId: volume?.id ?? 'base',
     milkId: milk?.id ?? null,
     choiceId: choice?.id ?? null,
-    addons: {},
+    addons,
   }
 }
 
@@ -114,6 +133,15 @@ export function validateSelection(cfg: ProductConfig, sel: Selection): Selection
     const milk = cfg.milk.options.find((o) => o.id === sel.milkId)
     if (!milk) return { ok: false, reason: 'Выберите молоко' }
     if (!milk.available) return { ok: false, reason: 'Это молоко закончилось' }
+  }
+  for (const group of cfg.addons ?? []) {
+    const selected = group.options.filter((o) => (sel.addons[o.id] ?? 0) > 0)
+    if (group.selectionMode === 'single' && selected.length > 1) {
+      return { ok: false, reason: `Выберите один вариант: ${group.label}` }
+    }
+    if (group.required && !selected.length && !group.options.some((o) => o.zeroOption && o.available)) {
+      return { ok: false, reason: `Выберите вариант: ${group.label}` }
+    }
   }
   return { ok: true }
 }
@@ -165,6 +193,34 @@ export function bumpAddon(cfg: ProductConfig, sel: Selection, id: number, delta:
   if (next === 0) delete addons[id]
   else addons[id] = next
   return { ...sel, addons }
+}
+
+/** Выбрать вариант группы: single переключает один вариант, multiple добавляет количество. */
+export function chooseAddonOption(cfg: ProductConfig, sel: Selection, groupKey: string, id: number): Selection {
+  const group = (cfg.addons ?? []).find((g) => g.key === groupKey)
+  const option = group?.options.find((o) => o.id === id)
+  if (!group || !option || !option.available) return sel
+  if (option.zeroOption) return clearAddonGroup(cfg, sel, groupKey)
+
+  if (group.selectionMode === 'single') {
+    const alreadySelected = (sel.addons[id] ?? 0) > 0
+    const addons = { ...sel.addons }
+    for (const item of group.options) delete addons[item.id]
+    if (!alreadySelected) addons[id] = 1
+    else if (group.required) addons[id] = 1
+    return { ...sel, addons }
+  }
+  return bumpAddon(cfg, sel, id, 1)
+}
+
+/** У выбранной single-группы снимаем опцию только если группа необязательная. */
+export function toggleAddonOption(cfg: ProductConfig, sel: Selection, groupKey: string, id: number): Selection {
+  const group = (cfg.addons ?? []).find((g) => g.key === groupKey)
+  if (!group || group.selectionMode !== 'single') return chooseAddonOption(cfg, sel, groupKey, id)
+  const option = group.options.find((o) => o.id === id)
+  if (!option || !option.available) return sel
+  if ((sel.addons[id] ?? 0) > 0 && !group.required) return clearAddonGroup(cfg, sel, groupKey)
+  return chooseAddonOption(cfg, sel, groupKey, id)
 }
 
 /** Подпись состава «300 мл · Кокосовое · Корица · Ваниль» — как в корзине эталона. */

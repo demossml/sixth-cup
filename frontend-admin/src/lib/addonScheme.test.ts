@@ -51,7 +51,9 @@ describe('addon scheme editor: payload is the source of truth', () => {
   })
 
   it('canonical group dictionary has sugar and folds topping/other into extra (R3)', () => {
-    expect(ADDON_GROUPS_FALLBACK.map((g) => g.key)).toEqual(['syrup', 'sugar', 'extra'])
+    expect(ADDON_GROUPS_FALLBACK.map((g) => g.key)).toEqual([
+      'sprinkle', 'foam', 'protein_milk', 'butter', 'syrup', 'sugar', 'extra',
+    ])
     // молоко настраивается отдельным разделом, в словаре добавок его нет
     expect(normalizeGroupKey('milk')).toBe('extra')
     expect(normalizeGroupKey('sugar')).toBe('sugar')

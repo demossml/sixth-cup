@@ -40,6 +40,11 @@ export type GuestVolume = {
   isDefault: boolean
   /** Реальный товар-объём: уходит в заказ как `volumeId`, чтобы касса нашла SKU. */
   skuProductId: number | null
+  calories?: number | null
+  proteinG?: number | null
+  fatG?: number | null
+  carbsG?: number | null
+  caffeineMg?: number | null
 }
 
 export type GuestMilkOption = {
@@ -68,6 +73,9 @@ export type GuestAddonOption = {
 export type GuestAddonGroup = {
   key: string
   label: string
+  sortOrder: number
+  selectionMode: 'single' | 'multiple'
+  iconKey: string
   /** Обязательно выбрать хотя бы одну опцию группы. */
   required: boolean
   options: GuestAddonOption[]
@@ -170,7 +178,8 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
   const skus = p.group_id != null
     ? (db
         .prepare(
-          `SELECT id, name, price, available, variant_label, variant_sort, size_value, size_unit
+          `SELECT id, name, price, available, variant_label, variant_sort, size_value, size_unit,
+                  calories, protein_g AS proteinG, fat_g AS fatG, carbs_g AS carbsG, caffeine_mg AS caffeineMg
              FROM products
             WHERE group_id=? AND COALESCE(is_group,0)=0
             ORDER BY COALESCE(variant_sort,0), id`,
@@ -184,6 +193,11 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
         variant_sort: number | null
         size_value: number | null
         size_unit: string | null
+        calories: number | null
+        proteinG: number | null
+        fatG: number | null
+        carbsG: number | null
+        caffeineMg: number | null
       }>)
     : []
 
@@ -201,6 +215,11 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
       available: Number(s.available) !== 0 && (!sellable || sellable.has(Number(s.id))),
       isDefault: i === 0,
       skuProductId: Number(s.id),
+      calories: num(s.calories),
+      proteinG: num(s.proteinG),
+      fatG: num(s.fatG),
+      carbsG: num(s.carbsG),
+      caffeineMg: num(s.caffeineMg),
     }))
   }
 
@@ -273,14 +292,36 @@ function buildMilk(db: Database.Database, schemeId: number | null): { required: 
   return { required: true, options }
 }
 
-type GroupMeta = { label: string; sort: number }
+type GroupMeta = {
+  label: string
+  sort: number
+  selectionMode: 'single' | 'multiple'
+  iconKey: string
+  active: boolean
+}
 
-/** Подписи и порядок групп из админки (`addon_groups`); неизвестный ключ — фолбэк на константы. */
+/** Подписи, порядок и поведение групп из админки; неизвестный ключ — фолбэк на константы. */
 function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
   try {
-    const rows = db.prepare('SELECT key, label, sort_order AS sort FROM addon_groups WHERE active=1')
-      .all() as { key: string; label: string; sort: number }[]
-    return new Map(rows.map((r) => [r.key, { label: r.label, sort: Number(r.sort) || 0 }]))
+    const rows = db.prepare(
+      `SELECT key, label, sort_order AS sort, selection_mode AS selectionMode,
+              icon_key AS iconKey, active
+         FROM addon_groups`,
+    ).all() as {
+      key: string
+      label: string
+      sort: number
+      selectionMode: string
+      iconKey: string
+      active: number
+    }[]
+    return new Map(rows.map((r) => [r.key, {
+      label: r.label,
+      sort: Number(r.sort) || 0,
+      selectionMode: r.selectionMode === 'single' ? 'single' : 'multiple',
+      iconKey: r.iconKey || 'Coffee',
+      active: Number(r.active) !== 0,
+    }]))
   } catch {
     return new Map()
   }
@@ -290,10 +331,12 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
 function buildAddons(db: Database.Database, schemeId: number | null): GuestAddonGroup[] | null {
   if (schemeId == null) return null
   const toppings: CatalogTopping[] = buildCatalogToppings(db, schemeId, new Map())
-  const usable = toppings.filter((t) => (t.name || '').trim().length > 0)
+  const meta = loadGroupMeta(db)
+  const usable = toppings.filter((t) =>
+    (t.name || '').trim().length > 0 && meta.get(t.groupKey || 'other')?.active !== false,
+  )
   if (!usable.length) return null
 
-  const meta = loadGroupMeta(db)
   // Фото топпинга — фото связанного товара: так админка правит его в одном месте.
   const productIds = [...new Set(usable.map((t) => t.productId).filter((id): id is number => id != null))]
   const images = new Map<number, string | null>()
@@ -331,11 +374,14 @@ function buildAddons(db: Database.Database, schemeId: number | null): GuestAddon
       key,
       label: meta.get(key)?.label ?? groupLabel(key),
       sort: meta.get(key)?.sort ?? 100,
+      selectionMode: meta.get(key)?.selectionMode ?? 'multiple',
+      iconKey: meta.get(key)?.iconKey ?? 'Coffee',
+      active: meta.get(key)?.active ?? true,
       required: options.some((o) => o.required),
       options,
     }))
     .sort((a, b) => a.sort - b.sort)
-    .map(({ sort: _sort, ...group }) => group)
+    .map(({ sort, active: _active, ...group }) => ({ ...group, sortOrder: sort }))
 }
 
 export function guestMenuConfig(db: Database.Database, productId: number, storeUuid?: string | null): GuestMenuConfig | null {

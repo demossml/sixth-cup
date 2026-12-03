@@ -4,14 +4,25 @@
  */
 import type { SchemeItem } from '../api/types'
 
-export type AddonGroup = { key: string; label: string }
+export type AddonGroup = {
+  key: string
+  label: string
+  sortOrder: number
+  active: boolean
+  selectionMode: 'single' | 'multiple'
+  iconKey: string
+}
 
-/** Fallback до ответа `/admin/addon-groups`: те же ключи, что отдаёт backend. */
+/** Fallback до ответа `/admin/addon-groups/all`: те же ключи, что отдаёт backend. */
 /** Молока здесь нет: оно настраивается отдельным разделом «Схемы молока». */
 export const ADDON_GROUPS_FALLBACK: AddonGroup[] = [
-  { key: 'syrup', label: 'Сироп' },
-  { key: 'sugar', label: 'Сахар' },
-  { key: 'extra', label: 'Дополнительно' },
+  { key: 'sprinkle', label: 'Посыпки', sortOrder: 10, active: true, selectionMode: 'multiple', iconKey: 'Sparkles' },
+  { key: 'foam', label: 'Пенки и муссы', sortOrder: 20, active: true, selectionMode: 'multiple', iconKey: 'Milk' },
+  { key: 'protein_milk', label: 'Молоко протеиновое', sortOrder: 30, active: true, selectionMode: 'multiple', iconKey: 'Milk' },
+  { key: 'butter', label: 'Масло', sortOrder: 40, active: true, selectionMode: 'multiple', iconKey: 'Croissant' },
+  { key: 'syrup', label: 'Сиропы', sortOrder: 50, active: true, selectionMode: 'multiple', iconKey: 'CupSoda' },
+  { key: 'sugar', label: 'Сахар', sortOrder: 60, active: true, selectionMode: 'multiple', iconKey: 'Sparkles' },
+  { key: 'extra', label: 'Дополнительно', sortOrder: 70, active: true, selectionMode: 'multiple', iconKey: 'Coffee' },
 ]
 
 /** Синонимы старых схем: касса видит их одной группой extra. */
@@ -48,8 +59,12 @@ export function normalizeGroupKey(key: string | null | undefined): string {
   const k = String(key ?? '').trim().toLowerCase()
   // Легаси «молоко» в схеме добавок показываем как «Дополнительно»: такие строки
   // переносит миграция backend, новых молочных групп в схемах добавок нет.
-  if (k === 'syrup' || k === 'сироп') return 'syrup'
+  if (k === 'syrup' || k === 'сироп' || k === 'сиропы') return 'syrup'
   if (k === 'sugar' || k === 'сахар') return 'sugar'
+  if (k === 'sprinkle' || k === 'посыпка' || k === 'посыпки') return 'sprinkle'
+  if (k === 'foam' || k === 'пенки' || k === 'пенки и муссы') return 'foam'
+  if (k === 'protein_milk' || k === 'молоко протеиновое' || k === 'протеиновое молоко') return 'protein_milk'
+  if (k === 'butter' || k === 'масло') return 'butter'
   return 'extra'
 }
 

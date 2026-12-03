@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bumpAddon,
+  toggleAddonOption,
   initialSelection,
   restoreSelection,
   selectionKey,
@@ -120,6 +121,28 @@ describe('добавки', () => {
     sel = bumpAddon(c, sel, 21, -1)
     expect(sel.addons[21]).toBe(1)
     expect(bumpAddon(c, sel, 21, -1).addons[21]).toBeUndefined()
+  })
+
+  it('single-группа заменяет выбранный вариант, а добавка +25 ₽ меняет итог ровно на 25 ₽', () => {
+    const c = cfg({
+      addons: [{
+        key: 'milk-foam',
+        label: 'Пенки и муссы',
+        required: false,
+        selectionMode: 'single',
+        options: [
+          { id: 31, name: 'Ванильная пенка', priceRub: 25, maxCount: 1, required: false, isDefault: false, available: true },
+          { id: 32, name: 'Шоколадный мусс', priceRub: 40, maxCount: 1, required: false, isDefault: false, available: true },
+        ],
+      }],
+    })
+    const initial = initialSelection(c)
+    const withFoam = toggleAddonOption(c, initial, 'milk-foam', 31)
+    expect(selectionPrice(c, withFoam) - selectionPrice(c, initial)).toBe(25)
+
+    const withMousse = toggleAddonOption(c, withFoam, 'milk-foam', 32)
+    expect(withMousse.addons).toEqual({ 32: 1 })
+    expect(selectionPrice(c, withMousse) - selectionPrice(c, initial)).toBe(40)
   })
 })
 
