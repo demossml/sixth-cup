@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, Minus, Plus, Ticket, Gift } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock, MapPin, Minus, Plus, Ticket, Gift } from 'lucide-react'
 import { useApp } from '../lib/app'
-import { formatPrice, hoursLabel, storeHours, type MenuDirectory } from '../lib/menuModel'
+import { buildMenuItems, formatPrice, hoursLabel, storeHours, type MenuDirectory } from '../lib/menuModel'
+import PaymentMethodSheet, { type PaymentChannel } from '../components/order/PaymentMethodSheet'
+import PayConfirmSheet from '../components/order/PayConfirmSheet'
 import {
   clearCart,
   createOrder,
@@ -42,6 +44,9 @@ export default function CartPage() {
   /** Возврат с оплаты ЮKassa (`/cart?order=<id>`): показываем заказ и его статус. */
   const [resumeId, setResumeId] = useState<string | null>(null)
   const [payBusy, setPayBusy] = useState(false)
+  const [channel, setChannel] = useState<PaymentChannel>(payChannel ?? 'sbp')
+  const [methodOpen, setMethodOpen] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [benefit, setBenefit] = useState<BenefitChoice>(null)
   const [quote, setQuote] = useState<QuoteResponse | null>(null)
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
@@ -120,6 +125,21 @@ export default function CartPage() {
   const count = lines.reduce((s, l) => s + l.quantity, 0)
   const blocked = activeOrder != null || banLeft > 0 || !store || !online
 
+  const methods = dir?.paymentMethods ?? { card: true, sbp: true }
+  const channelValue: PaymentChannel = methods[channel] ? channel : methods.card ? 'card' : 'sbp'
+  const channelLabel = channelValue === 'sbp' ? 'СБП' : 'Карта'
+  const payLabel = channelValue === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'
+  const priceLabel = formatPrice(quote ? quote.total : total)
+
+  // Самое долгое приготовление в заказе — его обещаем гостю перед оплатой.
+  const prepMinutes = useMemo(() => {
+    if (!dir || !lines.length) return null
+    const items = buildMenuItems(dir)
+    const mins = lines.map((l) => items.find((i) => String(i.product.id) === l.productId)?.product.prepMinutes ?? 0)
+    const longest = Math.max(0, ...mins)
+    return longest > 0 ? longest : null
+  }, [dir, lines])
+
   const bump = (key: string, delta: number) => {
     update(
       lines
@@ -128,8 +148,10 @@ export default function CartPage() {
     )
   }
 
-  async function submit(mode: 'cash' | 'online' | 'channel') {
+  async function submit(mode: 'cash' | 'online' | 'channel', selected?: PaymentChannel) {
     if (!store || !lines.length) return
+    setConfirmOpen(false)
+    setMethodOpen(false)
     setBusy(true)
     setError(null)
     setBlockNote(null)
@@ -150,7 +172,7 @@ export default function CartPage() {
         choices: lineChoices(l),
       })),
       quoteToken: quote?.quoteToken ?? null,
-      paymentChannel: mode === 'channel' ? payChannel : null,
+      paymentChannel: mode === 'channel' ? (selected ?? payChannel) : null,
     })
     setBusy(false)
     if (!r.ok) {
@@ -210,19 +232,33 @@ export default function CartPage() {
           </button>
           <h1 className="text-[32px] leading-[38px] font-semibold text-ink tracking-[-0.02em]">Корзина</h1>
         </div>
-        {store ? <p className="mt-2 text-[13px] leading-[18px] text-ink-secondary">{store.address}</p> : null}
-
-        <section className="mt-3 rounded-2xl border border-line bg-white px-3.5 py-3 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[13px] leading-4 font-medium text-ink-secondary">Где заберёте</p>
-            <p className="text-[17px] leading-[22px] font-semibold text-ink truncate">
-              {store ? store.name : 'Кофейня не выбрана'}
-            </p>
-            {hours ? <p className="text-[12px] leading-4 text-ink-secondary">{hoursLabel(hours)}</p> : null}
+        <section className="mt-3 rounded-2xl bg-brand-tint px-3.5 py-3">
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 shrink-0 rounded-full bg-white text-brand flex items-center justify-center" aria-hidden="true">
+              <MapPin size={19} strokeWidth={2} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] leading-4 font-medium text-ink-secondary">Заказ приготовят здесь</p>
+              <p className="text-[17px] leading-[22px] font-semibold text-ink">
+                {store ? store.name : 'Кофейня не выбрана'}
+              </p>
+              {store?.address ? <p className="text-[13px] leading-[18px] text-ink-secondary">{store.address}</p> : null}
+              {hours ? <p className="text-[12px] leading-4 text-ink-secondary">{hoursLabel(hours)}</p> : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => nav('/pick-store?from=cart')}
+              className="shrink-0 text-[13px] font-semibold text-brand underline"
+            >
+              Изменить
+            </button>
           </div>
-          <button type="button" onClick={() => nav('/pick-store?from=cart')} className="shrink-0 text-[13px] font-semibold text-brand underline">
-            Изменить
-          </button>
+          {prepMinutes && prepMinutes > 0 ? (
+            <p className="mt-2.5 inline-flex items-center gap-1.5 text-[13px] leading-[18px] font-medium text-ink">
+              <Clock size={15} strokeWidth={2} aria-hidden="true" />
+              Приготовим за {prepMinutes} мин
+            </p>
+          ) : null}
         </section>
 
         {lines.length > 0 && (available?.gift || (available?.vouchers.length ?? 0) > 0 || (available?.cashbackRub ?? 0) > 0) && (
@@ -383,27 +419,7 @@ export default function CartPage() {
           className="fixed left-0 right-0 max-w-[520px] mx-auto px-4 z-40 space-y-2"
           style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          {payChannel ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void submit('channel')}
-                disabled={busy || payBusy || blocked}
-                className="guest-cta"
-              >
-                {busy ? 'Создаём заказ…' : `Оплатить ${payChannel === 'sbp' ? 'с СБП' : 'картой'}${total > 0 ? ` · ${formatPrice(total)}` : ''}`}
-              </button>
-              <button
-                type="button"
-                onClick={() => void submit('cash')}
-                disabled={busy || payBusy || blocked}
-                className="w-full rounded-full bg-white text-[color:var(--c-fg-ink)] border border-line disabled:opacity-60"
-                style={{ minHeight: 56, font: '500 17px/22px var(--font-ui)' }}
-              >
-                Оплатить на кассе
-              </button>
-            </>
-          ) : dir?.onlinePayments ? (
+          {dir?.onlinePayments ? (
             <>
               <button
                 type="button"
@@ -424,14 +440,31 @@ export default function CartPage() {
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => void submit('cash')}
-              disabled={busy || payBusy || blocked}
-              className="guest-cta"
-            >
-              {busy ? 'Отправляем…' : 'Отправить в кофейню'}
-            </button>
+            <>
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-white px-3.5 py-2.5 shadow-card">
+                <button
+                  type="button"
+                  onClick={() => setMethodOpen(true)}
+                  className="inline-flex min-w-0 items-center gap-1.5 text-[14px] leading-5 text-ink"
+                >
+                  <span className="text-ink-secondary">Способ оплаты</span>
+                  <span className="font-semibold">{channelLabel}</span>
+                  <ChevronDown size={15} aria-hidden="true" />
+                </button>
+                <span className="flex items-baseline gap-1.5">
+                  <span className="text-[13px] leading-4 text-ink-secondary">Итого</span>
+                  <span className="num text-[20px] leading-6 font-semibold text-ink">{priceLabel}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(true)}
+                disabled={busy || payBusy || blocked}
+                className="guest-cta"
+              >
+                {busy ? 'Создаём заказ…' : `${payLabel}${total > 0 ? ` · ${priceLabel}` : ''}`}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -443,6 +476,31 @@ export default function CartPage() {
           </button>
         </div>
       )}
+
+      <PaymentMethodSheet
+        open={methodOpen}
+        value={channelValue}
+        methods={methods}
+        totalLabel={priceLabel}
+        onSelect={(next) => { setChannel(next); setMethodOpen(false) }}
+        onClose={() => setMethodOpen(false)}
+        onPay={(next) => { setChannel(next); setMethodOpen(false); setConfirmOpen(true) }}
+      />
+
+      <PayConfirmSheet
+        open={confirmOpen}
+        storeName={store?.name ?? null}
+        storeAddress={store?.address ?? null}
+        prepMinutes={prepMinutes}
+        itemCount={count}
+        totalLabel={priceLabel}
+        channel={channelValue}
+        methods={methods}
+        busy={busy || payBusy}
+        onChangeChannel={setChannel}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => void submit('channel', channelValue)}
+      />
 
       {(placed || resumeId) && (
         <OrderQrScreen

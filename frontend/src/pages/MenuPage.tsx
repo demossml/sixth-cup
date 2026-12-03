@@ -21,7 +21,7 @@ import ProductRail from '../components/menu/ProductRail'
 import PromoCard from '../components/menu/PromoCard'
 import StateBlock from '../components/StateBlock'
 import { OrderQrScreen } from '../components/order/OrderQrScreen'
-import { cartTotal, loadCart, loadOrderRef, type CartLine, type OrderOut } from '../lib/preorderApi'
+import { CART_CHANGED_EVENT, cartTotal, loadCart, loadOrderRef, type CartLine, type OrderOut } from '../lib/preorderApi'
 import ActiveOrderBanner from '../components/order/ActiveOrderBanner'
 import CartBar from '../components/order/CartBar'
 import { useActiveOrder } from '../lib/useActiveOrder'
@@ -79,6 +79,13 @@ export default function MenuPage({ catalog = false }: Props) {
     setCart(loadCart())
   }, [dir, orderView])
 
+  // Карточка товара открывается поверх меню и не размонтирует его — ловим запись корзины.
+  useEffect(() => {
+    const onCart = () => setCart(loadCart())
+    window.addEventListener(CART_CHANGED_EVENT, onCart)
+    return () => window.removeEventListener(CART_CHANGED_EVENT, onCart)
+  }, [])
+
   useEffect(() => {
     const on = () => setOnline(true)
     const off = () => setOnline(false)
@@ -97,6 +104,13 @@ export default function MenuPage({ catalog = false }: Props) {
   }, [dir, syncing, waited])
 
   const items = useMemo(() => (dir ? buildMenuItems(dir) : []), [dir])
+  // Самое долгое приготовление в корзине — его показываем на полосе заказа.
+  const cartPrep = useMemo(() => {
+    if (!cart.length || !items.length) return null
+    const mins = cart.map((l) => items.find((i) => String(i.product.id) === l.productId)?.product.prepMinutes ?? 0)
+    const longest = Math.max(0, ...mins)
+    return longest > 0 ? longest : null
+  }, [cart, items])
   const popular = useMemo(() => pickPopular(items), [items])
   const categories = dir?.categories ?? []
   const homeSections = useMemo(() => {
@@ -388,10 +402,17 @@ export default function MenuPage({ catalog = false }: Props) {
       )}
 
       <p className="text-[12px] leading-[18px] text-ink-secondary text-center mt-5 px-4">
-        Заказ и оплата — на кассе{!note && at ? ` · данные на ${at}` : ''}
+        Оплата картой или СБП{!note && at ? ` · данные на ${at}` : ''}
       </p>
 
-      {cartCount > 0 && <CartBar lines={cart} total={cartTotal(cart)} onOpen={() => nav('/cart')} />}
+      {cartCount > 0 && (
+        <CartBar
+          lines={cart}
+          total={cartTotal(cart)}
+          prepMinutes={cartPrep}
+          onOpen={() => nav('/cart')}
+        />
+      )}
 
       {orderView && (
         <OrderQrScreen

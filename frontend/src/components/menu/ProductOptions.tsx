@@ -219,7 +219,7 @@ export default function ProductOptions({ cfg, sel, onChange }: Props) {
               )
             })}
           </div>
-          {activeGroup.required && (
+          {activeGroup.required && groupCount(activeGroup) === 0 && (
             <p className="product-options__hint">Выберите вариант, чтобы продолжить</p>
           )}
         </div>

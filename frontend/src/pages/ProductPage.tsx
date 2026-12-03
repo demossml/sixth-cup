@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, ChevronDown, Clock, Minus, Plus, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock, Plus, ShoppingBag } from 'lucide-react'
 import ProductPhoto from '../components/menu/ProductPhoto'
 import ProductOptions from '../components/menu/ProductOptions'
 import Badge from '../components/menu/Badge'
-import PaymentMethodSheet, { type PaymentChannel } from '../components/order/PaymentMethodSheet'
 import { useApp } from '../lib/app'
 import {
   fetchProductConfig,
@@ -18,18 +17,15 @@ import {
   type ProductConfig,
   type Selection,
 } from '../lib/menuConfig'
-import { buildMenuItems, formatPrice, formatSize, isOrderable, type MenuDirectory, type MenuItem } from '../lib/menuModel'
+import { buildMenuItems, formatPrice, isOrderable, type MenuDirectory, type MenuItem } from '../lib/menuModel'
 import { saveCart, loadCart, type CartLine } from '../lib/preorderApi'
 import { formatNutritionValue, nutritionRows, scaleNutrition } from '../lib/productTotals'
 import Odometer from '../components/menu/Odometer'
 import SheetShell from '../components/menu/SheetShell'
 import { hapticSyncOk } from '../lib/haptics'
 
-const PAY_KEY = 'sc-payment-channel'
-
-const readChannel = (): PaymentChannel => {
-  try { return sessionStorage.getItem(PAY_KEY) === 'sbp' ? 'sbp' : 'card' } catch { return 'card' }
-}
+/** Буквы размеров как в эталоне: объём показываем только у выбранной плитки. */
+const SIZE_LETTERS = ['S', 'M', 'L', 'XL', 'XXL']
 
 /**
  * Полноэкранная карточка: фото, показатели, группы добавок и закреплённый выбор объёма/цены.
@@ -46,8 +42,6 @@ export default function ProductPage() {
   const [sel, setSel] = useState<Selection | null>(null)
   const [quantity, setQuantity] = useState(1)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [payOpen, setPayOpen] = useState(false)
-  const [channel, setChannel] = useState<PaymentChannel>(readChannel)
   const [cartFeedback, setCartFeedback] = useState<{ id: number; name: string; quantity: number } | null>(null)
   const feedbackId = useRef(0)
 
@@ -110,36 +104,25 @@ export default function ProductPage() {
   const price = cfg && sel ? selectionPrice(cfg, sel) : 0
   const total = price * quantity
 
-  const add = (payChannel?: PaymentChannel) => {
-    if (!cfg || !sel || !check.ok) return
+  /** Сохранение изменённой строки: гость возвращается в корзину. */
+  const saveLine = () => {
+    if (!cfg || !sel || !check.ok || !lineKey) return
     const line = toCartLine(cfg, sel, quantity, displayName)
-    const prev = loadCart()
-    const next: CartLine[] = lineKey
-      ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
-      : prev.some((l) => l.key === line.key)
-        ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
-        : [...prev, line]
-    saveCart(next)
-    if (payChannel) {
-      try { sessionStorage.setItem(PAY_KEY, payChannel) } catch { /* private mode */ }
-      nav(`/cart?pay=${payChannel}`)
-    } else {
-      nav('/cart')
-    }
+    saveCart(loadCart().map((l) => (l.key === lineKey ? { ...line, quantity } : l)))
+    nav('/cart')
   }
 
+  /** «+» сразу кладёт позицию в корзину и возвращает к меню — как в эталоне. */
   const addToCart = () => {
     if (!cfg || !sel || !check.ok) return
     const line = toCartLine(cfg, sel, quantity, displayName)
     const prev = loadCart()
-    const next: CartLine[] = lineKey
-      ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
-      : prev.some((l) => l.key === line.key)
-        ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
-        : [...prev, line]
+    const next: CartLine[] = prev.some((l) => l.key === line.key)
+      ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
+      : [...prev, line]
     saveCart(next)
     hapticSyncOk()
-    showCartFeedback(line.name, quantity)
+    nav('/', { replace: true })
   }
 
   /** Апселл добавляется отдельной строкой: кнопка «+» в секции «вместе вкуснее». */
@@ -220,7 +203,6 @@ export default function ProductPage() {
   }
 
   const volume = cfg.volumes.find((v) => v.id === sel.volumeId) ?? null
-  const sizeLabel = displayVolumeLabel(volume) || (item ? formatSize(item.product) : null)
   const values = scaleNutrition({
     calories: volume?.calories ?? cfg.calories,
     proteinG: volume?.proteinG ?? cfg.proteinG,
@@ -229,11 +211,11 @@ export default function ProductPage() {
     caffeineMg: volume?.caffeineMg ?? cfg.caffeineMg,
   }, quantity)
   const rows = nutritionRows(values)
-  const methods = dir?.paymentMethods ?? { card: true, sbp: true }
-  // Channel choice is order metadata; CartPage gates actual gateway payments separately.
-  const hasPaymentMethods = methods.card || methods.sbp
-  const paymentChannel = methods[channel] ? channel : methods.card ? 'card' : 'sbp'
-  const channelLabel = paymentChannel === 'sbp' ? 'СБП' : 'Карта'
+  const sizes = cfg.volumes.map((option, index) => ({
+    option,
+    letter: SIZE_LETTERS[index] ?? String(index + 1),
+    size: displayVolumeLabel(option),
+  }))
 
   return (
     <SheetShell label={displayName}>
@@ -301,29 +283,6 @@ export default function ProductPage() {
           )}
 
           <ProductOptions cfg={cfg} sel={sel} onChange={setSel} />
-
-          <section className="product-quantity" aria-label="Количество">
-            <span>Количество</span>
-            <div className="product-quantity__stepper">
-              <button
-                type="button"
-                aria-label="Уменьшить количество"
-                disabled={quantity <= 1}
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              >
-                <Minus size={18} strokeWidth={2} />
-              </button>
-              <span className="num" aria-live="polite">{quantity}</span>
-              <button
-                type="button"
-                aria-label="Увеличить количество"
-                disabled={quantity >= 20}
-                onClick={() => { hapticSyncOk(); setQuantity((q) => Math.min(20, q + 1)) }}
-              >
-                <Plus size={18} strokeWidth={2} />
-              </button>
-            </div>
-          </section>
 
           {soldOut ? (
             <div className="mt-4 rounded-2xl border border-line bg-pale px-3.5 py-3">
@@ -393,7 +352,7 @@ export default function ProductPage() {
           )}
 
           <p className="mt-4 text-[12px] leading-[18px] text-ink-secondary">
-            Оплата — заглушка: заказ создаётся без реального списания. Финальная цена и чек — на кассе.
+            «+» добавит напиток в корзину. Оплата — демонстрационная: заказ сразу уйдёт в кофейню.
           </p>
           {!check.ok && check.reason ? <p className="mt-2 text-[13px] leading-[18px] text-bad">{check.reason}</p> : null}
           {volume && selectionText(cfg, sel) ? (
@@ -401,16 +360,6 @@ export default function ProductPage() {
           ) : null}
         </div>
       </div>
-
-      <PaymentMethodSheet
-        open={payOpen && hasPaymentMethods}
-        value={paymentChannel}
-        methods={methods}
-        totalLabel={formatPrice(total)}
-        onSelect={setChannel}
-        onClose={() => setPayOpen(false)}
-        onPay={(c) => { setPayOpen(false); add(c) }}
-      />
 
       {cartFeedback && (
         <div
@@ -435,46 +384,32 @@ export default function ProductPage() {
       )}
 
       <div className="product-sheet__foot">
-        {!lineKey && (
-          <div className="product-customizer__foot-meta">
-            {hasPaymentMethods && (
-              <button type="button" onClick={() => setPayOpen(true)}>
-                Способ оплаты · {channelLabel} <ChevronDown size={14} />
-              </button>
-            )}
-            <span>Итого <strong className="num">{formatPrice(total)}</strong></span>
-          </div>
-        )}
         <div className="product-customizer__purchase">
           <div className="product-customizer__sizes" role="group" aria-label="Объём">
-            {cfg.volumes.length > 1 ? cfg.volumes.map((option) => {
+            {sizes.map(({ option, letter, size }) => {
               const active = option.id === sel.volumeId
-              const size = displayVolumeLabel(option)
-              const containsSize =
-                !!option.sizeValue && option.label.toLocaleLowerCase('ru-RU').includes(String(option.sizeValue))
-              const label = containsSize ? size : option.label || size || 'Стандарт'
               return (
                 <button
                   key={option.id}
                   type="button"
                   aria-pressed={active}
+                  aria-label={size ? `${letter}, ${size}` : letter}
                   disabled={!option.available}
                   className={active ? 'is-selected' : ''}
                   onClick={() => setSel({ ...sel, volumeId: option.id })}
                 >
-                  <span>{label}</span>
-                  {size && !containsSize && label !== size && <small>{size}</small>}
+                  <span className="product-customizer__size-letter">{letter}</span>
+                  {active && size ? <small>{size}</small> : null}
                 </button>
               )
-            }) : (
-              <span className="product-customizer__single-size">{sizeLabel || 'Стандарт'}</span>
-            )}
+            })}
           </div>
           <button
             type="button"
             className="product-customizer__add"
-            onClick={() => (lineKey ? add() : addToCart())}
+            onClick={() => (lineKey ? saveLine() : addToCart())}
             disabled={!check.ok || soldOut}
+            aria-label={lineKey ? `Сохранить · ${formatPrice(total)}` : `Добавить в корзину · ${formatPrice(total)}`}
           >
             {lineKey ? (
               <>
@@ -483,23 +418,12 @@ export default function ProductPage() {
               </>
             ) : (
               <>
-                <Plus size={22} strokeWidth={2} aria-hidden="true" />
-                <span className="text-[14px] leading-[18px] whitespace-nowrap">Добавить</span>
+                <Plus size={22} strokeWidth={2.2} aria-hidden="true" />
                 <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(total)} />
               </>
             )}
           </button>
         </div>
-        {!lineKey && hasPaymentMethods && (
-          <button
-            type="button"
-            className="product-customizer__pay"
-            onClick={() => add(paymentChannel)}
-            disabled={!check.ok || soldOut}
-          >
-            {paymentChannel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'}
-          </button>
-        )}
       </div>
     </SheetShell>
   )

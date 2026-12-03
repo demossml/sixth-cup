@@ -209,6 +209,73 @@ body {
   font: 500 12px/1 var(--font-ui);
 }
 
+/* Полоса заказа над меню: оплата, время приготовления, сумма и миниатюры. */
+@keyframes cart-bar-in {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.cart-bar {
+  width: 100%;
+  min-height: 66px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-paper);
+  box-shadow: var(--shadow-sheet);
+  animation: cart-bar-in 260ms var(--ease-ios) both;
+  transition: transform var(--t-tap) var(--ease-out);
+}
+.cart-bar:active { transform: scale(.99); }
+.cart-bar__sbp {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-card);
+}
+.cart-bar__info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+.cart-bar__eta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--c-fg-secondary);
+  font-size: 11px;
+  line-height: 13px;
+}
+.cart-bar__total {
+  color: var(--c-fg-ink);
+  font: 600 20px/24px var(--font-ui);
+}
+.cart-bar__thumbs {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  padding-right: 2px;
+}
+.cart-bar__thumb {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-card);
+  color: var(--c-fg-ink);
+  font: 500 14px/1 var(--font-ui);
+}
+
 @layer base {
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

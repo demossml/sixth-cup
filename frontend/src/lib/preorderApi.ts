@@ -223,6 +223,12 @@ export function clearOrderRef(): void {
 
 const CART_KEY = '67_preorder_cart_v1'
 
+/** Навигация и бейдж корзины живут в разных компонентах — сообщаем им об изменении. */
+export const CART_CHANGED_EVENT = 'sc-cart'
+const notifyCartChanged = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(CART_CHANGED_EVENT))
+}
+
 export function loadCart(): CartLine[] {
   try {
     const raw = sessionStorage.getItem(CART_KEY)
@@ -234,12 +240,12 @@ export function loadCart(): CartLine[] {
 
 export function saveCart(lines: CartLine[]) {
   sessionStorage.setItem(CART_KEY, JSON.stringify(lines))
-  // Навигация и бейдж корзины живут в разных компонентах — сообщаем им об изменении.
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('sc-cart'))
+  notifyCartChanged()
 }
 
 export function clearCart() {
   sessionStorage.removeItem(CART_KEY)
+  notifyCartChanged()
 }
 
 export function cartTotal(lines: CartLine[]) {
