@@ -37,6 +37,9 @@ const Inventory = lazy(() => import('./pages/Inventory'))
 const Analytics = lazy(() => import('./pages/Analytics'))
 const Analytics2 = lazy(() => import('./analytics2/Analytics2'))
 const Help = lazy(() => import('./pages/Help'))
+const HomeSections = lazy(() => import('./pages/HomeSections'))
+const CoffeePass = lazy(() => import('./pages/CoffeePass'))
+const PaymentMethods = lazy(() => import('./pages/PaymentMethods'))
 // P2-5: просмотр макета по ссылке — публичная страница, вне входа в админку.
 const MenuShare = lazy(() => import('./pages/MenuShare'))
 
@@ -202,6 +205,9 @@ export default function App() {
             <Route path="addon-schemes" element={<AddonSchemes />} />
             <Route path="cash" element={<Cash />} />
             <Route path="marketing" element={<Marketing />} />
+            <Route path="home-sections" element={<HomeSections />} />
+            <Route path="coffee-pass" element={<CoffeePass />} />
+            <Route path="payment-methods" element={<PaymentMethods />} />
             <Route path="referrals" element={<Referrals />} />
             <Route path="loyalty" element={<Loyalty />} />
             <Route path="analytics" element={<Analytics />} />

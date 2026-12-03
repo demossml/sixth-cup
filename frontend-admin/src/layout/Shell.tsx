@@ -6,7 +6,7 @@ import {
   LayoutDashboard, LogOut, ClipboardList, Package, Search, Settings, Menu,
   Share2, Store, Users, X, MoreHorizontal, Milk, Ruler, Layers,
   ListChecks, ClipboardCheck, Calculator, LayoutTemplate,
-  Coins, Tags, ArrowUpRight, KeyRound,
+  Coins, Tags, ArrowUpRight, KeyRound, CreditCard, LayoutGrid,
 } from 'lucide-react'
 import { useApi } from '../api/useApi'
 import type { Health } from '../api/types'
@@ -47,6 +47,9 @@ const MANAGE: NavItem[] = [
   { to: '/app-users', label: 'Логины', icon: <KeyRound size={17} /> },
   { to: '/barista', label: 'Очередь бариста', icon: <Coffee size={17} />, external: true },
   { to: '/marketing', label: 'Контент', icon: <Gift size={17} /> },
+  { to: '/home-sections', label: 'Секции главной', icon: <LayoutGrid size={17} /> },
+  { to: '/coffee-pass', label: 'Кофепасс', icon: <Gift size={17} /> },
+  { to: '/payment-methods', label: 'Способы оплаты', icon: <CreditCard size={17} /> },
   { to: '/referrals', label: 'Рефералка', icon: <Share2 size={17} /> },
   { to: '/loyalty', label: 'Бонусы', icon: <Coins size={17} /> },
 ]

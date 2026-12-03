@@ -111,6 +111,10 @@ export type Product = {
   sizeValue: number | null
   sizeUnit: 'g' | 'ml' | null
   calories: number | null
+  /** Кофеин на порцию, мг. */
+  caffeineMg?: number | null
+  /** Напиток без кофеина. */
+  isDecaf?: number
   /** КБЖУ на порцию — плитки на карточке товара в меню PWA. */
   proteinG: number | null
   fatG: number | null
@@ -156,8 +160,8 @@ export type ProductGroup = {
     evotorUuid: string | null
   }[]
 }
-export type Category = { id: number; name: string; sortOrder: number; available: number }
-export type Modifier = { id: number; name: string; price: number; groupKey: string; available: number; sortOrder: number; linkedProductId?: number | null }
+export type Category = { id: number; name: string; sortOrder: number; available: number; parentId?: number | null; decafFilter?: number }
+export type Modifier = { id: number; name: string; price: number; groupKey: string; available: number; sortOrder: number; imageUrl?: string | null; linkedProductId?: number | null }
 export type SchemeItem = {
   id?: number
   schemeId?: number

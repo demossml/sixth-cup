@@ -494,6 +494,16 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         <Input type="number" inputMode="numeric" min={0} value={d.calories ?? ''} placeholder="120"
           onChange={(e) => set('calories', e.target.value === '' ? null : Number(e.target.value))} />
       </Field>
+      <Field label="Кофеин, мг на порцию" hint="Drinkit-карточка показывает кофеин и пересчитывает его на количество.">
+        <Input type="number" inputMode="numeric" min={0} value={d.caffeineMg ?? ''} placeholder="258"
+          onChange={(e) => set('caffeineMg', e.target.value === '' ? null : Number(e.target.value))} />
+      </Field>
+      <Field label="Без кофеина" hint="Напиток попадает в фильтр «без кофеина» на экране категории.">
+        <label className="inline-flex items-center gap-2 text-[15px]">
+          <input type="checkbox" checked={!!d.isDecaf} onChange={(e) => set('isDecaf', e.target.checked ? 1 : 0)} />
+          Декаф
+        </label>
+      </Field>
       <Field label="КБЖУ на порцию" hint="Белки, жиры и углеводы в граммах — плитки на карточке товара в меню. Пусто — блок не показывается.">
         <div className="grid grid-cols-3 gap-2">
           <Input type="number" inputMode="decimal" min={0} step="0.1" value={d.proteinG ?? ''} placeholder="Белки"

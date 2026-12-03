@@ -48,16 +48,69 @@ function Groups({ products }: { products: Product[] }) {
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Группа' : 'Новая группа'}
         footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Отмена</Button><Button disabled={!edit?.name?.trim()} onClick={async () => {
           if (!edit) return
-          const body = { name: edit.name!.trim(), sortOrder: Number(edit.sortOrder) || 0, available: !!edit.available }
+          const body = {
+            name: edit.name!.trim(), sortOrder: Number(edit.sortOrder) || 0, available: !!edit.available,
+            parentId: edit.parentId ?? null, decafFilter: !!edit.decafFilter,
+          }
           if (await save(() => (edit.id ? api(`/categories/${edit.id}`, { method: 'PATCH', body }) : api('/categories', { method: 'POST', body })), 'Группа сохранена')) setEdit(null)
         }}>Сохранить</Button></>}>
         <Field label="Название"><Input value={edit?.name ?? ''} maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
         <Field label="Порядок в списке"><Input type="number" value={edit?.sortOrder ?? 0} onChange={(e) => setEdit({ ...edit, sortOrder: Number(e.target.value) })} /></Field>
+        <Field label="Подкатегория" hint="Родительская категория: на экране категории появятся чипы подкатегорий.">
+          <Select value={edit?.parentId ?? ''} onChange={(e) => setEdit({ ...edit, parentId: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Верхний уровень</option>
+            {(data?.categories ?? []).filter((c) => c.id !== edit?.id).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Check checked={!!edit?.decafFilter} onChange={(v) => setEdit({ ...edit, decafFilter: v ? 1 : 0 })} label="Показывать фильтр «без кофеина»" />
         <Check checked={!!edit?.available} onChange={(v) => setEdit({ ...edit, available: v ? 1 : 0 })} label="Показывать в приложении" />
       </Drawer>
       <ConfirmDialog open={!!del} title="Удалить группу?" danger confirmLabel="Удалить" onCancel={() => setDel(null)}
         onConfirm={async () => { if (del) await save(() => api(`/categories/${del.id}`, { method: 'DELETE' }), 'Группа удалена'); setDel(null) }}>«{del?.name}» будет удалена. В ней нет товаров.</ConfirmDialog>
     </>
+  )
+}
+
+
+/* ───────── группы топпингов (Drinkit) ───────── */
+type ToppingGroup = { key: string; label: string; sortOrder: number; active: number }
+
+function ToppingGroups() {
+  const { data, error, loading, reload } = useApi<{ groups: ToppingGroup[] }>('/addon-groups/all')
+  const save = useSave(reload)
+  if (loading && !data) return <Spinner />
+  if (error) return <ErrorBox message={error} onRetry={reload} />
+  return (
+    <div className="mb-4 rounded-2xl border border-line bg-white p-3">
+      <p className="text-sm font-semibold text-ink">Группы топпингов</p>
+      <p className="mb-2 text-[13px] text-ink-secondary">
+        Порядок чипов на карточке товара. Названия видны гостю: «Посыпки», «Пенки и муссы», «Молоко протеиновое», «Масло».
+      </p>
+      <div className="space-y-2">
+        {(data?.groups ?? []).map((g) => (
+          <div key={g.key} className="flex items-end gap-2">
+            <div className="flex-1">
+              <Field label={g.key}>
+                <Input defaultValue={g.label} maxLength={60}
+                  onBlur={(e) => {
+                    const label = e.target.value.trim()
+                    if (label && label !== g.label) void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { label } }), 'Группа обновлена')
+                  }} />
+              </Field>
+            </div>
+            <Field label="Порядок">
+              <Input type="number" defaultValue={g.sortOrder} className="w-24"
+                onBlur={(e) => {
+                  const sortOrder = Number(e.target.value)
+                  if (Number.isFinite(sortOrder) && sortOrder !== g.sortOrder) void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { sortOrder } }), 'Порядок сохранён')
+                }} />
+            </Field>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -68,7 +121,7 @@ function Modifiers({ schemes, products }: { schemes: Scheme[]; products: Product
   const [edit, setEdit] = useState<Partial<Modifier> | null>(null)
   const [preview, setPreview] = useState<{ scheme: { id: number; name: string }; items: any[]; products: any[] } | null>(null)
   const [del, setDel] = useState<Modifier | null>(null)
-  const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups')
+  const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups/all')
   const groups: AddonGroup[] = groupsApi.data?.groups?.length ? groupsApi.data.groups : ADDON_GROUPS_FALLBACK
   const labelOf = (key: string) => groups.find((g) => g.key === key)?.label ?? `${key} → extra`
   const inSchemes = (id: number) => schemes.filter((s) => (s.options ?? s.items).some((i) => i.modifierId === id)).length
@@ -84,12 +137,13 @@ function Modifiers({ schemes, products }: { schemes: Scheme[]; products: Product
   ]
   return (
     <>
+      <ToppingGroups />
       <div className="mb-3"><Button icon={<Plus size={16} />} onClick={() => setEdit({ name: '', price: 0, groupKey: 'extra', available: 1, sortOrder: 0 })}>Новая добавка</Button></div>
       <DataTable rows={data?.modifiers ?? []} columns={cols} rowKey={(m) => m.id} onRowClick={(m) => setEdit(m)} empty={<EmptyState title="Добавок пока нет" />} />
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Добавка' : 'Новая добавка'}
         footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Отмена</Button><Button disabled={!edit?.name?.trim()} onClick={async () => {
           if (!edit) return
-          if (await save(() => api('/modifiers', { method: 'POST', body: { id: edit.id, name: edit.name!.trim(), price: Math.max(0, Math.round(Number(edit.price) || 0)), groupKey: edit.groupKey ?? 'extra', available: !!edit.available, sortOrder: Number(edit.sortOrder) || 0, linkedProductId: edit.linkedProductId ?? null } }), 'Добавка сохранена')) setEdit(null)
+          if (await save(() => api('/modifiers', { method: 'POST', body: { id: edit.id, name: edit.name!.trim(), price: Math.max(0, Math.round(Number(edit.price) || 0)), groupKey: edit.groupKey ?? 'extra', available: !!edit.available, sortOrder: Number(edit.sortOrder) || 0, imageUrl: edit.imageUrl ?? null, linkedProductId: edit.linkedProductId ?? null } }), 'Добавка сохранена')) setEdit(null)
         }}>Сохранить</Button></>}>
         <Field label="Название"><Input value={edit?.name ?? ''} maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
         <Field label="Цена, ₽"><Input type="number" min={0} value={edit?.price ?? 0} onChange={(e) => setEdit({ ...edit, price: Number(e.target.value) })} /></Field>
@@ -97,6 +151,9 @@ function Modifiers({ schemes, products }: { schemes: Scheme[]; products: Product
           {!groups.some((g) => g.key === (edit?.groupKey ?? 'extra')) && <option value={edit?.groupKey ?? ''}>{labelOf(edit?.groupKey ?? '')}</option>}
           {groups.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
         </Select></Field>
+        <Field label="Фото топпинга" hint="Ссылка на фото для сетки карточек. Пусто — показывается первая буква названия.">
+          <Input value={edit?.imageUrl ?? ''} onChange={(e) => setEdit({ ...edit, imageUrl: e.target.value })} placeholder="/uploads/..." maxLength={500} />
+        </Field>
         <Field label="Товар Эвотор (для uuid на кассе)">
           <Select value={edit?.linkedProductId ?? ''} onChange={(e) => setEdit({ ...edit, linkedProductId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">— не привязан —</option>
