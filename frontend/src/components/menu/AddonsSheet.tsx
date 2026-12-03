@@ -22,7 +22,15 @@ type Props = {
  * Мультивыбор: тап добавляет топпинг, повторный — убирает. Цена сразу входит в итог.
  */
 export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Props) {
-  const groups = cfg.addons ?? []
+  const groups = (cfg.addons ?? [])
+    .map((g) => ({
+      ...g,
+      options: g.options.filter((o) => {
+        const name = o.name.toLocaleLowerCase('ru-RU')
+        return !name.includes('кориц') && !name.includes('сахар')
+      }),
+    }))
+    .filter((g) => g.options.length > 0)
   const [groupKey, setGroupKey] = useState<string>(groups[0]?.key ?? '')
 
   useEffect(() => {
@@ -35,9 +43,8 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
     () => groups.find((g) => g.key === groupKey) ?? groups[0] ?? null,
     [groups, groupKey],
   )
-  const hasChoice = !!cfg.choice && cfg.choice.options.length > 0
   if (!visible) return null
-  if (!hasChoice && !groups.length) return null
+  if (!groups.length) return null
 
   const base = cfg.volumes.find((v) => v.id === sel.volumeId)?.priceRub ?? cfg.priceRub
   const delta = Math.max(0, selectionPrice(cfg, sel) - base)
@@ -83,29 +90,6 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
             </button>
           </div>
 
-          {hasChoice && cfg.choice && (
-            <div className="mt-3">
-              <p className="text-[13px] leading-[18px] font-semibold text-ink mb-1.5">{cfg.choice.title}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {cfg.choice.options.map((o) => {
-                  const active = sel.choiceId === o.id
-                  return (
-                    <button
-                      key={o.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onChange({ ...sel, choiceId: o.id })}
-                      className={`min-h-10 rounded-full px-3.5 text-[15px] leading-5 border-2 ${
-                        active ? 'border-brand text-brand bg-white' : 'border-line text-ink bg-white'
-                      }`}
-                    >
-                      {o.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
 
           {groups.length > 1 && (
             <div className="mt-3 flex gap-2 overflow-x-auto scrollbar-none -mx-5 px-5">
@@ -128,7 +112,7 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
 
         <div className="px-4 pt-3">
           {group ? (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex gap-3 overflow-x-auto scrollbar-none -mx-4 px-4 pb-3">
               {group.options.map((o) => {
                 const qty = o.zeroOption ? 0 : sel.addons[o.id] ?? 0
                 const active = o.zeroOption
@@ -141,11 +125,11 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                     aria-pressed={active}
                     disabled={!o.available}
                     onClick={() => toggle(o)}
-                    className={`relative rounded-2xl overflow-hidden text-left border-2 transition-colors disabled:opacity-45 ${
+                    className={`relative w-[152px] shrink-0 rounded-2xl overflow-hidden text-left border-2 transition-colors disabled:opacity-45 ${
                       active ? 'border-brand bg-brand-tint' : 'border-line bg-white'
                     }`}
                   >
-                    <span className="block aspect-[4/3] bg-[color:var(--c-soft)] overflow-hidden">
+                    <span className="block aspect-square bg-[color:var(--c-soft)] overflow-hidden">
                       {o.imageUrl ? (
                         <img src={o.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
                       ) : (

@@ -86,7 +86,11 @@ const defaultOf = <T extends { isDefault?: boolean }>(list: T[]): T | null =>
 export function initialSelection(cfg: ProductConfig): Selection {
   const volume = defaultOf(cfg.volumes.filter((v) => v.available)) ?? defaultOf(cfg.volumes)
   const milk = cfg.milk ? defaultOf(cfg.milk.options.filter((o) => o.available)) ?? defaultOf(cfg.milk.options) : null
-  const choice = cfg.choice ? defaultOf(cfg.choice.options) : null
+  const choice = cfg.choice
+    ? cfg.choice.options.find((o) => o.isDefault) ??
+      cfg.choice.options.find((o) => /^без\b/i.test(o.label) || /^обычн/i.test(o.label)) ??
+      null
+    : null
   return {
     volumeId: volume?.id ?? 'base',
     milkId: milk?.id ?? null,
@@ -171,9 +175,11 @@ export function selectionText(cfg: ProductConfig, sel: Selection): string {
   const milk = selectedMilk(cfg, sel)
   if (milk && (cfg.milk?.options.length ?? 0) > 1) parts.push(milk.label)
   const choice = cfg.choice?.options.find((o) => o.id === sel.choiceId)
-  if (choice) parts.push(choice.label)
+  if (choice && !/^без\b/i.test(choice.label) && !/^без$|^обычн/i.test(choice.label)) parts.push(choice.label)
   for (const g of cfg.addons ?? []) {
     for (const o of g.options) {
+      const name = o.name.toLocaleLowerCase('ru-RU')
+      if (name.includes('кориц') || name.includes('сахар')) continue
       if (o.zeroOption) continue
       const qty = sel.addons[o.id] ?? 0
       if (qty > 0) parts.push(qty > 1 ? `${o.name} ×${qty}` : o.name)
@@ -193,6 +199,8 @@ export function selectionModifiers(cfg: ProductConfig, sel: Selection): CartModi
   for (const [id, qty] of Object.entries(sel.addons)) {
     const option = findAddon(cfg, Number(id))
     if (!option || option.zeroOption || qty <= 0) continue
+    const name = option.name.toLocaleLowerCase('ru-RU')
+    if (name.includes('кориц') || name.includes('сахар')) continue
     for (let i = 0; i < qty; i += 1) {
       out.push({ groupKey: 'addon', modifierId: String(option.id), name: option.name, price: option.priceRub })
     }

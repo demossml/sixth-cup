@@ -165,7 +165,7 @@ export function buildMenuItems(dir: MenuDirectory): MenuItem[] {
     // С известной точкой показываем только продаваемые размеры: снятые 200/250 мл
     // на кассе не пробить, поэтому и в «от N ₽» их быть не должно.
     const sellableIds = new Set(g.variantsSellable ?? all.map((p) => p.id))
-    const members = all.filter((p) => sellableIds.has(p.id))
+    const members = all.filter((p) => sellableIds.has(p.id) && p.soldOut !== true)
     if (members.length < 2) {
       // Один продаваемый размер — обычная карточка товара; не продаётся ничего — карточка «нет в наличии».
       if (members.length === 0) {

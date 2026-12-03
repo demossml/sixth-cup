@@ -9,6 +9,8 @@ import { useApp } from '../lib/app'
 import {
   fetchProductConfig,
   initialSelection,
+  clearAddonGroup,
+  bumpAddon,
   selectionPrice,
   selectionText,
   toCartLine,
@@ -90,6 +92,21 @@ export default function ProductPage() {
   }, [dir, cfg])
 
   const pass = cfg?.coffeePass?.[0] ?? dir?.coffeePass?.[0] ?? null
+  const toppingGroups = cfg
+    ? (cfg.addons ?? []).map((g) => ({
+        ...g,
+        options: g.options.filter((o) => {
+          const name = o.name.toLocaleLowerCase('ru-RU')
+          return !name.includes('кориц') && !name.includes('сахар')
+        }),
+      })).filter((g) => g.options.length > 0)
+    : []
+  const hasToppings = toppingGroups.length > 0
+  const sugarOptions = cfg
+    ? (cfg.addons ?? []).flatMap((g) => g.options).filter((o) =>
+        o.name.toLocaleLowerCase('ru-RU').includes('сахар'),
+      )
+    : []
   const soldOut = cfg?.available === false || !isOrderable(item)
   const check = cfg && sel ? validateSelection(cfg, sel) : { ok: false }
   const price = cfg && sel ? selectionPrice(cfg, sel) : 0
@@ -115,6 +132,19 @@ export default function ProductPage() {
     } else {
       nav('/cart')
     }
+  }
+
+  const addToCart = () => {
+    if (!cfg || !sel || !check.ok) return
+    const line = toCartLine(cfg, sel, quantity)
+    const prev = loadCart()
+    const next: CartLine[] = lineKey
+      ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
+      : prev.some((l) => l.key === line.key)
+        ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
+        : [...prev, line]
+    saveCart(next)
+    hapticSyncOk()
   }
 
   /** Апселл добавляется отдельной строкой: кнопка «+» в секции «вместе вкуснее». */
@@ -315,7 +345,76 @@ export default function ProductPage() {
           </section>
         )}
 
-        {(cfg.addons?.length || cfg.choice) && (
+        {cfg.choice && cfg.choice.options.length > 0 && (
+          <section className="mt-5" aria-label={cfg.choice.title}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="st-group__label">{cfg.choice.title}</h2>
+              <span className="text-[13px] leading-4 text-ink-secondary">по желанию</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {cfg.choice.options.map((o) => {
+                const active = sel.choiceId === o.id
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSel({ ...sel, choiceId: o.id })}
+                    className={`min-h-[52px] rounded-full px-4 text-[17px] leading-5 border-2 ${
+                      active ? 'bg-white text-ink border-brand' : 'bg-white text-ink border-line'
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        {sugarOptions.length > 0 && (
+          <section className="mt-5" aria-label="Сахар">
+            <h2 className="st-group__label">Сахар</h2>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[
+                { id: null, label: 'Без сахара' },
+                ...sugarOptions.map((o) => ({ id: o.id, label: o.name })),
+              ].map((o) => {
+                const active = o.id == null
+                  ? sugarOptions.every((s) => !(sel.addons[s.id] ?? 0))
+                  : !!(sel.addons[o.id] ?? 0)
+                return (
+                  <button
+                    key={o.id ?? 'no-sugar'}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (o.id == null) {
+                        const next = { ...sel, addons: { ...sel.addons } }
+                        for (const s of sugarOptions) delete next.addons[s.id]
+                        setSel(next)
+                        return
+                      }
+                      let next = sel
+                      for (const s of sugarOptions) {
+                        if (s.id !== o.id) next = bumpAddon(cfg, next, s.id, -(next.addons[s.id] ?? 0))
+                      }
+                      next = bumpAddon(cfg, next, o.id, active ? -1 : 1)
+                      setSel(next)
+                    }}
+                    className={`min-h-[52px] rounded-full px-4 text-[17px] leading-5 border-2 ${
+                      active ? 'bg-white text-ink border-brand' : 'bg-white text-ink border-line'
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        {hasToppings ? (
           <section className="mt-5" aria-label="Топпинги">
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="st-group__label">Топпинги</h2>
@@ -339,7 +438,7 @@ export default function ProductPage() {
               </span>
             </button>
           </section>
-        )}
+        ) : null}
 
         <section className="mt-5" aria-label="Количество">
           <div className="flex items-baseline justify-between gap-3">
@@ -474,15 +573,26 @@ export default function ProductPage() {
               <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(total)} />
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => add(channel)}
-              disabled={!check.ok || soldOut}
-              className="w-full rounded-full text-white disabled:opacity-45"
-              style={{ height: 64, background: 'var(--c-cta)', font: '500 19px/24px var(--font-ui)' }}
-            >
-              {channel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'} · {formatPrice(total)}
-            </button>
+            <div className="grid grid-cols-[1fr_1.45fr] gap-2">
+              <button
+                type="button"
+                onClick={addToCart}
+                disabled={!check.ok || soldOut}
+                className="rounded-full bg-white border border-line text-ink disabled:opacity-45"
+                style={{ height: 64, font: '500 17px/22px var(--font-ui)' }}
+              >
+                В корзину
+              </button>
+              <button
+                type="button"
+                onClick={() => add(channel)}
+                disabled={!check.ok || soldOut}
+                className="rounded-full text-white disabled:opacity-45"
+                style={{ height: 64, background: 'var(--c-cta)', font: '500 17px/22px var(--font-ui)' }}
+              >
+                {channel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'} · {formatPrice(total)}
+              </button>
+            </div>
           )}
         </div>
       </div>

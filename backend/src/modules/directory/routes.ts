@@ -236,6 +236,12 @@ export function publicDirectory(storeUuid?: string | null) {
         const ids = products
           .filter((p) => Number((p as { groupId?: number }).groupId) === Number(g.id))
           .map((p) => Number(p.id))
+        const sellableIds = products
+          .filter((p) =>
+            Number((p as { groupId?: number }).groupId) === Number(g.id) &&
+            !(p as { soldOut?: boolean }).soldOut,
+          )
+          .map((p) => Number(p.id))
         // С точкой products уже отфильтрован по продаваемости, поэтому и размеры здесь только
         // те, что продаст касса: витрина показывает их в списке и в «от N ₽».
         return {
@@ -246,7 +252,7 @@ export function publicDirectory(storeUuid?: string | null) {
           description: g.description ?? null,
           sortOrder: g.sortOrder ?? 0,
           variants: ids,
-          variantsSellable: ids,
+          variantsSellable: sellableIds,
         }
       })
       .filter((g) => g.variants.length > 0)
