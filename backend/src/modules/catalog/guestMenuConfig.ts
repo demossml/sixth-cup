@@ -61,6 +61,8 @@ export type GuestAddonOption = {
   available: boolean
   /** «Без сиропа»: вариант «ничего не добавлять», а не добавка. */
   zeroOption: boolean
+  /** Фото топпинга для сетки карточек. */
+  imageUrl: string | null
 }
 
 export type GuestAddonGroup = {
@@ -94,6 +96,9 @@ export type GuestMenuConfig = {
   proteinG: number | null
   fatG: number | null
   carbsG: number | null
+  caffeineMg: number | null
+  isDecaf: boolean
+  prepMinutes: number | null
   volumes: GuestVolume[]
   milk: { required: boolean; options: GuestMilkOption[] } | null
   choice: GuestChoice | null
@@ -114,6 +119,9 @@ type ProductRow = {
   protein_g: number | null
   fat_g: number | null
   carbs_g: number | null
+  caffeine_mg: number | null
+  is_decaf: number | null
+  recipe_seconds: number | null
   group_id: number | null
   variant_label: string | null
   variant_sort: number | null
@@ -265,12 +273,41 @@ function buildMilk(db: Database.Database, schemeId: number | null): { required: 
   return { required: true, options }
 }
 
+type GroupMeta = { label: string; sort: number }
+
+/** Подписи и порядок групп из админки (`addon_groups`); неизвестный ключ — фолбэк на константы. */
+function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
+  try {
+    const rows = db.prepare('SELECT key, label, sort_order AS sort FROM addon_groups WHERE active=1')
+      .all() as { key: string; label: string; sort: number }[]
+    return new Map(rows.map((r) => [r.key, { label: r.label, sort: Number(r.sort) || 0 }]))
+  } catch {
+    return new Map()
+  }
+}
+
 /** Добавки: плоский список каталога → группы по `group_key`. */
 function buildAddons(db: Database.Database, schemeId: number | null): GuestAddonGroup[] | null {
   if (schemeId == null) return null
   const toppings: CatalogTopping[] = buildCatalogToppings(db, schemeId, new Map())
   const usable = toppings.filter((t) => (t.name || '').trim().length > 0)
   if (!usable.length) return null
+
+  const meta = loadGroupMeta(db)
+  // Фото топпинга — фото связанного товара: так админка правит его в одном месте.
+  const productIds = [...new Set(usable.map((t) => t.productId).filter((id): id is number => id != null))]
+  const images = new Map<number, string | null>()
+  if (productIds.length) {
+    try {
+      const rows = db
+        .prepare(`SELECT id, image_url AS imageUrl FROM products WHERE id IN (${productIds.map(() => '?').join(',')})`)
+        .all(...productIds) as { id: number; imageUrl: string | null }[]
+      for (const r of rows) images.set(Number(r.id), r.imageUrl)
+    } catch {
+      /* колонки может не быть в старой БД — сетка просто без фото */
+    }
+  }
+
   const byKey = new Map<string, GuestAddonOption[]>()
   for (const t of usable) {
     const key = t.groupKey || 'other'
@@ -285,15 +322,20 @@ function buildAddons(db: Database.Database, schemeId: number | null): GuestAddon
       // Гостю UUID не нужен: «нет связи с кассой» — проблема выгрузки, а не наличия.
       available: t.available !== false || t.notReadyReason === 'no_evotor_uuid',
       zeroOption: !!t.zeroOption,
+      imageUrl: t.productId != null ? images.get(Number(t.productId)) ?? null : null,
     })
     byKey.set(key, list)
   }
-  return [...byKey.entries()].map(([key, options]) => ({
-    key,
-    label: groupLabel(key),
-    required: options.some((o) => o.required),
-    options,
-  }))
+  return [...byKey.entries()]
+    .map(([key, options]) => ({
+      key,
+      label: meta.get(key)?.label ?? groupLabel(key),
+      sort: meta.get(key)?.sort ?? 100,
+      required: options.some((o) => o.required),
+      options,
+    }))
+    .sort((a, b) => a.sort - b.sort)
+    .map(({ sort: _sort, ...group }) => group)
 }
 
 export function guestMenuConfig(db: Database.Database, productId: number, storeUuid?: string | null): GuestMenuConfig | null {
@@ -301,6 +343,7 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
     .prepare(
       `SELECT id, name, price, available, description, image_url,
               media_type, video_url, poster_url, calories, protein_g, fat_g, carbs_g,
+              caffeine_mg, is_decaf, recipe_seconds,
               group_id, variant_label, variant_sort, size_value, size_unit,
               milk_scheme_id, choice_scheme_id, volume_scheme_id, modifier_scheme_id
          FROM products WHERE id=?`,
@@ -334,6 +377,11 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
     proteinG: num(p.protein_g),
     fatG: num(p.fat_g),
     carbsG: num(p.carbs_g),
+    caffeineMg: num(p.caffeine_mg),
+    isDecaf: Number(p.is_decaf ?? 0) === 1,
+    prepMinutes: p.recipe_seconds != null && Number(p.recipe_seconds) > 0
+      ? Math.max(1, Math.round(Number(p.recipe_seconds) / 60))
+      : null,
     volumes: buildVolumes(db, p, sellable),
     milk: buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null),
     choice:

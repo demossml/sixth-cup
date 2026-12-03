@@ -41,7 +41,7 @@ export type CatalogTopping = {
  * Канонический словарь групп добавок — единственный источник для админки, каталога и валидации.
  * Платная «Топпинг»/«Другое» в UI сохраняются как `extra`: касса трактует их одной группой.
  */
-export const ADDON_GROUP_KEYS = ['syrup', 'sugar', 'extra'] as const
+export const ADDON_GROUP_KEYS = ['syrup', 'sugar', 'extra', 'sprinkle', 'foam', 'protein_milk', 'butter'] as const
 export type AddonGroupKey = (typeof ADDON_GROUP_KEYS)[number]
 
 /**
@@ -51,12 +51,29 @@ export type AddonGroupKey = (typeof ADDON_GROUP_KEYS)[number]
 export const LEGACY_MILK_GROUP_KEY = 'milk'
 
 export const ADDON_GROUPS: ReadonlyArray<{ key: AddonGroupKey; label: string }> = [
+  { key: 'sprinkle', label: 'Посыпки' },
+  { key: 'foam', label: 'Пенки и муссы' },
+  { key: 'protein_milk', label: 'Молоко протеиновое' },
+  { key: 'butter', label: 'Масло' },
   { key: 'syrup', label: 'Сироп' },
   { key: 'sugar', label: 'Сахар' },
   { key: 'extra', label: 'Дополнительно' },
 ]
 
 const ADDON_GROUP_ALIASES: Record<string, AddonGroupKey> = {
+  sprinkle: 'sprinkle',
+  'посыпки': 'sprinkle',
+  'посыпка': 'sprinkle',
+  foam: 'foam',
+  'пенки': 'foam',
+  'пенка': 'foam',
+  'мусс': 'foam',
+  'пенки и муссы': 'foam',
+  protein_milk: 'protein_milk',
+  'молоко протеиновое': 'protein_milk',
+  'протеиновое молоко': 'protein_milk',
+  butter: 'butter',
+  'масло': 'butter',
   syrup: 'syrup',
   'сироп': 'syrup',
   sugar: 'sugar',

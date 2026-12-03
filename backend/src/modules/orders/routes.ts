@@ -80,6 +80,8 @@ const createSchema = z.object({
   items: z.array(itemSchema).max(50),
   cardId: z.string().max(64).nullish(),
   quoteToken: z.string().max(2000).nullish(),
+  /** Drinkit: выбранный способ оплаты на витрине. Старые клиенты поле не присылают. */
+  paymentChannel: z.enum(['card', 'sbp']).nullish(),
 }).passthrough()
 
 /** Тело заказа небольшое: 64 КБ с запасом покрывает 50 позиций с опциями. */
@@ -225,6 +227,12 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
     }
     // Idempotency-Key уже прочитан выше: повторная отправка не создаст второй заказ.
     const { order, qrPayload } = createDraftOrder(dbOf(c), body, { guestUserId: userId, secret: secretOf(), idempotencyKey })
+    if (body.paymentChannel) {
+      // Колонка из миграции 090; в старой БД просто не пишем — заказ не должен падать.
+      try {
+        dbOf(c).prepare('UPDATE preorders SET payment_channel=? WHERE id=?').run(body.paymentChannel, order.id)
+      } catch { /* миграция не применена */ }
+    }
     if (benefitJson || reservationId) {
       db.prepare('UPDATE preorders SET benefit_json=?, reservation_id=?, quote_total=?, quoted_at=? WHERE id=?')
         .run(benefitJson, reservationId, quoteTotal, Math.floor(Date.now() / 1000), order.id)

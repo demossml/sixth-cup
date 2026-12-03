@@ -7,6 +7,7 @@ import { requireDevice } from '../../middleware/device'
 import { guestMenuConfig } from '../catalog/guestMenuConfig'
 import { getCashierMenu } from '../../lib/cashierMenu'
 import { yookassaConfigured } from '../payments/yookassa'
+import { guestUpsell, listCoffeePassOffers, listHomeSections, paymentMethods } from '../catalog/drinkitShowcase'
 
 /** Часы по дням из `stores.hours_json` (7 элементов, null — выходной). Битый json → null. */
 function parseHours(raw: string | null): ({ open: string; close: string } | null)[] | null {
@@ -18,6 +19,13 @@ function parseHours(raw: string | null): ({ open: string; close: string } | null
   } catch {
     return null
   }
+}
+
+/** Время приготовления для витрины: секунды рецепта → минуты (минимум 1). */
+function prepMinutes(seconds: unknown): number | null {
+  const s = Number(seconds)
+  if (!Number.isFinite(s) || s <= 0) return null
+  return Math.max(1, Math.round(s / 60))
 }
 
 function absUrl(url: string | null | undefined): string | null {
@@ -57,9 +65,12 @@ export function publicDirectory(storeUuid?: string | null) {
 
   const addonCats = new Set(resolveAddonsCategoryIds(db))
   let categories = (db.prepare(`
-    SELECT id, name, sort_order AS sortOrder
+    SELECT id, name, sort_order AS sortOrder,
+           parent_id AS parentId, decaf_filter AS decafFilter
     FROM categories WHERE available=1 ORDER BY sort_order, id
-  `).all() as { id: number; name: string; sortOrder: number }[]).filter((c) => !addonCats.has(c.id))
+  `).all() as { id: number; name: string; sortOrder: number; parentId: number | null; decafFilter: number }[])
+    .filter((c) => !addonCats.has(c.id))
+    .map((c) => ({ ...c, decafFilter: !!c.decafFilter }))
 
   let products = db.prepare(`
     SELECT id, name, price, icon, description, category_id AS categoryId,
@@ -68,6 +79,8 @@ export function publicDirectory(storeUuid?: string | null) {
            counts_as_cup AS countsAsCup, free_eligible AS freeEligible,
            size_value AS sizeValue, size_unit AS sizeUnit, calories,
            protein_g AS proteinG, fat_g AS fatG, carbs_g AS carbsG,
+           caffeine_mg AS caffeineMg, is_decaf AS isDecaf,
+           recipe_seconds AS prepSeconds,
            is_popular AS isPopular, badge,
            media_type AS mediaType, video_url AS videoUrl, poster_url AS posterUrl,
            volume_scheme_id AS volumeSchemeId,
@@ -298,6 +311,11 @@ export function publicDirectory(storeUuid?: string | null) {
     })),
     categories,
     modifiers,
+    /** Drinkit-витрина: секции главной, Кофепасс и апселл (null — выключен). */
+    homeSections: listHomeSections(),
+    coffeePass: listCoffeePassOffers(storeUuid),
+    upsell: guestUpsell(storeUuid),
+    paymentMethods: paymentMethods(),
     modifierSchemes: schemes.map((s) => ({
       id: s.id,
       name: s.name,
@@ -327,6 +345,9 @@ export function publicDirectory(storeUuid?: string | null) {
       proteinG: p.proteinG ?? null,
       fatG: p.fatG ?? null,
       carbsG: p.carbsG ?? null,
+      caffeineMg: p.caffeineMg ?? null,
+      isDecaf: !!Number(p.isDecaf ?? 0),
+      prepMinutes: prepMinutes(p.prepSeconds),
       isPopular: !!Number(p.isPopular ?? 0),
       badge: p.badge ?? null,
       // С известной точкой «нет в наличии» = «касса это не продаст» (нет привязки/uuid или выключен).
@@ -416,9 +437,17 @@ export const directoryRoutes = new Hono()
       return c.json({ ok: false, error: 'bad_request', message: 'Некорректный товар' }, 400)
     }
     // Точка необязательна: с ней набор объёмов совпадает с кассой (без неё — как раньше).
-    const cfg = guestMenuConfig(db, id, storeUuidOf(c))
+    const storeUuid = storeUuidOf(c)
+    const cfg = guestMenuConfig(db, id, storeUuid)
     if (!cfg) return c.json({ ok: false, error: 'not_found', message: 'Товар не найден' }, 404)
-    return c.json(cfg)
+    // Drinkit: «вместе вкуснее» и Кофепасс — аддитивные поля, старые ключи не меняются.
+    const upsell = guestUpsell(storeUuid)
+    const pickedUpsell = upsell ? upsell.byProductId[String(id)] ?? upsell.default : []
+    return c.json({
+      ...cfg,
+      upsellProductIds: pickedUpsell,
+      coffeePass: listCoffeePassOffers(storeUuid),
+    })
   })
   /** Рецепты / себес — только устройство кассы. */
   .get('/staff', requireDevice, (c) => {

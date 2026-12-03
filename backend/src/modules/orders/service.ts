@@ -126,6 +126,8 @@ function loadOrder(db: Db, id: string): OrderOut | null {
     // Онлайн-оплата (MVP ЮKassa): старые БД не знают этих колонок — читаем безопасно.
     paymentMethod:
       fresh.payment_method === 'online' ? 'online' : fresh.payment_method === 'cash' ? 'cash' : null,
+    paymentChannel:
+      fresh.payment_channel === 'card' ? 'card' : fresh.payment_channel === 'sbp' ? 'sbp' : null,
     paymentStatus: ((): OrderOut['paymentStatus'] => {
       const v = String(fresh.payment_status ?? '')
       return v === 'pending' || v === 'paid' || v === 'failed' || v === 'refund_needed' ? v : null

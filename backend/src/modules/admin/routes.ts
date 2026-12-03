@@ -730,7 +730,8 @@ export const adminRoutes = new Hono()
 
   .get('/categories', (c) => {
     const categories = db.prepare(`
-      SELECT id, name, sort_order AS sortOrder, available, created_at AS createdAt, updated_at AS updatedAt
+      SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
+             decaf_filter AS decafFilter, created_at AS createdAt, updated_at AS updatedAt
       FROM categories ORDER BY sort_order, id
     `).all()
     return c.json({ categories })
@@ -739,7 +740,8 @@ export const adminRoutes = new Hono()
   .get('/categories/:id', (c) => {
     const id = Number(c.req.param('id'))
     const category = db.prepare(`
-      SELECT id, name, sort_order AS sortOrder, available, created_at AS createdAt, updated_at AS updatedAt
+      SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
+             decaf_filter AS decafFilter, created_at AS createdAt, updated_at AS updatedAt
       FROM categories WHERE id=?
     `).get(id)
     if (!category) throw bad('Category not found', 404)
@@ -750,12 +752,19 @@ export const adminRoutes = new Hono()
     name: z.string().min(1).max(60),
     sortOrder: z.number().int().default(0),
     available: z.boolean().default(true),
+    /** Подкатегория: id родителя (Drinkit-чипы на экране категории). */
+    parentId: z.number().int().positive().nullable().optional(),
+    /** Показывать переключатель «без кофеина» на экране категории. */
+    decafFilter: z.boolean().optional(),
   })), (c) => {
     const p = c.req.valid('json')
     const t = Date.now()
+    if (p.parentId != null && !db.prepare('SELECT 1 FROM categories WHERE id=?').get(p.parentId)) {
+      throw bad('Parent category not found', 404)
+    }
     const r = db.prepare(
-      'INSERT INTO categories(name, sort_order, available, created_at, updated_at) VALUES(?,?,?,?,?)'
-    ).run(p.name, p.sortOrder, p.available ? 1 : 0, t, t)
+      'INSERT INTO categories(name, sort_order, available, parent_id, decaf_filter, created_at, updated_at) VALUES(?,?,?,?,?,?,?)'
+    ).run(p.name, p.sortOrder, p.available ? 1 : 0, p.parentId ?? null, p.decafFilter ? 1 : 0, t, t)
     return c.json({ id: Number(r.lastInsertRowid) })
   })
 
@@ -763,17 +772,25 @@ export const adminRoutes = new Hono()
     name: z.string().min(1).max(60).optional(),
     sortOrder: z.number().int().optional(),
     available: z.boolean().optional(),
+    parentId: z.number().int().positive().nullable().optional(),
+    decafFilter: z.boolean().optional(),
   })), (c) => {
     const id = Number(c.req.param('id'))
     const cur = db.prepare('SELECT * FROM categories WHERE id=?').get(id) as
-      | { name: string; sort_order: number; available: number }
+      | { name: string; sort_order: number; available: number; parent_id: number | null; decaf_filter: number }
       | undefined
     if (!cur) throw bad('Category not found', 404)
     const p = c.req.valid('json')
-    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, updated_at=? WHERE id=?').run(
+    if (p.parentId != null) {
+      if (p.parentId === id) throw bad('Категория не может быть родителем самой себе', 400)
+      if (!db.prepare('SELECT 1 FROM categories WHERE id=?').get(p.parentId)) throw bad('Parent category not found', 404)
+    }
+    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, parent_id=?, decaf_filter=?, updated_at=? WHERE id=?').run(
       p.name ?? cur.name,
       p.sortOrder ?? cur.sort_order,
       p.available !== undefined ? (p.available ? 1 : 0) : cur.available,
+      p.parentId !== undefined ? p.parentId : cur.parent_id,
+      p.decafFilter !== undefined ? (p.decafFilter ? 1 : 0) : cur.decaf_filter,
       Date.now(),
       id
     )
@@ -1017,6 +1034,7 @@ export const adminRoutes = new Hono()
              p.size_value AS sizeValue, p.size_unit AS sizeUnit, p.calories AS calories,
              p.protein_g AS proteinG, p.fat_g AS fatG, p.carbs_g AS carbsG,
              p.is_popular AS isPopular, p.badge AS badge,
+             p.caffeine_mg AS caffeineMg, p.is_decaf AS isDecaf,
              p.media_type AS mediaType, p.video_url AS videoUrl, p.poster_url AS posterUrl,
              p.tax AS tax, p.measure AS measure, p.cost_price_kopecks AS costPriceKopecks,
              p.season_start_at AS seasonStartAt, p.season_end_at AS seasonEndAt,
@@ -1101,6 +1119,10 @@ export const adminRoutes = new Hono()
     proteinG: z.number().min(0).max(1000).optional().nullable(),
     fatG: z.number().min(0).max(1000).optional().nullable(),
     carbsG: z.number().min(0).max(1000).optional().nullable(),
+    /** Кофеин на порцию, мг (Drinkit-карточка). */
+    caffeineMg: z.number().min(0).max(10000).nullable().optional(),
+    /** Напиток без кофеина — фильтр на экране категории. */
+    isDecaf: z.boolean().optional(),
     /** Блок «Популярное» на экране меню. */
     isPopular: z.boolean().optional(),
     /** Бейдж на карточке меню: hit | seasonal | new. */
@@ -1146,6 +1168,7 @@ export const adminRoutes = new Hono()
           size_value=?, size_unit=?, calories=?,
           protein_g=?, fat_g=?, carbs_g=?,
           is_popular=COALESCE(?, is_popular), badge=?,
+          caffeine_mg=COALESCE(?, caffeine_mg), is_decaf=COALESCE(?, is_decaf),
           media_type=COALESCE(?, media_type), video_url=?, poster_url=?,
           -- undefined = «не трогать», null = «снять назначение схемы молока»
           milk_scheme_id=CASE WHEN ?=1 THEN ? ELSE milk_scheme_id END,
@@ -1173,6 +1196,8 @@ export const adminRoutes = new Hono()
         p.proteinG ?? null, p.fatG ?? null, p.carbsG ?? null,
         p.isPopular === undefined ? null : (p.isPopular ? 1 : 0),
         p.badge ?? null,
+        p.caffeineMg ?? null,
+        p.isDecaf === undefined ? null : (p.isDecaf ? 1 : 0),
         p.mediaType ?? null, p.videoUrl ?? null, p.posterUrl ?? null,
         p.milkSchemeId === undefined ? 0 : 1,
         p.milkSchemeId ?? null,
@@ -1189,8 +1214,8 @@ export const adminRoutes = new Hono()
       db.prepare(`
         INSERT INTO products(name,price,icon,available,description,category_id,image_url,sort_order,created_at,updated_at,
           modifier_scheme_id,recipe_text,recipe_cost_rub,recipe_seconds,counts_as_cup,free_eligible,tax,measure,cost_price_kopecks,season_start_at,season_end_at,evotor_extra_json,catalog_source,size_value,size_unit,calories,milk_scheme_id,volume_scheme_id,choice_scheme_id,
-          protein_g,fat_g,carbs_g,is_popular,badge,media_type,video_url,poster_url)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          protein_g,fat_g,carbs_g,is_popular,badge,caffeine_mg,is_decaf,media_type,video_url,poster_url)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
         p.description ?? null, p.categoryId ?? null, p.imageUrl ?? null,
@@ -1204,6 +1229,8 @@ export const adminRoutes = new Hono()
         p.choiceSchemeId ?? null,
         p.proteinG ?? null, p.fatG ?? null, p.carbsG ?? null,
         p.isPopular ? 1 : 0, p.badge ?? null,
+        p.caffeineMg ?? null,
+        p.isDecaf ? 1 : 0,
         p.mediaType ?? 'image', p.videoUrl ?? null, p.posterUrl ?? null
       )
     }
@@ -1461,7 +1488,7 @@ export const adminRoutes = new Hono()
     ensureAddonSchemeSchema(db)
     const modifiers = db.prepare(`
       SELECT m.id, m.name, m.price, m.group_key AS groupKey, m.available, m.sort_order AS sortOrder,
-             m.linked_product_id AS linkedProductId,
+             m.image_url AS imageUrl, m.linked_product_id AS linkedProductId,
              (SELECT COUNT(*) FROM product_store_links l WHERE l.product_id=m.linked_product_id
                 AND l.evotor_uuid IS NOT NULL AND TRIM(l.evotor_uuid)!='') AS linkedStores
       FROM modifiers m ORDER BY m.sort_order, m.id
@@ -1473,9 +1500,10 @@ export const adminRoutes = new Hono()
     id: z.number().int().optional(),
     name: z.string().min(1).max(60),
     price: z.number().int().min(0),
-    groupKey: z.enum(['syrup', 'topping', 'other', 'extra']).default('other'),
+    groupKey: z.enum(['syrup', 'sugar', 'topping', 'other', 'extra', 'sprinkle', 'foam', 'protein_milk', 'butter']).default('other'),
     available: z.boolean().default(true),
     sortOrder: z.number().int().default(0),
+    imageUrl: z.string().max(500).nullable().optional(),
     linkedProductId: z.number().int().positive().nullable().optional(),
   })), (c) => {
     ensureAddonSchemeSchema(db)
@@ -1484,15 +1512,15 @@ export const adminRoutes = new Hono()
     let modifierId = body.id
     if (body.id) {
       if (body.linkedProductId !== undefined) {
-        db.prepare(`UPDATE modifiers SET name=?, price=?, group_key=?, available=?, sort_order=?, updated_at=?, linked_product_id=? WHERE id=?`)
-          .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, now, body.linkedProductId, body.id)
+        db.prepare(`UPDATE modifiers SET name=?, price=?, group_key=?, available=?, sort_order=?, image_url=COALESCE(?, image_url), updated_at=?, linked_product_id=? WHERE id=?`)
+          .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, body.imageUrl ?? null, now, body.linkedProductId, body.id)
       } else {
-        db.prepare(`UPDATE modifiers SET name=?, price=?, group_key=?, available=?, sort_order=?, updated_at=? WHERE id=?`)
-          .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, now, body.id)
+        db.prepare(`UPDATE modifiers SET name=?, price=?, group_key=?, available=?, sort_order=?, image_url=COALESCE(?, image_url), updated_at=? WHERE id=?`)
+          .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, body.imageUrl ?? null, now, body.id)
       }
     } else {
-      const created = db.prepare(`INSERT INTO modifiers(name,price,group_key,available,sort_order,created_at,updated_at,linked_product_id) VALUES(?,?,?,?,?,?,?,?)`)
-        .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, now, now, body.linkedProductId ?? null)
+      const created = db.prepare(`INSERT INTO modifiers(name,price,group_key,available,sort_order,image_url,created_at,updated_at,linked_product_id) VALUES(?,?,?,?,?,?,?,?,?)`)
+        .run(body.name, body.price, body.groupKey, body.available ? 1 : 0, body.sortOrder, body.imageUrl ?? null, now, now, body.linkedProductId ?? null)
       modifierId = Number(created.lastInsertRowid)
     }
     let productId: number | null = null
@@ -1538,7 +1566,41 @@ export const adminRoutes = new Hono()
   })
 
   /** Канонический словарь групп добавок: админка не держит свой список. */
-  .get('/addon-groups', (c) => c.json({ groups: ADDON_GROUPS }))
+  // Легаси-контракт: ровно три ключа, которые ждут старые сборки админки.
+  .get('/addon-groups', (c) => c.json({
+    groups: ADDON_GROUPS.filter((g) => g.key === 'syrup' || g.key === 'sugar' || g.key === 'extra'),
+  }))
+
+  // Drinkit: все группы, включая посыпки/пенки/протеиновое молоко/масло.
+  .get('/addon-groups/all', (c) => {
+    try {
+      const rows = db.prepare('SELECT key, label, sort_order AS sortOrder, active FROM addon_groups ORDER BY sort_order, key')
+        .all()
+      if (rows.length) return c.json({ groups: rows })
+    } catch {
+      /* миграция ещё не применена — отдаём константы */
+    }
+    return c.json({ groups: ADDON_GROUPS })
+  })
+
+  .patch('/addon-groups/:key', zValidator('json', z.object({
+    label: z.string().min(1).max(60).optional(),
+    sortOrder: z.number().int().optional(),
+    active: z.boolean().optional(),
+  })), (c) => {
+    const key = c.req.param('key')
+    const cur = db.prepare('SELECT key, label, sort_order AS sortOrder, active FROM addon_groups WHERE key=?')
+      .get(key) as { key: string; label: string; sortOrder: number; active: number } | undefined
+    if (!cur) throw bad('Addon group not found', 404)
+    const p = c.req.valid('json')
+    db.prepare('UPDATE addon_groups SET label=?, sort_order=?, active=? WHERE key=?').run(
+      p.label ?? cur.label,
+      p.sortOrder ?? cur.sortOrder,
+      p.active !== undefined ? (p.active ? 1 : 0) : cur.active,
+      key,
+    )
+    return c.json({ ok: true })
+  })
 
   .get('/modifier-schemes', (c) => {
     ensureAddonSchemeSchema(db)
@@ -1974,7 +2036,7 @@ export const adminRoutes = new Hono()
     endsAt: z.number().int().optional(),
     imageUrl: mediaUrl,
     mediaType: z.enum(['image', 'video']).optional().default('image'),
-    placement: z.enum(['home', 'menu', 'both', 'home_hero', 'home_feature', 'menu_hero']).optional().default('home'),
+    placement: z.enum(['home', 'menu', 'both', 'home_hero', 'home_feature', 'menu_hero', 'menu_promo']).optional().default('home'),
     status: z.enum(['draft', 'published', 'archived']).optional().default('draft'),
     sortOrder: z.number().int().optional().default(0),
     ctaLabel: z.string().max(40).optional().nullable(),
@@ -2025,7 +2087,7 @@ export const adminRoutes = new Hono()
     endsAt: z.number().int().optional(),
     imageUrl: mediaUrl,
     mediaType: z.enum(['image', 'video']).optional(),
-    placement: z.enum(['home', 'menu', 'both', 'home_hero', 'home_feature', 'menu_hero']).optional(),
+    placement: z.enum(['home', 'menu', 'both', 'home_hero', 'home_feature', 'menu_hero', 'menu_promo']).optional(),
     status: z.enum(['draft', 'published', 'archived']).optional(),
     sortOrder: z.number().int().optional(),
     ctaLabel: z.string().max(40).optional().nullable(),
@@ -2194,6 +2256,175 @@ export const adminRoutes = new Hono()
     const id = Number(c.req.param('userId'))
     const rows = db.prepare(`SELECT * FROM cashback_ledger WHERE beneficiary_id=? ORDER BY id DESC LIMIT 100`).all(id)
     return c.json({ ledger: rows })
+  })
+
+  /* ───── Drinkit: секции главной, Кофепасс, способы оплаты ───── */
+
+  .get('/home-sections', (c) => {
+    const sections = db.prepare(`
+      SELECT id, key, title, subtitle, kind, sort_order AS sortOrder, active,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM home_sections ORDER BY sort_order, id
+    `).all() as Array<Record<string, unknown>>
+    const itemRows = db.prepare(`
+      SELECT i.id, i.section_id AS sectionId, i.product_id AS productId, i.image_url AS imageUrl,
+             i.title, i.subtitle, i.price_override AS priceOverride, i.sort_order AS sortOrder,
+             p.name AS productName, p.price AS productPrice
+      FROM home_section_items i LEFT JOIN products p ON p.id=i.product_id
+      ORDER BY i.section_id, i.sort_order, i.id
+    `).all() as Array<Record<string, unknown>>
+    const bySection = new Map<number, Array<Record<string, unknown>>>()
+    for (const row of itemRows) {
+      const id = Number(row.sectionId)
+      const list = bySection.get(id) ?? []
+      list.push(row)
+      bySection.set(id, list)
+    }
+    return c.json({ sections: sections.map((s) => ({ ...s, items: bySection.get(Number(s.id)) ?? [] })) })
+  })
+
+  .post('/home-sections', zValidator('json', z.object({
+    id: z.number().int().positive().optional(),
+    key: z.string().min(1).max(40),
+    title: z.string().min(1).max(80),
+    subtitle: z.string().max(200).nullable().optional(),
+    kind: z.enum(['rail', 'combo', 'folk', 'promo']).default('rail'),
+    sortOrder: z.number().int().default(0),
+    active: z.boolean().default(true),
+    items: z.array(z.object({
+      productId: z.number().int().positive().nullable().optional(),
+      title: z.string().max(120).nullable().optional(),
+      subtitle: z.string().max(200).nullable().optional(),
+      imageUrl: z.string().max(500).nullable().optional(),
+      priceOverride: z.number().int().min(0).nullable().optional(),
+      sortOrder: z.number().int().optional(),
+    })).max(50).optional(),
+  })), (c) => {
+    const p = c.req.valid('json')
+    const t = Date.now()
+    if (p.items?.some((i) => i.productId == null && !(i.title || '').trim())) {
+      throw bad('У позиции секции укажите товар или заголовок', 400)
+    }
+    let id = p.id ?? null
+    db.transaction(() => {
+      if (id != null) {
+        if (!db.prepare('SELECT 1 FROM home_sections WHERE id=?').get(id)) throw bad('Section not found', 404)
+        db.prepare('UPDATE home_sections SET key=?, title=?, subtitle=?, kind=?, sort_order=?, active=?, updated_at=? WHERE id=?')
+          .run(p.key, p.title, p.subtitle ?? null, p.kind, p.sortOrder, p.active ? 1 : 0, t, id)
+      } else {
+        const r = db.prepare(`INSERT INTO home_sections(key,title,subtitle,kind,sort_order,active,created_at,updated_at)
+                              VALUES(?,?,?,?,?,?,?,?)`)
+          .run(p.key, p.title, p.subtitle ?? null, p.kind, p.sortOrder, p.active ? 1 : 0, t, t)
+        id = Number(r.lastInsertRowid)
+      }
+      if (p.items) {
+        db.prepare('DELETE FROM home_section_items WHERE section_id=?').run(id)
+        const ins = db.prepare(`INSERT INTO home_section_items(section_id,product_id,title,subtitle,image_url,price_override,sort_order)
+                                VALUES(?,?,?,?,?,?,?)`)
+        p.items.forEach((it, idx) => {
+          ins.run(id, it.productId ?? null, it.title ?? null, it.subtitle ?? null,
+            it.imageUrl ?? null, it.priceOverride ?? null, it.sortOrder ?? idx)
+        })
+      }
+    })()
+    return c.json({ ok: true, id })
+  })
+
+  .delete('/home-sections/:id', (c) => {
+    const id = Number(c.req.param('id'))
+    const r = db.prepare('DELETE FROM home_sections WHERE id=?').run(id)
+    if (!r.changes) throw bad('Section not found', 404)
+    return c.json({ ok: true })
+  })
+
+  .get('/coffee-pass', (c) => {
+    const offers = db.prepare(`
+      SELECT id, title, subtitle, price, drinks_count AS drinksCount, product_id AS productId,
+             store_id AS storeId, active, sort_order AS sortOrder
+      FROM coffee_pass_offers ORDER BY sort_order, id
+    `).all()
+    return c.json({ offers })
+  })
+
+  .post('/coffee-pass', zValidator('json', z.object({
+    id: z.number().int().positive().optional(),
+    title: z.string().min(1).max(60),
+    subtitle: z.string().max(200).nullable().optional(),
+    price: z.number().int().min(0),
+    drinksCount: z.number().int().min(1).max(100),
+    storeId: z.number().int().positive().nullable().optional(),
+    active: z.boolean().default(true),
+    sortOrder: z.number().int().default(0),
+  })), (c) => {
+    const p = c.req.valid('json')
+    const t = Date.now()
+    let offerId = p.id ?? null
+    let productId: number | null = null
+    db.transaction(() => {
+      if (offerId != null) {
+        const cur = db.prepare('SELECT product_id AS productId FROM coffee_pass_offers WHERE id=?').get(offerId) as
+          | { productId: number | null }
+          | undefined
+        if (!cur) throw bad('Coffee pass not found', 404)
+        productId = cur.productId
+      }
+      const productName = `Кофепасс · ${p.title}`.slice(0, 60)
+      if (productId != null && db.prepare('SELECT 1 FROM products WHERE id=?').get(productId)) {
+        db.prepare('UPDATE products SET name=?, price=?, available=?, updated_at=? WHERE id=?')
+          .run(productName, p.price, p.active ? 1 : 0, t, productId)
+      } else {
+        const r = db.prepare(`INSERT INTO products(name,price,icon,available,description,category_id,image_url,sort_order,created_at,updated_at,
+            counts_as_cup,free_eligible,tax,measure,catalog_source,is_group)
+          VALUES(?,?,?,?,?,NULL,NULL,0,?,?,0,0,'NO_VAT','шт','SIXTH_CUP',1)`)
+          .run(productName, p.price, 'Ticket', p.active ? 1 : 0, 'Подписка Кофепасс', t, t)
+        productId = Number(r.lastInsertRowid)
+      }
+      if (offerId != null) {
+        db.prepare(`UPDATE coffee_pass_offers SET title=?, subtitle=?, price=?, drinks_count=?, product_id=?,
+                    store_id=?, active=?, sort_order=?, updated_at=? WHERE id=?`)
+          .run(p.title, p.subtitle ?? null, p.price, p.drinksCount, productId,
+            p.storeId ?? null, p.active ? 1 : 0, p.sortOrder, t, offerId)
+      } else {
+        const r = db.prepare(`INSERT INTO coffee_pass_offers(title,subtitle,price,drinks_count,product_id,store_id,active,sort_order,created_at,updated_at)
+                              VALUES(?,?,?,?,?,?,?,?,?,?)`)
+          .run(p.title, p.subtitle ?? null, p.price, p.drinksCount, productId,
+            p.storeId ?? null, p.active ? 1 : 0, p.sortOrder, t, t)
+        offerId = Number(r.lastInsertRowid)
+      }
+    })()
+    return c.json({ ok: true, id: offerId, productId })
+  })
+
+  .delete('/coffee-pass/:id', (c) => {
+    const id = Number(c.req.param('id'))
+    const cur = db.prepare('SELECT product_id AS productId FROM coffee_pass_offers WHERE id=?').get(id) as
+      | { productId: number | null }
+      | undefined
+    if (!cur) throw bad('Coffee pass not found', 404)
+    db.prepare('DELETE FROM coffee_pass_offers WHERE id=?').run(id)
+    if (cur.productId != null) {
+      try { db.prepare('UPDATE products SET available=0, updated_at=? WHERE id=?').run(Date.now(), cur.productId) } catch { /* нет товара */ }
+    }
+    return c.json({ ok: true })
+  })
+
+  .get('/payment-methods', (c) => {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key='payment_methods'").get() as { value: string } | undefined
+    let parsed: { card?: boolean; sbp?: boolean } = {}
+    try { parsed = row?.value ? JSON.parse(row.value) : {} } catch { parsed = {} }
+    return c.json({ card: parsed.card !== false, sbp: parsed.sbp !== false })
+  })
+
+  .put('/payment-methods', zValidator('json', z.object({
+    card: z.boolean(),
+    sbp: z.boolean(),
+  })), (c) => {
+    const p = c.req.valid('json')
+    if (!p.card && !p.sbp) throw bad('Должен остаться хотя бы один способ оплаты', 400)
+    db.prepare(`INSERT INTO app_settings(key,value,updated_at) VALUES('payment_methods',?,?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`)
+      .run(JSON.stringify({ card: p.card, sbp: p.sbp }), Date.now())
+    return c.json({ ok: true, card: p.card, sbp: p.sbp })
   })
 
   // Evotor catalog admin (stores from cloud + product push, no local device enroll)

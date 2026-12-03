@@ -34,6 +34,8 @@ export type CreateOrderBody = {
   storeId: number | string
   cardId?: string | null
   items: ItemIn[]
+  /** Способ оплаты на карточке товара: карта или СБП (платёж — заглушка). */
+  paymentChannel?: 'card' | 'sbp' | null
 }
 
 export type ModifierOut = {
@@ -84,6 +86,8 @@ export type OrderOut = {
   benefit?: { kind: 'gift' | 'voucher' | 'cashback'; title: string; amountRub: number; voucherId?: number | null } | null
   /** Как платит гость: на кассе (`cash`, по умолчанию) или онлайн (`online`, ЮKassa). */
   paymentMethod?: 'cash' | 'online' | null
+  /** Выбранный на витрине способ (карта / СБП) — независимо от статуса оплаты. */
+  paymentChannel?: 'card' | 'sbp' | null
   /** Статус онлайн-оплаты: pending → paid, либо failed/refund_needed (ручной разбор). */
   paymentStatus?: 'pending' | 'paid' | 'failed' | 'refund_needed' | null
   /** Момент подтверждённой онлайн-оплаты. */
