@@ -13,7 +13,7 @@ import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../cata
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
 import { PRODUCT_CONFIG_SCHEMA_VERSION, buildProductConfiguration, pickStoreUuid } from '../catalog/productConfig'
-import { ensureVolumeSchemeSchema, volumesForProduct } from '../catalog/volumeScheme'
+import { ensureVolumeSchemeSchema, volumesForCard } from '../catalog/volumeScheme'
 import { productArticleNumber } from '../catalog/productIdentity'
 import { hashToken, requireDevice, type DeviceEnv } from '../../middleware/device'
 import { applyReceipts } from '../loyalty/receipts'
@@ -800,7 +800,13 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         }
         const evotorUuid = uuidByProduct.get(id) || null
         const volumeSchemeId = p.volumeSchemeId != null ? Number(p.volumeSchemeId) : null
-        const volumes = volumesForProduct(db, volumeSchemeId, id, Number(p.price) || 0)
+        // Размеры-товары карточки главнее схемы объёмов (схема — легаси-фолбэк).
+        const volumes = volumesForCard(db, {
+          productId: id,
+          groupId: p.groupId != null ? Number(p.groupId) : null,
+          volumeSchemeId,
+          basePrice: Number(p.price) || 0,
+        })
         /**
          * Три независимые группы конфигурации. `null` — схема товару не назначена,
          * секция на кассе не показывается. `selectionRequired` — выбор внутри группы обязателен

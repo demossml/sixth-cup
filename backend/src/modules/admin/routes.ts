@@ -24,7 +24,7 @@ import {
   saveChoiceScheme,
 } from '../catalog/choiceScheme'
 import { catalogReadiness, cardReadiness } from '../catalog/readiness'
-import { serializeVisibleGroups, validateVisibleGroups } from '../catalog/visibleAddonGroups'
+import { knownAddonGroupKeys, serializeVisibleGroups, validateVisibleGroups } from '../catalog/visibleAddonGroups'
 import { getPreorderSettings, hasStorePreorderSettings, setPreorderSettings } from '../../lib/preorderSettings'
 import {
   ensurePreorderTables,
@@ -69,6 +69,8 @@ import {
   ADDON_GROUPS,
   isLegacyMilkGroup,
   resolveAddonGroupKey,
+  resolveGroupSlug,
+  slugifyGroupLabel,
   normalizeAddonGroupKey,
   defaultAddonMaxCount,
   schemeIdsUsingModifier,
@@ -77,6 +79,8 @@ import {
   convertLegacyItemsToOptions,
   listAddonProductIds,
 } from '../catalog/addonScheme'
+import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
+import { getMilkScheme, saveMilkScheme as saveMilkSchemeInline } from '../catalog/milkScheme'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { clientIp } from '../../lib/clientIp'
@@ -131,8 +135,9 @@ const addonGroupKeySchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Молоко настраивается отдельной схемой молока, а не схемой добавок' })
       return
     }
-    if (resolveAddonGroupKey(v) == null) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Неизвестная группа добавки: ${v}` })
+    // Ключи групп задаёт владелец: принимаем любой готовый slug из справочника, а не список из кода.
+    if (resolveAddonGroupKey(v) == null && resolveGroupSlug(v) == null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Неверный ключ группы: ${v}` })
     }
   })
   .transform((v) => (v == null || !v.trim() ? undefined : normalizeAddonGroupKey(v)))
@@ -1546,7 +1551,8 @@ export const adminRoutes = new Hono()
     id: z.number().int().optional(),
     name: z.string().min(1).max(60),
     price: z.number().int().min(0),
-    groupKey: z.enum(['syrup', 'sugar', 'topping', 'other', 'extra', 'sprinkle', 'foam', 'protein_milk', 'butter']).default('other'),
+    // Любой ключ владельца: `topping`/`other` и прочие синонимы нормализуются в extra.
+    groupKey: z.string().min(1).max(32).default('other'),
     available: z.boolean().default(true),
     sortOrder: z.number().int().default(0),
     imageUrl: z.string().max(500).nullable().optional(),
@@ -1626,11 +1632,12 @@ export const adminRoutes = new Hono()
            FROM addon_groups ORDER BY sort_order, key`,
       )
         .all()
-      if (rows.length) return c.json({ groups: rows })
+      // Справочник — единственный источник. Пустая таблица = групп нет (не подставляем константы).
+      return c.json({ groups: rows })
     } catch {
       /* миграция ещё не применена — отдаём константы */
+      return c.json({ groups: ADDON_GROUPS })
     }
-    return c.json({ groups: ADDON_GROUPS })
   })
 
   .patch('/addon-groups/:key', zValidator('json', z.object({
@@ -1668,6 +1675,138 @@ export const adminRoutes = new Hono()
       key,
     )
     return c.json({ ok: true })
+  })
+
+  /**
+   * Создать группу добавок. Ключ — слаг из названия (или явно заданный);
+   * список групп больше не зашит в код, владелец заводит свои рубрики сам.
+   */
+  .post('/addon-groups', zValidator('json', z.object({
+    key: z.string().min(1).max(32).optional(),
+    label: z.string().min(1).max(60),
+    sortOrder: z.number().int().optional(),
+    selectionMode: z.enum(['single', 'multiple']).optional(),
+    iconKey: z.enum(['Coffee', 'CupSoda', 'Milk', 'Leaf', 'Croissant', 'Sparkles']).optional(),
+  })), (c) => {
+    const p = c.req.valid('json')
+    const label = p.label.trim()
+    const requested = p.key ? resolveGroupSlug(p.key) : null
+    if (p.key && !requested) throw bad('Ключ группы: только латиница, цифры и подчёркивание', 400)
+    let key = requested ?? slugifyGroupLabel(label)
+    if (!key) key = `group_${Date.now().toString(36)}`
+    const exists = db.prepare('SELECT 1 FROM addon_groups WHERE key=?').get(key)
+    if (exists) throw bad(`Группа с ключом «${key}» уже есть — выберите другое название`, 409)
+    const next = (db.prepare('SELECT COALESCE(MAX(sort_order),0)+10 AS n FROM addon_groups').get() as { n: number }).n
+    db.prepare(
+      `INSERT INTO addon_groups(key,label,sort_order,active,selection_mode,icon_key)
+       VALUES(?,?,?,1,?,?)`,
+    ).run(key, label, p.sortOrder ?? Number(next), p.selectionMode ?? 'multiple', p.iconKey ?? 'Coffee')
+    return c.json({ key }, 201)
+  })
+
+  /** Удалить группу. Непустую (есть добавки или галки) не удаляем — сначала перенос/снятие. */
+  .delete('/addon-groups/:key', (c) => {
+    const key = c.req.param('key')
+    const cur = db.prepare('SELECT key, label FROM addon_groups WHERE key=?').get(key) as
+      | { key: string; label: string }
+      | undefined
+    if (!cur) throw bad('Addon group not found', 404)
+    const options = (db.prepare('SELECT COUNT(*) AS n FROM modifier_scheme_options WHERE group_key=?').get(key) as { n: number }).n
+    const modifiers = (db.prepare('SELECT COUNT(*) AS n FROM modifiers WHERE group_key=?').get(key) as { n: number }).n
+    let usedInCards = 0
+    for (const row of db
+      .prepare('SELECT visible_addon_groups AS raw FROM products WHERE visible_addon_groups IS NOT NULL')
+      .all() as { raw: string }[]) {
+      try {
+        const list = JSON.parse(row.raw) as unknown
+        if (Array.isArray(list) && list.map(String).includes(key)) usedInCards++
+      } catch { /* битый JSON не мешает удалению */ }
+    }
+    if (Number(options) + Number(modifiers) > 0 || usedInCards > 0) {
+      throw bad(
+        `Группа «${cur.label}» не пуста: в ней добавок ${Number(options) + Number(modifiers)}, ` +
+          `отмечена в карточках ${usedInCards}. Сначала перенесите добавки в другую группу и снимите галки`,
+        409,
+      )
+    }
+    db.prepare('DELETE FROM addon_groups WHERE key=?').run(key)
+    return c.json({ ok: true })
+  })
+
+  /**
+   * Добавки «из карточки товара»: набор опций и группы для одного товара.
+   * Общая схема клонируется (copy-on-write) — правка одного товара не меняет соседей.
+   */
+  .post('/products/:id/addons', zValidator('json', z.object({
+    name: z.string().min(1).max(80).optional(),
+    options: z.array(z.object({
+      kind: z.enum(['product', 'zero', 'modifier']),
+      productId: z.number().int().positive().nullable().optional(),
+      modifierId: z.number().int().positive().nullable().optional(),
+      name: z.string().max(120).nullable().optional(),
+      groupKey: z.string().min(1).max(32),
+      isDefault: z.boolean().optional(),
+      required: z.boolean().optional(),
+      maxCount: z.number().int().min(1).optional(),
+      priceOverride: z.number().int().nullable().optional(),
+      sortOrder: z.number().int().optional(),
+    })).max(80),
+  })), (c) => {
+    ensureAddonSchemeSchema(db)
+    const productId = Number(c.req.param('id'))
+    const p = c.req.valid('json')
+    const known = knownAddonGroupKeys(db)
+    for (const o of p.options) {
+      const key = normalizeAddonGroupKey(o.groupKey)
+      if (known && !known.has(key)) throw bad(`Неизвестная группа добавки: ${o.groupKey}`, 400)
+    }
+    const name = (db.prepare('SELECT name FROM products WHERE id=?').get(productId) as { name: string } | undefined)?.name
+    if (!name) throw bad('Товар не найден', 404)
+    let result: { schemeId: number; cloned: boolean } | null = null
+    db.transaction(() => {
+      result = privateAddonSchemeFor(db, productId, `${name} — добавки`)
+      replaceSchemeOptions(db, result.schemeId, p.options)
+    })()
+    return c.json({ ok: true, schemeId: result!.schemeId, cloned: result!.cloned })
+  })
+
+  /** Молоко «из карточки товара»: варианты схемы, тоже с клонированием общей схемы. */
+  .post('/products/:id/milk', zValidator('json', z.object({
+    name: z.string().min(1).max(80).optional(),
+    variants: z.array(z.object({
+      productId: z.number().int().positive().nullable().optional(),
+      label: z.string().min(1).max(60),
+      isDefault: z.boolean().optional(),
+      isFree: z.boolean().optional(),
+      sendToReceipt: z.boolean().optional(),
+      sortOrder: z.number().int().optional(),
+      active: z.boolean().optional(),
+    })).max(30),
+  })), (c) => {
+    const productId = Number(c.req.param('id'))
+    const p = c.req.valid('json')
+    const name = (db.prepare('SELECT name FROM products WHERE id=?').get(productId) as { name: string } | undefined)?.name
+    if (!name) throw bad('Товар не найден', 404)
+    let result: { schemeId: number; cloned: boolean } | null = null
+    db.transaction(() => {
+      result = privateMilkSchemeFor(db, productId, `${name} — молоко`)
+      saveMilkSchemeInline({
+        id: result.schemeId,
+        name: p.name ?? `${name} — молоко`,
+        active: true,
+        variants: p.variants.map((v, i) => ({
+          productId: v.productId ?? null,
+          label: v.label,
+          isDefault: !!v.isDefault,
+          isFree: !!v.isFree,
+          sendToReceipt: !!v.sendToReceipt,
+          sortOrder: v.sortOrder ?? i,
+          active: v.active !== false,
+        })),
+      }, db)
+    })()
+    const scheme = getMilkScheme(result!.schemeId, db)
+    return c.json({ ok: true, schemeId: result!.schemeId, cloned: result!.cloned, variants: milkVariantsOf(db, result!.schemeId) ?? scheme?.variants ?? [] })
   })
 
   .get('/modifier-schemes', (c) => {

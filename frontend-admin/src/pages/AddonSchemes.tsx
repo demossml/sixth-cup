@@ -5,7 +5,7 @@ import { useApi } from '../api/useApi'
 import type { Product, Scheme } from '../api/types'
 import { Badge, Banner, Button, Check, ConfirmDialog, DataTable, Drawer, EmptyState, ErrorBox, Field, Input, PageHeader, Select, Spinner, Toggle, useToast } from '../ui/kit'
 import type { Column } from '../ui/kit'
-import { ADDON_GROUPS_FALLBACK, GROUP_KEY_NOTE, defaultMaxCount, draftToOptions, requiredGroups, schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
+import { GROUP_KEY_NOTE, defaultMaxCount, draftToOptions, requiredGroups, schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
 
 function useSave(reload: () => void) {
   const toast = useToast()
@@ -20,7 +20,8 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
   const { data, error, loading, reload } = useApi<{ schemes: Scheme[] }>('/modifier-schemes')
   const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups/all')
   const save = useSave(reload)
-  const groups: AddonGroup[] = groupsApi.data?.groups?.length ? groupsApi.data.groups : ADDON_GROUPS_FALLBACK
+  // Справочник групп — единственный источник; выдуманных ключей в селекте быть не должно.
+  const groups: AddonGroup[] = groupsApi.data?.groups ?? []
   const labelOf = (key: string) => groups.find((g) => g.key === key)?.label ?? key
   const [edit, setEdit] = useState<{ id?: number; name: string; options: SchemeOptionDraft[] } | null>(null)
   const [groupEdit, setGroupEdit] = useState<AddonGroup | null>(null)
@@ -107,6 +108,9 @@ function AddonSchemesInner({ products }: { products: Product[] }) {
           </div>
           {groupsApi.loading && <Spinner />}
         </div>
+        {!groups.length && !groupsApi.loading && (
+          <p className="text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы → Группы добавок».</p>
+        )}
         <div className="flex flex-wrap gap-2">
           {groups.map((group) => (
             <Button

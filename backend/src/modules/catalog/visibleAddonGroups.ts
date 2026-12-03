@@ -9,7 +9,7 @@
  * собранная секунду назад, должна приниматься, даже если владелец успел снять галку.
  */
 import type Database from 'better-sqlite3'
-import { ADDON_GROUP_KEYS, resolveAddonGroupKey, type CatalogTopping } from './addonScheme'
+import { ADDON_GROUP_KEYS, normalizeAddonGroupKey, type CatalogTopping } from './addonScheme'
 
 /** Ключ блока схемы молока: молоко живёт отдельно от `addon_groups`, но в UI это такая же «группа». */
 export const MILK_GROUP_KEY = 'milk'
@@ -21,7 +21,8 @@ const canonicalKey = (value: unknown): string | null => {
   const raw = String(value ?? '').trim().toLowerCase()
   if (!raw) return null
   if (raw === MILK_GROUP_KEY || raw === 'молоко') return MILK_GROUP_KEY
-  return resolveAddonGroupKey(raw)
+  // Ключи групп задаёт владелец (`addon_groups`), поэтому принимаем любой готовый slug.
+  return normalizeAddonGroupKey(raw)
 }
 
 /**
@@ -93,8 +94,8 @@ export function validateVisibleGroups(db: Database.Database, input: unknown): Vi
       if (!groups.includes(MILK_GROUP_KEY)) groups.push(MILK_GROUP_KEY)
       continue
     }
-    const key = resolveAddonGroupKey(raw)
-    if (!key || (known && !known.has(key))) {
+    const key = normalizeAddonGroupKey(raw)
+    if (known && !known.has(key)) {
       // Ключ из JSON без записи в справочнике не сохраняем: галки = справочник.
       if (!unknown.includes(raw)) unknown.push(raw)
       continue

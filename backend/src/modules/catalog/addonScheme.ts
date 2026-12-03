@@ -101,13 +101,49 @@ export function resolveAddonGroupKey(value: unknown): AddonGroupKey | null {
   return ADDON_GROUP_ALIASES[key] ?? null
 }
 
-/** Мягкая нормализация для данных из БД и старых клиентов: неизвестное → extra. */
-export function normalizeAddonGroupKey(value: unknown): AddonGroupKey {
-  return resolveAddonGroupKey(value) ?? 'extra'
+const TRANSLIT: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'i',
+  к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+  х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+}
+
+/** Название группы («Пенки») → ключ справочника (`penki`); пусто, если ничего не осталось. */
+export function slugifyGroupLabel(label: unknown): string {
+  const text = String(label ?? '').trim().toLowerCase()
+  if (!text) return ''
+  let out = ''
+  for (const ch of text) {
+    if (/[a-z0-9]/.test(ch)) out += ch
+    else if (ch === ' ' || ch === '-' || ch === '_') out += '_'
+    else if (TRANSLIT[ch] != null) out += TRANSLIT[ch]
+  }
+  return out.replace(/_+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32)
+}
+
+const SLUG_RE = /^[a-z0-9_]{1,32}$/
+
+/**
+ * Ключ группы из справочника `addon_groups` (например `penki`). Уже нормализованный slug
+ * пропускаем как есть: группы создаёт владелец, список ключей не зашит в код.
+ */
+export function resolveGroupSlug(value: unknown): string | null {
+  const raw = String(value ?? '').trim().toLowerCase().replace(/\s+/g, '_')
+  if (!raw) return null
+  return SLUG_RE.test(raw) ? raw : null
+}
+
+/**
+ * Мягкая нормализация для данных из БД и старых клиентов:
+ * известный синоним → канон, готовый slug → как есть, остальное → extra.
+ */
+export function normalizeAddonGroupKey(value: unknown): string {
+  const alias = resolveAddonGroupKey(value)
+  if (alias) return alias
+  return resolveGroupSlug(value) ?? 'extra'
 }
 
 /** Лимит по умолчанию для группы: extra — 2 разные опции, одиночные группы — 1. */
-export function defaultAddonMaxCount(groupKey: AddonGroupKey): number {
+export function defaultAddonMaxCount(groupKey: string): number {
   return groupKey === 'extra' ? 2 : 1
 }
 
@@ -527,7 +563,7 @@ export function convertLegacyItemsToOptions(db: Database.Database, schemeId: num
 
 function withZeroDefaults(schemeId: number, list: CatalogTopping[]): CatalogTopping[] {
   // Только добавки. Молоко приходит из milk_schemes и в схему добавок не подмешивается.
-  const spec: [AddonGroupKey, string, number][] = [['syrup', 'Без сиропа', 2]]
+  const spec: [string, string, number][] = [['syrup', 'Без сиропа', 2]]
   for (const [key, label, n] of spec) {
     const inGroup = list.filter((x) => x.groupKey === key)
     if (!inGroup.length || inGroup.some((x) => x.zeroOption)) continue

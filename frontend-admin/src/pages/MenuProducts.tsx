@@ -9,7 +9,8 @@ import { FIELD_LABEL, filterProducts, showChangeValue, sortProducts, syncState, 
 import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
-import type { AddonGroup } from '../lib/addonScheme'
+import { schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
+import { AddonsEditor, MilkEditor } from '../components/CardOptions'
 import { MILK_GROUP, buildGroupChoices, checkedCount, collectSchemeGroupKeys, isGroupChecked, parseVisibleGroups, toggleGroup, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
@@ -69,6 +70,26 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     return schemeGroupKeys.has(choice.key) ? null : 'в схеме нет опций этой группы'
   }
   const allGroupKeys = groupChoices.map((g) => g.key)
+  /** Платные позиции добавок — товары категории «Добавки»: других источников в карточке нет. */
+  const addonProducts = useMemo(
+    () => products
+      .filter((p) => categories.some((c) => c.id === p.categoryId && /добавк/i.test(c.name)))
+      .map((p) => ({ id: p.id, name: p.name, price: p.price })),
+    [products, categories],
+  )
+  /** Состав добавок «как в схеме товара»: правится прямо здесь и сохраняется в схему (с копией при необходимости). */
+  const addonOptionsDraft: SchemeOptionDraft[] = useMemo(() => {
+    const scheme = d?.modifierSchemeId != null ? schemes.find((sc) => sc.id === d.modifierSchemeId) ?? null : null
+    return scheme ? schemeToDraft(scheme) : []
+  }, [d?.modifierSchemeId, schemes])
+  /** Варианты молока из назначенной схемы (null — блока нет). */
+  const milkVariantDraft = useMemo(() => {
+    const scheme = d?.milkSchemeId != null ? milkSchemes.find((sc) => sc.id === d.milkSchemeId) ?? null : null
+    return (scheme?.variants ?? []).map((v) => ({
+      productId: v.productId, label: v.label, isDefault: v.isDefault,
+      isFree: v.isFree, sendToReceipt: v.sendToReceipt, active: v.active,
+    }))
+  }, [d?.milkSchemeId, milkSchemes])
   // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
   const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
     Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])),
@@ -433,6 +454,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           {!stores.length && <p className="py-3 text-sm text-ink-secondary">—</p>}
         </div>
       </Field>
+      <details className="mb-3 rounded-xl border border-line px-3 py-2">
+        <summary className="cursor-pointer text-[13px] text-ink-secondary">Легаси: схема объёмов (не используется)</summary>
+        <p className="mb-2 mt-1 text-[12px] text-ink-secondary">
+          Объёмы задаются размерами выше: на кассе каждый размер — отдельная позиция. Схема объёмов оставлена
+          только для карточек, которые ещё не перевели на размеры.
+        </p>
       <Field
         label="Схема объёмов"
         hint={
@@ -465,6 +492,16 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           </div>
         </Field>
       )}
+      </details>
+      <AddonsEditor
+        productId={d.id}
+        options={addonOptionsDraft}
+        groups={optionGroups}
+        addonProducts={addonProducts}
+        onSaved={onSaved}
+      />
+      <details className="mb-3 rounded-xl border border-line px-3 py-2">
+        <summary className="cursor-pointer text-[13px] text-ink-secondary">Легаси: назначить готовую схему добавок</summary>
       <Field label="Схема добавок" hint="Добавки: сиропы, топпинги. Молоко настраивается отдельным полем ниже.">
         <Select value={d.modifierSchemeId ?? ''} onChange={(e) => set('modifierSchemeId', e.target.value ? Number(e.target.value) : null)}>
           <option value="">Без добавок</option>
@@ -481,6 +518,15 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           ) : null
         })()}
       </Field>
+      </details>
+      <MilkEditor
+        productId={d.id}
+        variants={milkVariantDraft}
+        products={products.map((p) => ({ id: p.id, name: p.name, price: p.price }))}
+        onSaved={onSaved}
+      />
+      <details className="mb-3 rounded-xl border border-line px-3 py-2">
+        <summary className="cursor-pointer text-[13px] text-ink-secondary">Легаси: назначить готовую схему молока</summary>
       <Field
         label="Схема молока"
         hint={
@@ -494,6 +540,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           {milkSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.active ? '' : ' (выключена)'}</option>)}
         </Select>
       </Field>
+      </details>
       <Field
         label="Обязательный выбор (без цены)"
         hint={

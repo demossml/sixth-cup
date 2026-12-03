@@ -1,0 +1,213 @@
+/**
+ * «Всё в карточке товара»: добавки и молоко правятся из карточки, общая схема клонируется.
+ * Группы добавок — справочник владельца: создание/удаление через API, произвольные ключи.
+ */
+import { describe, it, expect } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const dir = mkdtempSync(join(tmpdir(), 'sc-card-only-'))
+process.env.DB_PATH = join(dir, 'test.db')
+process.env.KEYS_PATH = join(dir, 'keys.json')
+process.env.UPLOADS_DIR = join(dir, 'uploads')
+process.env.ADMIN_TOKEN = 'test-admin'
+process.env.NODE_ENV = 'development'
+
+const { app } = await import('../app')
+const { config } = await import('../config')
+const { db } = await import('../db')
+
+const H = { 'X-Admin-Token': config.adminToken, 'content-type': 'application/json' }
+const adm = async (m: string, p: string, b?: unknown) => {
+  const r = await app.request('/api/admin' + p, { method: m, headers: H, body: b ? JSON.stringify(b) : undefined })
+  return { s: r.status, j: (await r.json().catch(() => ({}))) as any }
+}
+
+const T = Date.now()
+const STORE = `store-card-${T}`
+
+const catalog = async () =>
+  (await (await app.request(`/api/devices/catalog?storeUuid=${encodeURIComponent(STORE)}`)).json()) as any
+const configuration = async (productId: number) =>
+  (await (await app.request(
+    `/api/devices/products/${productId}/configuration?storeUuid=${encodeURIComponent(STORE)}`,
+    { headers: { 'X-Evotor-Store-Uuid': STORE } },
+  )).json()) as any
+
+const mkProduct = async (name: string, price = 250): Promise<number> => {
+  const r = await adm('POST', '/products', { name: `${name}-${T}`, price, icon: 'Coffee', available: true })
+  expect(r.s).toBeLessThan(400)
+  return Number(r.j.id)
+}
+const link = (productId: number, uuid: string) =>
+  db.prepare('INSERT OR REPLACE INTO product_store_links(product_id,store_uuid,evotor_uuid) VALUES(?,?,?)')
+    .run(productId, STORE, `${uuid}-${T}`)
+
+const findProduct = (j: any, name: string) => (j.products as any[]).find((p) => String(p.name).startsWith(name))
+
+describe('добавки и молоко из карточки товара', () => {
+  it('создаёт схему добавок для товара и отдаёт её кассе', async () => {
+    const syrup = await mkProduct('Сироп-карточка', 50)
+    link(syrup, 'u-syrup-card')
+    const drinkId = await mkProduct('Латте-карточка')
+    link(drinkId, 'u-latte-card')
+
+    const r = await adm('POST', `/products/${drinkId}/addons`, {
+      options: [{ kind: 'product', productId: syrup, groupKey: 'syrup', maxCount: 1 }],
+    })
+    expect(r.s).toBe(200)
+    expect(r.j.schemeId).toBeGreaterThan(0)
+    expect(r.j.cloned).toBe(false)
+
+    const cfg = await configuration(drinkId)
+    const names = cfg.additions.byProductId[String(drinkId)].options.map((o: any) => String(o.name))
+    expect(names).toContain(`Сироп-карточка-${T}`)
+  })
+
+  it('клонирует общую схему при правке из карточки и не меняет соседа', async () => {
+    const syrup = await mkProduct('Сироп-клон', 50)
+    link(syrup, 'u-syrup-clone')
+    const foam = await mkProduct('Пенка-клон', 40)
+    link(foam, 'u-foam-clone')
+
+    const shared = await adm('POST', '/modifier-schemes', {
+      name: `Общая-${T}`,
+      options: [{ kind: 'product', productId: syrup, groupKey: 'syrup', maxCount: 1 }],
+    })
+    const schemeId = Number(shared.j.id)
+    const a = await mkProduct('А-клон')
+    const b = await mkProduct('Б-клон')
+    for (const id of [a, b]) {
+      link(id, `u-clone-${id}`)
+      const p = await adm('POST', '/products', { id, name: `Товар-клон-${id}-${T}`, price: 250, icon: 'Coffee', available: true, modifierSchemeId: schemeId })
+      expect(p.s).toBeLessThan(400)
+    }
+
+    const edit = await adm('POST', `/products/${b}/addons`, {
+      options: [{ kind: 'product', productId: foam, groupKey: 'foam', maxCount: 1 }],
+    })
+    expect(edit.s).toBe(200)
+    expect(edit.j.cloned).toBe(true)
+    expect(edit.j.schemeId).not.toBe(schemeId)
+
+    const namesA = (await configuration(a)).additions.byProductId[String(a)].options.map((o: any) => String(o.name))
+    const namesB = (await configuration(b)).additions.byProductId[String(b)].options.map((o: any) => String(o.name))
+    expect(namesA).toContain(`Сироп-клон-${T}`)
+    expect(namesB).toContain(`Пенка-клон-${T}`)
+    expect(namesB).not.toContain(`Сироп-клон-${T}`)
+  })
+
+  it('создаёт молоко из карточки и клонирует общую схему', async () => {
+    const oat = await mkProduct('Овсяное-карточка', 60)
+    link(oat, 'u-oat-card')
+    const first = await mkProduct('Флэт-1')
+    const second = await mkProduct('Флэт-2')
+    for (const id of [first, second]) link(id, `u-flat-${id}`)
+
+    const r1 = await adm('POST', `/products/${first}/milk`, {
+      variants: [
+        { label: 'Обычное молоко', isFree: true, isDefault: true },
+        { label: 'Овсяное', productId: oat, sendToReceipt: true },
+      ],
+    })
+    expect(r1.s).toBe(200)
+    expect(r1.j.variants.length).toBe(2)
+
+    const schemeId = Number(r1.j.schemeId)
+    await adm('POST', '/products', { id: second, name: `Флэт-2-${T}`, price: 250, icon: 'Coffee', available: true, milkSchemeId: schemeId })
+
+    const r2 = await adm('POST', `/products/${second}/milk`, {
+      variants: [
+        { label: 'Обычное молоко', isFree: true, isDefault: true },
+        { label: 'Овсяное', productId: oat, sendToReceipt: true },
+        { label: 'Кокосовое', isFree: true },
+      ],
+    })
+    expect(r2.s).toBe(200)
+    expect(r2.j.cloned).toBe(true)
+
+    const cfgFirst = await configuration(first)
+    const cfgSecond = await configuration(second)
+    expect(cfgFirst.milk.byProductId[String(first)].options.length).toBe(2)
+    expect(cfgSecond.milk.byProductId[String(second)].options.length).toBe(3)
+  })
+})
+
+describe('группы добавок: создание и удаление владельцем', () => {
+  it('создаёт группу с ключом из названия и принимает её в опциях', async () => {
+    const created = await adm('POST', '/addon-groups', { label: `Топпинги-${T}` })
+    expect(created.s).toBe(201)
+    expect(String(created.j.key)).toMatch(/^[a-z0-9_]+$/)
+
+    const dup = await adm('POST', '/addon-groups', { label: `Топпинги-${T}` })
+    expect(dup.s).toBe(409)
+
+    const drinkId = await mkProduct('Раф-группы')
+    link(drinkId, 'u-raf-card')
+    const product = await mkProduct('Добавка-в-новой-группе', 35)
+    link(product, 'u-newgroup-addon')
+
+    const r = await adm('POST', `/products/${drinkId}/addons`, {
+      options: [{ kind: 'product', productId: product, groupKey: created.j.key, maxCount: 1 }],
+    })
+    expect(r.s).toBe(200)
+
+    const pwa = (await (await app.request(`/api/directory/config/${drinkId}`)).json()) as any
+    const groups = (pwa.addons ?? []).map((g: any) => String(g.key))
+    expect(groups).toContain(created.j.key)
+  })
+
+  it('не удаляет непустую группу и удаляет пустую', async () => {
+    const used = await adm('POST', '/addon-groups', { label: `Занятая-${T}`, key: `busy_${T}` })
+    expect(used.s).toBe(201)
+    const product = await mkProduct('Занятая-добавка', 20)
+    const drinkId = await mkProduct('Занятый-напиток')
+    await adm('POST', `/products/${drinkId}/addons`, {
+      options: [{ kind: 'product', productId: product, groupKey: used.j.key, maxCount: 1 }],
+    })
+
+    const denied = await adm('DELETE', `/addon-groups/${used.j.key}`)
+    expect(denied.s).toBe(409)
+
+    const empty = await adm('POST', '/addon-groups', { label: `Пустая-${T}`, key: `free_${T}` })
+    expect(empty.s).toBe(201)
+    const ok = await adm('DELETE', `/addon-groups/${empty.j.key}`)
+    expect(ok.s).toBe(200)
+  })
+
+  it('справочник не подменяется константами, когда таблица пуста', async () => {
+    db.prepare('DELETE FROM addon_groups').run()
+    const r = await adm('GET', '/addon-groups/all')
+    expect(r.s).toBe(200)
+    expect(r.j.groups).toEqual([])
+  })
+})
+
+describe('объёмы: размеры карточки — единственный источник', () => {
+  it('касса берёт объёмы из размеров, а не из схемы объёмов', async () => {
+    const card = await mkProduct('Американо-размеры', 200)
+    const small = await mkProduct('Американо-размеры маленький', 200)
+    link(card, 'u-size-card')
+    link(small, 'u-size-card-small')
+    const group = await adm('POST', '/product-groups', {
+      name: `Американо-размеры-${T}`,
+      icon: 'Coffee',
+      variants: [
+        { label: '200 мл', price: 200, sizeValue: 200, sizeUnit: 'ml', available: true },
+        { label: '400 мл', price: 300, sizeValue: 400, sizeUnit: 'ml', available: true },
+      ],
+    })
+    expect(group.s).toBeLessThan(400)
+
+    const j = await catalog()
+    const row = (j.products as any[]).find(
+      (p) => String(p.name).startsWith('Американо-размеры-') && (p.volumes ?? []).length > 1,
+    )
+    expect(row).toBeTruthy()
+    const labels = (row.volumes ?? []).map((v: any) => String(v.label))
+    expect(labels).toContain('200 мл')
+    expect(labels).toContain('400 мл')
+    expect((row.volumes ?? []).every((v: any) => v.productId != null)).toBe(true)
+  })
+})

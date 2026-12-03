@@ -6,7 +6,7 @@ import type { Category, Modifier, Product, Scheme } from '../api/types'
 import { fmtNum } from '../lib/format'
 import { Button, Check, ConfirmDialog, DataTable, Drawer, EmptyState, ErrorBox, Field, Input, Select, Spinner, Toggle, useToast } from '../ui/kit'
 import type { Column } from '../ui/kit'
-import { ADDON_GROUPS_FALLBACK, GROUP_KEY_NOTE, defaultMaxCount, draftToOptions, requiredGroups, schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
+import { GROUP_KEY_NOTE, defaultMaxCount, draftToOptions, requiredGroups, schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
 
 
 function useSave(reload: () => void) {
@@ -80,16 +80,27 @@ type ToppingGroup = { key: string; label: string; sortOrder: number; active: num
 function ToppingGroups() {
   const { data, error, loading, reload } = useApi<{ groups: ToppingGroup[] }>('/addon-groups/all')
   const save = useSave(reload)
+  const [create, setCreate] = useState<{ label: string; key: string } | null>(null)
+  const [del, setDel] = useState<ToppingGroup | null>(null)
   if (loading && !data) return <Spinner />
   if (error) return <ErrorBox message={error} onRetry={reload} />
+  const groups = data?.groups ?? []
   return (
     <div className="mb-4 rounded-2xl border border-line bg-white p-3">
-      <p className="text-sm font-semibold text-ink">Группы топпингов</p>
-      <p className="mb-2 text-[13px] text-ink-secondary">
-        Порядок чипов на карточке товара. Названия видны гостю: «Посыпки», «Пенки и муссы», «Молоко протеиновое», «Масло».
-      </p>
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-ink">Группы добавок</p>
+          <p className="text-[13px] text-ink-secondary">
+            Ваши рубрики («Молоко», «Сиропы», «Посыпки»…). Из них владелец выбирает галками, что показывать в карточке товара.
+          </p>
+        </div>
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => setCreate({ label: '', key: '' })}>Новая группа</Button>
+      </div>
+      {!groups.length && (
+        <p className="py-2 text-[13px] text-ink-secondary">Групп пока нет — создайте первую кнопкой «Новая группа».</p>
+      )}
       <div className="space-y-2">
-        {(data?.groups ?? []).map((g) => (
+        {groups.map((g) => (
           <div key={g.key} className="flex items-end gap-2">
             <div className="flex-1">
               <Field label={g.key}>
@@ -107,9 +118,27 @@ function ToppingGroups() {
                   if (Number.isFinite(sortOrder) && sortOrder !== g.sortOrder) void save(() => api(`/addon-groups/${encodeURIComponent(g.key)}`, { method: 'PATCH', body: { sortOrder } }), 'Порядок сохранён')
                 }} />
             </Field>
+            <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} aria-label={`Удалить группу ${g.label}`} onClick={() => setDel(g)} />
           </div>
         ))}
       </div>
+      <Drawer open={!!create} onClose={() => setCreate(null)} title="Новая группа добавок"
+        footer={<><Button variant="secondary" onClick={() => setCreate(null)}>Отмена</Button>
+          <Button disabled={!create?.label.trim()} onClick={async () => {
+            if (!create) return
+            if (await save(() => api('/addon-groups', { method: 'POST', body: { label: create.label.trim(), key: create.key.trim() || undefined } }), 'Группа создана')) setCreate(null)
+          }}>Создать</Button></>}>
+        <Field label="Название" hint="Видно гостю в приложении и бариста на кассе.">
+          <Input value={create?.label ?? ''} maxLength={60} placeholder="Например «Топпинги»" onChange={(e) => setCreate({ ...create!, label: e.target.value })} />
+        </Field>
+        <Field label="Ключ (необязательно)" hint="Латиницей, если нужно совпадение с выгрузкой в Эвотор. Пусто — сгенерируем из названия.">
+          <Input value={create?.key ?? ''} maxLength={32} placeholder="toppings" onChange={(e) => setCreate({ ...create!, key: e.target.value })} />
+        </Field>
+      </Drawer>
+      <ConfirmDialog open={!!del} title="Удалить группу?" danger confirmLabel="Удалить" onCancel={() => setDel(null)}
+        onConfirm={async () => { if (del) await save(() => api(`/addon-groups/${encodeURIComponent(del.key)}`, { method: 'DELETE' }), 'Группа удалена'); setDel(null) }}>
+        «{del?.label}» будет удалена. Если в группе есть добавки или она отмечена в карточках — удаление отклонится.
+      </ConfirmDialog>
     </div>
   )
 }
@@ -122,7 +151,8 @@ function Modifiers({ schemes, products }: { schemes: Scheme[]; products: Product
   const [preview, setPreview] = useState<{ scheme: { id: number; name: string }; items: any[]; products: any[] } | null>(null)
   const [del, setDel] = useState<Modifier | null>(null)
   const groupsApi = useApi<{ groups: AddonGroup[] }>('/addon-groups/all')
-  const groups: AddonGroup[] = groupsApi.data?.groups?.length ? groupsApi.data.groups : ADDON_GROUPS_FALLBACK
+  // Справочник групп — единственный источник; fallback-список в UI запрещён.
+  const groups: AddonGroup[] = groupsApi.data?.groups ?? []
   const labelOf = (key: string) => groups.find((g) => g.key === key)?.label ?? `${key} → extra`
   const inSchemes = (id: number) => schemes.filter((s) => (s.options ?? s.items).some((i) => i.modifierId === id)).length
   if (loading && !data) return <Spinner />

@@ -523,10 +523,11 @@ describe('размеры: назначения схем не теряются п
     expect(cfg.j.milk.byProductId[String(group[0].id)].schemeId).toBe(milk)
     expect(cfg.j.volumes.map((v: any) => v.priceRub)).toEqual([250, 300])
 
-    // Цены схемы объёмов (шаблон) видны в каталоге: product.config.volumes
+    // Каталог и configuration согласованы: единственный источник объёмов — размеры карточки (SKU).
+    // Шаблон схемы объёмов (240/330) на кассу больше не попадает — он только в легаси-блоке админки.
     const cat = (await (await app.request(`/api/devices/catalog?storeUuid=${encodeURIComponent(STORE_A)}`)).json()) as any
     const one = (cat.products as any[]).find((x) => x.id === group[0].id)
-    expect(one.config.volumes.options.map((o: any) => o.price)).toEqual([240, 330])
+    expect(one.config.volumes.options.map((o: any) => o.price)).toEqual([250, 300])
 
     // Повторное сохранение без поля milkSchemeId назначение не обнуляет
     const again = await adm('POST', '/product-groups', {

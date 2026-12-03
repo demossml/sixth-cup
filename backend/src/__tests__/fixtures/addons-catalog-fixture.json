@@ -214,7 +214,28 @@
       "choiceSchemeId": null,
       "milk": [],
       "volumeSchemeId": null,
-      "volumes": [],
+      "volumes": [
+        {
+          "itemId": 5,
+          "productId": 5,
+          "label": "200 мл",
+          "sizeValue": null,
+          "sizeUnit": null,
+          "price": 200,
+          "isDefault": true,
+          "sortOrder": 0
+        },
+        {
+          "itemId": 6,
+          "productId": 6,
+          "label": "400 мл",
+          "sizeValue": null,
+          "sizeUnit": null,
+          "price": 250,
+          "isDefault": false,
+          "sortOrder": 1
+        }
+      ],
       "config": {
         "volumes": null,
         "milk": null,
@@ -412,7 +433,28 @@
       "choiceSchemeId": null,
       "milk": [],
       "volumeSchemeId": null,
-      "volumes": [],
+      "volumes": [
+        {
+          "itemId": 5,
+          "productId": 5,
+          "label": "200 мл",
+          "sizeValue": null,
+          "sizeUnit": null,
+          "price": 200,
+          "isDefault": true,
+          "sortOrder": 0
+        },
+        {
+          "itemId": 6,
+          "productId": 6,
+          "label": "400 мл",
+          "sizeValue": null,
+          "sizeUnit": null,
+          "price": 250,
+          "isDefault": false,
+          "sortOrder": 1
+        }
+      ],
       "config": {
         "volumes": null,
         "milk": null,

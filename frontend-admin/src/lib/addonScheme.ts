@@ -57,15 +57,18 @@ export type SchemeOptionDraft = {
 
 export function normalizeGroupKey(key: string | null | undefined): string {
   const k = String(key ?? '').trim().toLowerCase()
-  // Легаси «молоко» в схеме добавок показываем как «Дополнительно»: такие строки
-  // переносит миграция backend, новых молочных групп в схемах добавок нет.
+  // Легаси «молоко» в схеме добавок: молоко живёт отдельной схемой, в словаре добавок его нет.
+  if (k === 'milk' || k === 'молоко') return 'extra'
   if (k === 'syrup' || k === 'сироп' || k === 'сиропы') return 'syrup'
   if (k === 'sugar' || k === 'сахар') return 'sugar'
   if (k === 'sprinkle' || k === 'посыпка' || k === 'посыпки') return 'sprinkle'
   if (k === 'foam' || k === 'пенки' || k === 'пенки и муссы') return 'foam'
   if (k === 'protein_milk' || k === 'молоко протеиновое' || k === 'протеиновое молоко') return 'protein_milk'
   if (k === 'butter' || k === 'масло') return 'butter'
-  return 'extra'
+  // Легаси-синонимы Drinkit: на кассе это одна группа «Дополнительно».
+  if (k === 'topping' || k === 'other' || k === 'extra' || k === 'топпинг' || k === 'прочее' || k === 'добавки' || k === 'добавка' || k === 'дополнительно') return 'extra'
+  // Ключи групп задаёт владелец: готовый slug из справочника пропускаем как есть.
+  return /^[a-z0-9_]{1,32}$/.test(k) ? k : 'extra'
 }
 
 /** Лимит по умолчанию: extra — 2 разные опции, syrup/sugar — одна. */

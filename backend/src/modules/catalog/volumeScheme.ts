@@ -197,6 +197,8 @@ export type ResolvedVolume = {
   price: number
   isDefault: boolean
   sortOrder: number
+  /** Размер-товар (SKU) карточки: есть только у объёмов, заведённых размерами. */
+  productId?: number | null
 }
 
 /**
@@ -264,4 +266,48 @@ export function productVolumePrices(conn: Database.Database, productId: number) 
   return conn
     .prepare('SELECT item_id AS itemId, price FROM product_volume_prices WHERE product_id=? ORDER BY item_id')
     .all(productId) as { itemId: number; price: number }[]
+}
+
+
+/**
+ * Объёмы карточки для каталога кассы и витрины. Единственный источник — размеры-товары
+ * карточки (`products.group_id`); схема объёмов остаётся легаси-фолбэком для старых карточек,
+ * у которых размеров ещё нет. Контракт `volumes` не меняется: добавлено только поле `productId`.
+ */
+export function volumesForCard(
+  conn: Database.Database,
+  card: { productId: number; groupId: number | null; volumeSchemeId: number | null; basePrice: number },
+): ResolvedVolume[] {
+  if (card.groupId != null) {
+    const skus = conn
+      .prepare(
+        `SELECT id, name, price, variant_label AS label, variant_sort AS sortOrder,
+                size_value AS sizeValue, size_unit AS sizeUnit
+           FROM products
+          WHERE group_id=? AND COALESCE(is_group,0)=0
+          ORDER BY COALESCE(variant_sort,0), id`,
+      )
+      .all(card.groupId) as Array<{
+      id: number
+      name: string
+      price: number
+      label: string | null
+      sortOrder: number | null
+      sizeValue: number | null
+      sizeUnit: string | null
+    }>
+    if (skus.length > 1) {
+      return skus.map((s, i) => ({
+        itemId: Number(s.id),
+        productId: Number(s.id),
+        label: (s.label || s.name || '').trim(),
+        sizeValue: s.sizeValue ?? null,
+        sizeUnit: (s.sizeUnit as 'ml' | 'g' | null) ?? null,
+        price: Number(s.price) || 0,
+        isDefault: i === 0,
+        sortOrder: Number(s.sortOrder ?? i),
+      }))
+    }
+  }
+  return volumesForProduct(conn, card.volumeSchemeId, card.productId, card.basePrice)
 }
