@@ -110,6 +110,10 @@ export function formatSize(p: Pick<MenuProduct, 'sizeValue' | 'sizeUnit'>): stri
 export const formatKcal = (p: Pick<MenuProduct, 'calories'>): string | null =>
   p.calories == null || p.calories < 0 ? null : `${rubFmt.format(Math.round(p.calories))}\u00A0ккал`
 
+/** «4 мин» — время приготовления из recipe_seconds. null — не задано. */
+export const formatPrep = (p: Pick<MenuProduct, 'prepMinutes'>): string | null =>
+  p.prepMinutes == null || p.prepMinutes <= 0 ? null : `${p.prepMinutes}\u00A0мин`
+
 /** productId → бейдж из CMS (new/hit/seasonal). При нескольких записях побеждает более приоритетный. */
 export function cmsBadgesByProduct(dir: MenuDirectory): Map<number, BadgeKind> {
   const rank = (b: BadgeKind) => BADGE_ORDER.indexOf(b)

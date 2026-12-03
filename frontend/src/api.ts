@@ -10,7 +10,9 @@ const timedFetch: typeof fetch = (input, init) => {
   return fetch(input, { ...init, signal: ctl.signal }).finally(() => clearTimeout(timer))
 }
 
-export const api = hc<AppType>('/', {
+const apiBase = (import.meta as { env?: { VITE_API_BASE?: string } }).env?.VITE_API_BASE || '/'
+
+export const api = hc<AppType>(apiBase, {
   fetch: timedFetch,
   headers: (): Record<string, string> => {
     const t = getJwt()

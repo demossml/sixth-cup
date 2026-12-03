@@ -12,7 +12,7 @@ type Props = {
 // поэтому выбранное состояние не сдвигает соседей. Категория — это навигация,
 // поэтому активная заливается акцентом (как активная вкладка §8.6).
 const chip = (on: boolean) =>
-  `shrink-0 px-4 min-h-[60px] rounded-full text-[19px] leading-6 font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 border-2 ${
+  `shrink-0 px-4 min-h-10 rounded-full text-[15px] leading-5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-1 border-2 ${
     on
       ? 'bg-brand text-white border-brand'
       : 'bg-white text-ink border-line active:bg-brand-tint'

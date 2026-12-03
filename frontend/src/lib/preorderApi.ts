@@ -46,6 +46,8 @@ export type OrderOut = {
   readyBy?: 'auto' | 'cashier' | null
   /** Онлайн-оплата: способ, статус и момент подтверждённой оплаты. */
   paymentMethod?: 'cash' | 'online' | null
+  /** Выбранный на витрине способ оплаты (карта / СБП). */
+  paymentChannel?: 'card' | 'sbp' | null
   paymentStatus?: 'pending' | 'paid' | 'failed' | 'refund_needed' | null
   paidAt?: string | null
   /** Итог с учётом бонуса (если бонус был) — столько списывает ЮKassa. */
@@ -110,6 +112,8 @@ export async function createPreorder(body: {
     /** Обязательный выбор без цены: `{ schemeId, optionId }`. */
     choices?: CartChoice[]
   }>
+  /** Drinkit: выбранный способ оплаты (заглушка, без реального шлюза). */
+  paymentChannel?: 'card' | 'sbp' | null
 }): Promise<{ ok: true; order: OrderOut; qrPayload: string } | { ok: false; error: string; message: string }> {
   const { res, data } = await jsonFetch('/api/orders', { method: 'POST', body: JSON.stringify(body) })
   if (!res.ok || !data.ok) return { ok: false, error: data.error || 'error', message: data.message || 'Ошибка создания заказа' }
@@ -230,6 +234,8 @@ export function loadCart(): CartLine[] {
 
 export function saveCart(lines: CartLine[]) {
   sessionStorage.setItem(CART_KEY, JSON.stringify(lines))
+  // Навигация и бейдж корзины живут в разных компонентах — сообщаем им об изменении.
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('sc-cart'))
 }
 
 export function clearCart() {

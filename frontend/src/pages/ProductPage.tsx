@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Minus, Plus } from 'lucide-react'
+import { ArrowLeft, Clock, Minus, Plus } from 'lucide-react'
 import AddonsSheet from '../components/menu/AddonsSheet'
 import ProductPhoto from '../components/menu/ProductPhoto'
 import Badge from '../components/menu/Badge'
+import PaymentMethodSheet, { type PaymentChannel } from '../components/order/PaymentMethodSheet'
 import { useApp } from '../lib/app'
 import {
   fetchProductConfig,
@@ -12,30 +13,26 @@ import {
   selectionText,
   toCartLine,
   validateSelection,
+  restoreSelection,
   type ProductConfig,
   type Selection,
 } from '../lib/menuConfig'
-import { buildMenuItems, isOrderable, type MenuDirectory } from '../lib/menuModel'
-import { formatPrice } from '../lib/menuModel'
+import { buildMenuItems, formatPrice, formatSize, isOrderable, type MenuDirectory, type MenuItem } from '../lib/menuModel'
 import { saveCart, loadCart, type CartLine } from '../lib/preorderApi'
-import { restoreSelection } from '../lib/menuConfig'
+import { formatNutritionValue, nutritionRows, scaleNutrition } from '../lib/productTotals'
 import Odometer from '../components/menu/Odometer'
 import SheetShell from '../components/menu/SheetShell'
 import { hapticSyncOk } from '../lib/haptics'
 
-const KBJU = [
-  { key: 'calories', label: 'ккал', digits: 0 },
-  { key: 'proteinG', label: 'белки', digits: 1 },
-  { key: 'fatG', label: 'жиры', digits: 1 },
-  { key: 'carbsG', label: 'углеводы', digits: 1 },
-] as const
+const PAY_KEY = 'sc-payment-channel'
 
-const fmtNum = (v: number, digits: number) =>
-  digits === 0 ? String(Math.round(v)) : v.toLocaleString('ru-RU', { maximumFractionDigits: digits })
+const readChannel = (): PaymentChannel => {
+  try { return sessionStorage.getItem(PAY_KEY) === 'sbp' ? 'sbp' : 'card' } catch { return 'card' }
+}
 
 /**
- * Карточка товара: фото 4:5, КБЖУ, объём, молоко, добавки и sticky-кнопка «В заказ».
- * Число позиции в кнопке — подпись как в макете: «В заказ · 370 ₽».
+ * Карточка товара Drinkit: фото, время, объём, цена, степпер количества,
+ * БЖУ с пересчётом, «вместе вкуснее», Кофепасс и футер «Способ оплаты / Итого / Оплатить».
  */
 export default function ProductPage() {
   const { productId } = useParams()
@@ -47,17 +44,16 @@ export default function ProductPage() {
   const [cfg, setCfg] = useState<ProductConfig | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
-  /** Пока лист открыт, меню под ним уезжает на scale(.94) и расфокусируется (§6.1). */
+  const [quantity, setQuantity] = useState(1)
+  const [addonsOpen, setAddonsOpen] = useState(false)
+  const [payOpen, setPayOpen] = useState(false)
+  const [channel, setChannel] = useState<PaymentChannel>(readChannel)
+
   useEffect(() => {
     const root = document.documentElement
     root.dataset.sheet = 'open'
-    return () => {
-      delete root.dataset.sheet
-    }
+    return () => { delete root.dataset.sheet }
   }, [])
-
-  const [quantity, setQuantity] = useState(1)
-  const [addonsOpen, setAddonsOpen] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -68,7 +64,6 @@ export default function ProductPage() {
       if ((r as ProductConfig).ok) {
         const c = r as ProductConfig
         setCfg(c)
-        // «Изменить» из корзины: поднимаем прежний выбор (объём/молоко/корица/добавки).
         const line = lineKey ? loadCart().find((l) => l.key === lineKey) : null
         const restored = line ? restoreSelection(c, line) : null
         setSel(restored ?? initialSelection(c))
@@ -85,24 +80,81 @@ export default function ProductPage() {
     return buildMenuItems(dir).find((i) => i.product.id === cfg.productId) ?? null
   }, [dir, cfg])
 
+  // «Вместе вкуснее»: id из настройки апселла → позиции каталога.
+  const upsellItems = useMemo(() => {
+    if (!dir || !cfg?.upsellProductIds?.length) return []
+    const all = buildMenuItems(dir)
+    return cfg.upsellProductIds
+      .map((id) => all.find((i) => i.product.id === id))
+      .filter((i): i is MenuItem => !!i)
+  }, [dir, cfg])
+
+  const pass = cfg?.coffeePass?.[0] ?? dir?.coffeePass?.[0] ?? null
   const soldOut = cfg?.available === false || !isOrderable(item)
   const check = cfg && sel ? validateSelection(cfg, sel) : { ok: false }
   const price = cfg && sel ? selectionPrice(cfg, sel) : 0
+  const total = price * quantity
   const addonCount = sel ? Object.values(sel.addons).reduce((s, n) => s + n, 0) : 0
-  const addonSum = cfg && sel ? price - (cfg.volumes.find((v) => v.id === sel.volumeId)?.priceRub ?? cfg.priceRub) - (cfg.milk?.options.find((o) => o.id === sel.milkId)?.priceRub ?? 0) : 0
+  const addonSum = cfg && sel
+    ? price - (cfg.volumes.find((v) => v.id === sel.volumeId)?.priceRub ?? cfg.priceRub) - (cfg.milk?.options.find((o) => o.id === sel.milkId)?.priceRub ?? 0)
+    : 0
 
-  const add = () => {
+  const add = (payChannel?: PaymentChannel) => {
     if (!cfg || !sel || !check.ok) return
     const line = toCartLine(cfg, sel, quantity)
     const prev = loadCart()
-    // Правка существующей строки: заменяем её, а не плодим дубликат.
     const next: CartLine[] = lineKey
       ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
       : prev.some((l) => l.key === line.key)
         ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
         : [...prev, line]
     saveCart(next)
-    nav('/cart')
+    if (payChannel) {
+      try { sessionStorage.setItem(PAY_KEY, payChannel) } catch { /* private mode */ }
+      nav(`/cart?pay=${payChannel}`)
+    } else {
+      nav('/cart')
+    }
+  }
+
+  /** Апселл добавляется отдельной строкой: кнопка «+» в секции «вместе вкуснее». */
+  const addUpsell = (it: MenuItem) => {
+    const p = it.product
+    const key = `upsell:${p.id}`
+    const prev = loadCart()
+    const exist = prev.find((l) => l.key === key)
+    const next = exist
+      ? prev.map((l) => (l.key === key ? { ...l, quantity: Math.min(99, l.quantity + 1) } : l))
+      : [...prev, {
+          key,
+          productId: String(p.id),
+          name: p.name,
+          quantity: 1,
+          unitPriceEstimate: p.price,
+          modifiers: [],
+          choices: [],
+          configText: '',
+        } as CartLine]
+    saveCart(next)
+    hapticSyncOk()
+  }
+
+  const addPass = () => {
+    if (!pass?.productId) return
+    const key = `pass:${pass.id}`
+    const prev = loadCart()
+    if (prev.some((l) => l.key === key)) return
+    saveCart([...prev, {
+      key,
+      productId: String(pass.productId),
+      name: pass.title,
+      quantity: 1,
+      unitPriceEstimate: pass.price,
+      modifiers: [],
+      choices: [],
+      configText: `Кофепасс · ${pass.drinksCount} напитков`,
+    } as CartLine])
+    hapticSyncOk()
   }
 
   const pad = { paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }
@@ -110,15 +162,15 @@ export default function ProductPage() {
   if (error) {
     return (
       <SheetShell label="Товар недоступен">
-          <div className="px-4 py-4" style={pad}>
-            <button type="button" onClick={() => nav(-1)} aria-label="Назад" className="st-icon-btn st-icon-btn--sm mb-4">
-              <ArrowLeft size={18} strokeWidth={1.75} />
-            </button>
-            <div className="st-card text-center">
-              <h1 className="text-[19px] leading-6 font-semibold text-ink">Товар недоступен</h1>
-              <p className="mt-2 text-[17px] leading-[22px] text-ink-secondary">{error}</p>
-            </div>
+        <div className="px-4 py-4" style={pad}>
+          <button type="button" onClick={() => nav(-1)} aria-label="Назад" className="st-icon-btn st-icon-btn--sm mb-4">
+            <ArrowLeft size={18} strokeWidth={1.75} />
+          </button>
+          <div className="st-card text-center">
+            <h1 className="text-[19px] leading-6 font-semibold text-ink">Товар недоступен</h1>
+            <p className="mt-2 text-[17px] leading-[22px] text-ink-secondary">{error}</p>
           </div>
+        </div>
       </SheetShell>
     )
   }
@@ -126,37 +178,34 @@ export default function ProductPage() {
   if (!cfg || !sel) {
     return (
       <SheetShell busy>
-          <div className="px-4 py-4" style={pad}>
-            <div className="flex items-center gap-3">
-              <div className="st-skeleton w-12 h-12" />
-              <div className="st-skeleton w-16 h-16" />
-              <div className="flex-1 space-y-2">
-                <div className="st-skeleton h-7 w-2/3" />
-                <div className="st-skeleton h-4 w-1/3" />
-              </div>
+        <div className="px-4 py-4" style={pad}>
+          <div className="flex items-center gap-3">
+            <div className="st-skeleton w-12 h-12" />
+            <div className="st-skeleton w-16 h-16" />
+            <div className="flex-1 space-y-2">
+              <div className="st-skeleton h-7 w-2/3" />
+              <div className="st-skeleton h-4 w-1/3" />
             </div>
-            <div className="st-skeleton mt-4 h-24 w-full" />
           </div>
+          <div className="st-skeleton mt-4 h-24 w-full" />
+        </div>
       </SheetShell>
     )
   }
 
   const volume = cfg.volumes.find((v) => v.id === sel.volumeId) ?? null
-  const kbju = KBJU.map((k) => ({ ...k, value: cfg[k.key as keyof ProductConfig] as number | null })).filter(
-    (k) => k.value != null && Number(k.value) >= 0,
-  )
+  const sizeLabel = volume?.label || (item ? formatSize(item.product) : null)
+  const minVolumePrice = Math.min(...cfg.volumes.map((v) => v.priceRub))
+  const values = scaleNutrition(cfg, quantity)
+  const rows = nutritionRows(values)
+  const methods = dir?.paymentMethods ?? { card: true, sbp: true }
+  const channelLabel = channel === 'sbp' ? 'СБП' : 'Карта'
 
   return (
     <SheetShell label={cfg.name}>
       <div className="px-4" style={pad}>
-        {/* Шапка листа (§8.8): высота 76, картинка 64, название 28/500, цена справа. */}
         <div className="st-sheet__head !h-auto gap-3 py-1">
-          <button
-            type="button"
-            onClick={() => nav(-1)}
-            aria-label="Назад"
-            className="st-icon-btn st-icon-btn--sm shrink-0"
-          >
+          <button type="button" onClick={() => nav(-1)} aria-label="Назад" className="st-icon-btn st-icon-btn--sm shrink-0">
             <ArrowLeft size={20} strokeWidth={1.75} />
           </button>
           <div className="w-16 h-16 shrink-0 rounded-[var(--r-control)] overflow-hidden bg-white">
@@ -178,18 +227,27 @@ export default function ProductPage() {
           {item?.badge ? <Badge kind={item.badge} /> : null}
         </div>
 
-        {cfg.description ? <p className="mt-3 text-[17px] leading-[22px] text-ink-secondary">{cfg.description}</p> : null}
+        {(cfg.prepMinutes || sizeLabel) ? (
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] leading-5 text-ink-secondary">
+            {sizeLabel ? <span className="num">{sizeLabel}</span> : null}
+            {cfg.prepMinutes ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Clock size={15} strokeWidth={1.75} />
+                приготовим за · {cfg.prepMinutes} мин
+              </span>
+            ) : null}
+          </p>
+        ) : null}
 
-        {kbju.length > 0 && (
-          <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border border-line bg-white px-3 py-3">
-            {kbju.map((k) => (
-              <div key={k.label} className="text-center">
-                <div className="font-display text-[17px] leading-[22px] font-semibold num text-ink" aria-label={`${k.label}: ${fmtNum(Number(k.value), k.digits)}${k.digits === 1 ? ' грамма' : ''}`}>
-                  {fmtNum(Number(k.value), k.digits)}
-                  {k.digits === 1 ? ' г' : ''}
-                </div>
-                <div className="text-[12px] leading-4 text-ink-secondary" aria-hidden="true">{k.label}</div>
-              </div>
+        {cfg.description ? <p className="mt-2 text-[15px] leading-[20px] text-ink-secondary">{cfg.description}</p> : null}
+
+        {rows.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Питательность">
+            {rows.map((r) => (
+              <span key={r.key} className="inline-flex items-baseline gap-1 rounded-full bg-white border border-line px-2.5 py-1 text-[13px] leading-4">
+                <span className="font-semibold num text-ink">{formatNutritionValue(r.value, r.digits, r.unit)}</span>
+                <span className="text-ink-secondary">{r.label}</span>
+              </span>
             ))}
           </div>
         )}
@@ -197,12 +255,13 @@ export default function ProductPage() {
         {cfg.volumes.length > 1 && (
           <section className="mt-5" aria-label="Объём">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">1</span>Объём</h2>
-              <span className="text-[14px] leading-4 text-ink-secondary">обязательно</span>
+              <h2 className="st-group__label">Объём</h2>
+              <span className="text-[13px] leading-4 text-ink-secondary">обязательно</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {cfg.volumes.map((v) => {
                 const active = sel.volumeId === v.id
+                const surcharge = v.priceRub - minVolumePrice
                 return (
                   <button
                     key={v.id}
@@ -210,12 +269,14 @@ export default function ProductPage() {
                     aria-pressed={active}
                     disabled={!v.available}
                     onClick={() => setSel({ ...sel, volumeId: v.id })}
-                    className={`rounded-full min-h-[60px] px-4 text-[19px] leading-6 border-2 num transition-colors disabled:opacity-45 ${
-                      active ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]' : 'bg-white text-ink border-line active:bg-brand-tint'
+                    className={`rounded-full min-h-[52px] px-4 text-[17px] leading-5 border-2 num transition-colors disabled:opacity-45 ${
+                      active ? 'bg-white text-ink border-brand' : 'bg-white text-ink border-line active:bg-brand-tint'
                     }`}
                   >
                     {v.label || 'Стандарт'}
-                    <span className={active ? 'text-white/80' : 'text-ink-secondary'}>{` · ${formatPrice(v.priceRub)}`}</span>
+                    <span className={active ? 'text-brand' : 'text-ink-secondary'}>
+                      {surcharge > 0 ? ` + ${surcharge} ₽` : ''}
+                    </span>
                   </button>
                 )
               })}
@@ -226,8 +287,8 @@ export default function ProductPage() {
         {cfg.milk && cfg.milk.options.length > 0 && (
           <section className="mt-5" aria-label="Молоко">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">2</span>Молоко</h2>
-              <span className="text-[14px] leading-4 text-ink-secondary">обязательно</span>
+              <h2 className="st-group__label">Молоко</h2>
+              <span className="text-[13px] leading-4 text-ink-secondary">обязательно</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {cfg.milk.options.map((o) => {
@@ -239,12 +300,12 @@ export default function ProductPage() {
                     aria-pressed={active}
                     disabled={!o.available}
                     onClick={() => setSel({ ...sel, milkId: o.id })}
-                    className={`rounded-[var(--r-pill)] min-h-[60px] px-4 py-2 text-[19px] leading-6 border-2 text-left transition-colors disabled:opacity-45 ${
-                      active ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]' : 'bg-white text-ink border-line active:bg-brand-tint'
+                    className={`rounded-full min-h-[52px] px-4 py-1.5 text-[17px] leading-5 border-2 text-left transition-colors disabled:opacity-45 ${
+                      active ? 'bg-white text-ink border-brand' : 'bg-white text-ink border-line active:bg-brand-tint'
                     }`}
                   >
                     <span className="block">{o.label}</span>
-                    <span className={`block text-[12px] leading-4 num ${active ? 'text-white/80' : 'text-ink-secondary'}`}>
+                    <span className={`block text-[12px] leading-4 num ${active ? 'text-brand' : 'text-ink-secondary'}`}>
                       {o.priceRub > 0 ? `+${o.priceRub} ₽` : '0 ₽'}
                     </span>
                   </button>
@@ -255,10 +316,10 @@ export default function ProductPage() {
         )}
 
         {(cfg.addons?.length || cfg.choice) && (
-          <section className="mt-5" aria-label="Добавки">
+          <section className="mt-5" aria-label="Топпинги">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">3</span>Добавки</h2>
-              <span className="text-[14px] leading-4 text-ink-secondary">по желанию</span>
+              <h2 className="st-group__label">Топпинги</h2>
+              <span className="text-[13px] leading-4 text-ink-secondary">по желанию</span>
             </div>
             <button
               type="button"
@@ -269,7 +330,7 @@ export default function ProductPage() {
                 <span className="w-7 h-7 rounded-full bg-brand-tint text-brand flex items-center justify-center shrink-0">
                   <Plus size={16} strokeWidth={2} />
                 </span>
-                <span className="text-[14px] leading-5 text-ink truncate">
+                <span className="text-[15px] leading-5 text-ink truncate">
                   {addonCount > 0 ? `${addonCount} выбрано` : optionSummary(cfg)}
                 </span>
               </span>
@@ -280,80 +341,149 @@ export default function ProductPage() {
           </section>
         )}
 
-
         <section className="mt-5" aria-label="Количество">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="st-group__label"><span className="st-group__num" aria-hidden="true">4</span>Количество</h2>
-            <span className="text-[14px] leading-4 text-ink-secondary">{quantity} шт.</span>
+            <h2 className="st-group__label">Количество</h2>
+            <span className="text-[13px] leading-4 text-ink-secondary">{quantity} шт.</span>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={quantity === n}
-                onClick={() => { setQuantity(n); hapticSyncOk() }}
-                className={`rounded-full min-h-[60px] w-[60px] text-[19px] leading-6 border-2 num transition-colors ${
-                  quantity === n
-                    ? 'bg-white text-ink border-[color:var(--c-blue-ring)] [box-shadow:inset_0_0_0_1px_var(--c-blue-ring)]'
-                    : 'bg-white text-ink border-line'
-                }`}
-              >
-                {n}
-              </button>
-            ))}
+          <div className="mt-2 inline-flex items-center gap-4 rounded-full border border-line bg-white px-2 py-1">
+            <button
+              type="button"
+              aria-label="Уменьшить количество"
+              disabled={quantity <= 1}
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              className="w-11 h-11 rounded-full bg-page flex items-center justify-center disabled:opacity-40"
+            >
+              <Minus size={18} strokeWidth={2} />
+            </button>
+            <span className="min-w-8 text-center text-[21px] leading-6 font-semibold num" aria-live="polite">{quantity}</span>
+            <button
+              type="button"
+              aria-label="Увеличить количество"
+              disabled={quantity >= 20}
+              onClick={() => { hapticSyncOk(); setQuantity((q) => Math.min(20, q + 1)) }}
+              className="w-11 h-11 rounded-full bg-brand text-white flex items-center justify-center disabled:opacity-40"
+            >
+              <Plus size={18} strokeWidth={2} />
+            </button>
           </div>
         </section>
+
         {soldOut ? (
           <div className="mt-4 rounded-2xl border border-line bg-pale px-3.5 py-3">
-            <p className="text-[14px] leading-5 font-semibold text-ink">Сейчас нет в наличии</p>
+            <p className="text-[15px] leading-5 font-semibold text-ink">Сейчас нет в наличии</p>
             <p className="mt-0.5 text-[13px] leading-[18px] text-ink-secondary">
               Позиция закончилась на этой точке. Выберите другую кофейню или вернитесь позже.
             </p>
           </div>
         ) : null}
-        <p className="mt-4 text-[13px] leading-[18px] text-ink-secondary">
-          Оплата на кассе. Платные добавки касса добавит отдельными позициями.
+
+        {upsellItems.length > 0 && (
+          <section className="mt-6" aria-label="Вместе вкуснее">
+            <h2 className="st-section m-0 mb-2">вместе вкуснее</h2>
+            <div className="flex gap-2.5 overflow-x-auto scrollbar-none -mx-4 px-4 pb-1">
+              {upsellItems.map((u) => (
+                <div key={u.product.id} className="w-[148px] shrink-0 rounded-2xl bg-white border border-line overflow-hidden">
+                  <div className="aspect-[4/3] bg-[color:var(--c-soft)]">
+                    <ProductPhoto
+                      name={u.product.name}
+                      icon={u.product.icon}
+                      imageUrl={u.product.imageUrl}
+                      mediaType={u.product.mediaType ?? null}
+                      videoUrl={u.product.videoUrl ?? null}
+                      posterUrl={u.product.posterUrl ?? null}
+                      ratio="wide"
+                    />
+                  </div>
+                  <div className="p-2.5">
+                    <p className="text-[14px] leading-[18px] text-ink line-clamp-2 min-h-9">{u.product.name}</p>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <span className="text-[15px] leading-5 font-semibold num">{formatPrice(u.product.price)}</span>
+                      <button
+                        type="button"
+                        onClick={() => addUpsell(u)}
+                        aria-label={`Добавить ${u.product.name}`}
+                        className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shrink-0"
+                      >
+                        <Plus size={16} strokeWidth={2.5} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {pass && (
+          <section className="mt-6" aria-label="Кофепасс">
+            <h2 className="st-section m-0 mb-2">Может Кофепасс?</h2>
+            <div className="rounded-2xl bg-white border border-line p-3.5 flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[17px] leading-[22px] font-semibold text-ink">{pass.title}</p>
+                <p className="text-[13px] leading-4 text-ink-secondary">{pass.drinksCount} любых напитков</p>
+                <p className="mt-1 text-[19px] leading-6 font-semibold num">{formatPrice(pass.price)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={addPass}
+                disabled={!pass.productId}
+                className="shrink-0 min-h-10 px-4 rounded-full bg-brand text-white text-[15px] font-medium disabled:opacity-50"
+              >
+                Добавить
+              </button>
+            </div>
+          </section>
+        )}
+
+        <p className="mt-4 text-[12px] leading-[18px] text-ink-secondary">
+          Оплата — заглушка: заказ создаётся без реального списания. Финальная цена и чек — на кассе.
         </p>
-        {!check.ok && check.reason ? (
-          <p className="mt-2 text-[13px] leading-[18px] text-bad">{check.reason}</p>
-        ) : null}
+        {!check.ok && check.reason ? <p className="mt-2 text-[13px] leading-[18px] text-bad">{check.reason}</p> : null}
         {volume && selectionText(cfg, sel) ? (
           <p className="mt-2 text-[12px] leading-4 text-ink-tertiary">{selectionText(cfg, sel)}</p>
         ) : null}
       </div>
 
       <AddonsSheet cfg={cfg} sel={sel} visible={addonsOpen} onChange={setSel} onClose={() => setAddonsOpen(false)} />
+      <PaymentMethodSheet
+        open={payOpen}
+        value={channel}
+        methods={methods}
+        totalLabel={formatPrice(total)}
+        onSelect={setChannel}
+        onClose={() => setPayOpen(false)}
+        onPay={(c) => { setPayOpen(false); add(c) }}
+      />
 
       <div className="product-sheet__foot">
-        <div className="guest-foot product-sheet__bar">
-          <button
-            type="button"
-            onClick={add}
-            disabled={!check.ok || soldOut}
-            className="st-price-btn min-w-0"
-            style={{ height: 64 }}
-          >
-            <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">
-              {lineKey ? 'Сохранить' : 'В заказ'}
-            </span>
-            <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(price * quantity)} />
-            {quantity > 1 && (
-              <span className="text-[15px] leading-4 opacity-80 whitespace-nowrap shrink-0">×{quantity}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Добавить ещё одну"
-            onClick={() => {
-              hapticSyncOk()
-              setQuantity((q) => Math.min(20, q + 1))
-            }}
-            className="st-icon-btn shrink-0"
-            style={{ height: 64, width: 64 }}
-          >
-            <span style={{ font: '500 24px/1 var(--font-ui)' }}>+1</span>
-          </button>
+        <div className="guest-foot product-sheet__bar flex-col !items-stretch gap-2">
+          {!lineKey && (
+            <button
+              type="button"
+              onClick={() => setPayOpen(true)}
+              className="w-full flex items-center justify-between text-[13px] leading-4 text-ink-secondary"
+            >
+              <span>Способ оплаты · <span className="text-ink font-medium">{channelLabel}</span></span>
+              <span className="num">Итого <span className="text-ink font-semibold text-[17px]">{formatPrice(total)}</span></span>
+            </button>
+          )}
+          {lineKey ? (
+            <button type="button" onClick={() => add()} disabled={!check.ok || soldOut} className="st-price-btn min-w-0" style={{ height: 64 }}>
+              <span className="text-[15px] leading-4 opacity-80">Сохранить</span>
+              <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(total)} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => add(channel)}
+              disabled={!check.ok || soldOut}
+              className="w-full rounded-full text-white disabled:opacity-45"
+              style={{ height: 64, background: 'var(--c-cta)', font: '500 19px/24px var(--font-ui)' }}
+            >
+              {channel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'} · {formatPrice(total)}
+            </button>
+          )}
         </div>
       </div>
     </SheetShell>
@@ -364,8 +494,8 @@ export default function ProductPage() {
 function optionSummary(cfg: ProductConfig): string {
   const names = [
     ...(cfg.choice ? cfg.choice.options.map((o) => o.label) : []),
-    ...(cfg.addons ?? []).flatMap((g) => g.options.filter((o) => !o.zeroOption).slice(0, 2).map((o) => o.name)),
+    ...(cfg.addons ?? []).map((g) => g.label),
   ]
-  if (!names.length) return 'Добавки'
+  if (!names.length) return 'Топпинги'
   return names.slice(0, 3).join(', ')
 }

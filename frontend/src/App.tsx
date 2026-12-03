@@ -7,6 +7,7 @@ import ProductPage from './pages/ProductPage'
 import CartPage from './pages/CartPage'
 import StorePickerPage from './pages/StorePickerPage'
 import SearchPage from './pages/SearchPage'
+import CategoryPage from './pages/CategoryPage'
 import OnboardingPage from './pages/OnboardingPage'
 import ProfilePage from './pages/ProfilePage'
 import PromosPage from './pages/PromosPage'
@@ -24,7 +25,10 @@ const GamePage = lazy(() => import('./pages/GamePage'))
 import { ensureGuest } from './lib/ensureGuest'
 import { useApp } from './lib/app'
 import InstallBanner from './components/InstallBanner'
-import { CreditCard, BookOpen, MoreHorizontal } from './lib/icons'
+import MenuSheet from './components/menu/MenuSheet'
+import { useSwipeUp } from './lib/useSwipeUp'
+import { loadCart } from './lib/preorderApi'
+import { BookOpen, Home, ShoppingBag, UserRound, type LucideIcon } from 'lucide-react'
 
 function RequireSession() {
   const { sync } = useApp()
@@ -107,39 +111,76 @@ function RequireSession() {
   return <Outlet />
 }
 
-const NAV = [
-  { to: '/', end: true, label: 'Карта', Icon: CreditCard },
-  { to: '/menu', end: false, label: 'Меню', Icon: BookOpen },
-  { to: '/more', end: false, label: 'Ещё', Icon: MoreHorizontal },
+type NavEntry =
+  | { kind: 'link'; to: string; end: boolean; label: string; Icon: LucideIcon }
+  | { kind: 'sheet'; label: string; Icon: LucideIcon }
+
+const NAV: NavEntry[] = [
+  { kind: 'link', to: '/', end: true, label: 'Главная', Icon: Home },
+  { kind: 'sheet', label: 'Меню', Icon: BookOpen },
+  { kind: 'link', to: '/cart', end: true, label: 'Корзина', Icon: ShoppingBag },
+  { kind: 'link', to: '/me', end: true, label: 'Профиль', Icon: UserRound },
 ]
 
 function Layout() {
   const { pathname } = useLocation()
-  // Тонировка только у главной: белые карточки читаются отдельными плоскостями (приём Luckin).
-  // Класс живёт на оболочке, а не на странице: иначе min-h-screen складывается с её padding-bottom.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [cartCount, setCartCount] = useState(0)
+  // Drinkit: полное меню открывается свайпом вверх от нижнего края.
+  useSwipeUp(() => setMenuOpen(true))
+
+  useEffect(() => {
+    const read = () => setCartCount(loadCart().reduce((s, l) => s + l.quantity, 0))
+    read()
+    window.addEventListener('sc-cart', read)
+    return () => window.removeEventListener('sc-cart', read)
+  }, [pathname])
+
   const tint = pathname === '/'
-  // F1 (Steel): тёмная «рамка устройства» + светлая «бумага» приложения + нижняя навигация-пилюля.
-  // Маршруты прежние — меняется только слой отображения.
   return (
     <div className="app-frame">
       <div className={`app-sheet ${tint ? 'page-tint' : ''}`}>
         <Outlet />
         <InstallBanner variant="fixed" />
         <nav aria-label="Основное меню" className="nav-pill">
-          {NAV.map(({ to, end, label, Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `nav-pill__tab${isActive ? ' is-active' : ''}`}
-            >
-              {({ isActive }) => (<>
-                <Icon size={22} strokeWidth={isActive ? 2.1 : 1.75} aria-hidden="true" />
-                {label}
-              </>)}
-            </NavLink>
-          ))}
+          {NAV.map((entry) => {
+            if (entry.kind === 'sheet') {
+              const Icon = entry.Icon
+              return (
+                <button
+                  key={entry.label}
+                  type="button"
+                  onClick={() => setMenuOpen(true)}
+                  className="nav-pill__tab"
+                  aria-expanded={menuOpen}
+                  aria-label={entry.label}
+                >
+                  <Icon size={24} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )
+            }
+            const { to, end, label, Icon } = entry
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                aria-label={label}
+                className={({ isActive }) => `nav-pill__tab${isActive ? ' is-active' : ''}`}
+              >
+                {({ isActive }) => (
+                  <span className="relative">
+                    <Icon size={24} strokeWidth={isActive ? 2.1 : 1.75} aria-hidden="true" />
+                    {to === '/cart' && cartCount > 0 ? (
+                      <span className="nav-pill__badge num" aria-hidden="true">{cartCount}</span>
+                    ) : null}
+                  </span>
+                )}
+              </NavLink>
+            )
+          })}
         </nav>
+        <MenuSheet open={menuOpen} onClose={() => setMenuOpen(false)} />
       </div>
     </div>
   )
@@ -152,10 +193,13 @@ export default function App() {
       <Route path="/onboarding" element={getJwt() ? <Navigate to="/" replace /> : <OnboardingPage />} />
       <Route element={<RequireSession />}>
         <Route element={<Layout />}>
-          <Route path="/" element={<CardPage />} />
-          <Route path="/menu" element={<MenuPage />} />
+          {/* Главная — витрина Drinkit; карта лояльности переехала в /card и профиль. */}
+          <Route path="/" element={<MenuPage />} />
+          <Route path="/card" element={<CardPage />} />
+          <Route path="/menu" element={<Navigate to="/" replace />} />
           <Route path="/catalog" element={<MenuPage catalog />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/menu/category/:id" element={<CategoryPage />} />
           {/* Лист товара открывается поверх меню: оно остаётся смонтированным,
               уезжает на scale(.94) и получает blur(6px) — как в эталоне §6.1. */}
           <Route

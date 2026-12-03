@@ -62,7 +62,7 @@ export default function PromoPage() {
 
   const go = () => {
     if (action === 'product' && item?.productId) return nav(`/menu/${item.productId}`)
-    return nav('/menu')
+    return nav('/')
   }
 
   return (

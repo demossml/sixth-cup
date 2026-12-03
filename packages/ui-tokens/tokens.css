@@ -32,7 +32,7 @@
 :root {
   /* ---------- Цвет: текст ---------- */
   --c-fg:            #000000;
-  --c-fg-ink:        #07072D;
+  --c-fg-ink:        #121924;
   --c-fg-secondary:  #555555;
   /* Метаданные на светлом: tertiary годится только для необязательного
      (старая цена, disabled). Для 12–13px служебного текста — muted (5.1:1). */
@@ -47,13 +47,22 @@
   /* ---------- Цвет: поверхности ---------- */
   --c-bg:            #FFFFFF;
   --c-paper:         #FAFAFA;
-  --c-sheet:         #F4F4F6;
-  --c-app:           #000000;
-  --c-app-2:         #111114;   /* hover-слой на чёрном */
-  --c-app-3:         #1C1C1F;   /* приподнятая плоскость на чёрном */
+  --c-sheet:         #F2F7F8;   /* Drinkit: фон приложения */
+  --c-bg-page:       #F2F7F8;
+  --c-card:          #FFFFFF;
+  --c-nav:           #F4F4F6;   /* нижняя панель */
+  --c-app:           #F2F7F8;
+  --c-app-2:         #E8EEF0;   /* hover-слой фона */
+  --c-app-3:         #DCE5E8;   /* приподнятая плоскость фона */
   --c-blue:          #2A55D8;
   --c-blue-ring:     #3763E6;
   --c-blue-soft:     #EEF2FD;
+  /* Drinkit-роли → бренд 6.7 Coffee (текущая палитра Steel, выбрана заказчиком). */
+  --c-cta:           var(--c-blue);
+  --c-cta-pressed:   #1E3EA8;
+  --c-accent:        var(--c-blue);
+  --c-active:        #3955FF;
+  --c-nav-active:    var(--c-blue);
   --c-pink:          #FF4D6A;
   --c-pink-soft:     #F8D5DC;
   --c-green:         #66DF66;
@@ -73,7 +82,14 @@
   /* RGB-триплеты: нужны tailwind-модификаторам вида `bg-brand/95` */
   --c-blue-rgb:        42 85 216;
   --c-blue-ring-rgb:   55 99 230;
-  --c-ink-rgb:         7 7 45;
+  --c-ink-rgb:         18 25 36;
+  --c-cta-rgb:         42 85 216;
+  --c-cta-pressed-rgb: 30 62 168;
+  --c-active-rgb:      57 85 255;
+  --c-nav-active-rgb:  42 85 216;
+  --c-bg-page-rgb:     242 247 248;
+  --c-card-rgb:        255 255 255;
+  --c-nav-rgb:         244 244 246;
   --c-secondary-rgb:   85 85 85;
   --c-muted-rgb:       106 106 114;
   --c-line-rgb:        240 240 245;
@@ -104,7 +120,8 @@
   --sq-k:      1;      /* 1.75 включается только при поддержке squircle (§5) */
 
   /* ---------- Типографика ---------- */
-  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* SF Pro на Apple-устройствах; Inter — фолбэк для остальных (выбор заказчика). */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
   --font-brand: "Unbounded", "Golos Text", system-ui, sans-serif;
   --font-hand: "Caveat", "Segoe Script", cursive;
 

@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { formatKcal, formatPrice, formatSize, isOrderable, type MenuItem } from '../../lib/menuModel'
+import { formatKcal, formatPrep, formatPrice, formatSize, isOrderable, type MenuItem } from '../../lib/menuModel'
 import ProductPhoto from './ProductPhoto'
 
 type Props = {
@@ -18,7 +18,8 @@ function ProductRow({ item, onSelect, eager = false }: Props) {
   const soldOut = !isOrderable(item)
   const size = formatSize(p)
   const kcal = formatKcal(p)
-  const meta = [size, kcal].filter(Boolean).join(' · ')
+  const prep = formatPrep(p)
+  const meta = [size, kcal, prep].filter(Boolean).join(' · ')
 
   return (
     <button

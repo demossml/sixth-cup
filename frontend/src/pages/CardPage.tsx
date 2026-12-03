@@ -136,7 +136,7 @@ export default function CardPage() {
       mediaType: d.mediaType,
       onClick: () => {
         if (action === 'product' && d.productId) return nav(`/menu/${d.productId}`)
-        if (action === 'menu') return nav('/menu')
+        if (action === 'menu') return nav('/')
         // Описание акции — на отдельном экране: постер целиком, условия, действие.
         nav(`/promo/${d.id}`)
       },

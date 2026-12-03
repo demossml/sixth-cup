@@ -24,14 +24,19 @@ export default {
         // Исторические имена без употребления оставлены, чтобы старые сборки не падали.
         tiffany: tok('--c-blue-rgb'),
         crema: tok('--c-blue-rgb'),
+        night: { DEFAULT: tok('--c-ink-rgb'), soft: tok('--c-blue-rgb') },
+        page: tok('--c-bg-page-rgb'),
+        surface: tok('--c-card-rgb'),
+        card: tok('--c-card-rgb'),
+        cta: { DEFAULT: tok('--c-cta-rgb'), pressed: tok('--c-cta-pressed-rgb') },
         accent: {
+          DEFAULT: tok('--c-accent-rgb'),
           orange: tok('--c-blue-rgb'),
           gold: tok('--c-blue-rgb'),
           green: tok('--c-green-dark-rgb'),
         },
-        night: { DEFAULT: tok('--c-ink-rgb'), soft: tok('--c-blue-rgb') },
-        page: tok('--c-sheet-rgb'),
-        card: tok('--c-invert-rgb'),
+        active: tok('--c-active-rgb'),
+        nav: tok('--c-nav-rgb'),
         ice: tok('--c-soft-rgb'),
         pale: tok('--c-soft-rgb'),
         ink: {
@@ -47,8 +52,8 @@ export default {
       },
       fontFamily: {
         // Интерфейс — Inter (self-host в ui-tokens). Брендовый шрифт — только .brand-wordmark.
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
-        display: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'system-ui', 'Segoe UI', 'sans-serif'],
         brand: ['Unbounded', 'Golos Text', 'system-ui', 'sans-serif'],
       },
       borderRadius: {

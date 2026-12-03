@@ -33,6 +33,8 @@ export type AddonOption = {
   available: boolean
   /** «Без сиропа» — вариант «ничего не добавлять»: в цене и составе не участвует. */
   zeroOption?: boolean
+  /** Фото топпинга для сетки. */
+  imageUrl?: string | null
 }
 
 export type AddonGroup = { key: string; label: string; required: boolean; options: AddonOption[] }
@@ -54,6 +56,13 @@ export type ProductConfig = {
   proteinG: number | null
   fatG: number | null
   carbsG: number | null
+  caffeineMg?: number | null
+  isDecaf?: boolean
+  prepMinutes?: number | null
+  /** id товаров «вместе вкуснее» для этой позиции. */
+  upsellProductIds?: number[]
+  /** Активные офферы Кофепасса. */
+  coffeePass?: Array<{ id: number; title: string; subtitle: string | null; price: number; drinksCount: number; productId: number | null }>
   volumes: VolumeOption[]
   milk: { required: boolean; options: MilkOption[] } | null
   /** Обязательный выбор без цены (корица). `schemeId` приходит с сервера для канонического `choices`. */

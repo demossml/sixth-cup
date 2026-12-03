@@ -37,7 +37,13 @@ export type Directory = {
   organizations?: {
     id: number; name: string; legalName: string; taxRegime: string; vatRate: number
   }[]
-  categories?: { id: number; name: string; sortOrder: number }[]
+  categories?: {
+    id: number; name: string; sortOrder: number
+    /** Подкатегория Drinkit: id родительской категории. */
+    parentId?: number | null
+    /** Показывать переключатель «без кофеина» на экране категории. */
+    decafFilter?: boolean
+  }[]
   products: {
     id: number; name: string; price: number; icon: string
     description?: string | null
@@ -50,6 +56,12 @@ export type Directory = {
     proteinG?: number | null
     fatG?: number | null
     carbsG?: number | null
+    /** Кофеин на порцию, мг (Drinkit-карточка). */
+    caffeineMg?: number | null
+    /** Напиток без кофеина — фильтр на экране категории. */
+    isDecaf?: boolean
+    /** Время приготовления в минутах (из recipe_seconds). */
+    prepMinutes?: number | null
     /** Блок «Популярное» на экране меню. */
     isPopular?: boolean
     /** Бейдж карточки: hit | seasonal | new. */
@@ -67,6 +79,44 @@ export type Directory = {
   }[]
   promos: { id: number; title: string; body: string; icon?: string; sponsor?: string | null; endsAt?: number; imageUrl?: string | null; mediaType?: 'image' | 'video'; placement?: string; badge?: string | null; ctaLabel?: string | null; productId?: number | null; kind?: string }[]
   content?: { id: number; title: string; body?: string; imageUrl?: string | null; mediaType?: 'image' | 'video'; placement?: string; badge?: string | null; ctaLabel?: string | null; productId?: number | null; kind?: string; sortOrder?: number }[]
+  /** Секции главной Drinkit (китбокс / популярные / комбо / народное творчество). */
+  homeSections?: HomeSection[]
+  /** Офферы Кофепасса; пусто — подписка не продаётся. */
+  coffeePass?: CoffeePassOffer[]
+  /** Апселл «вместе вкуснее» (настройка кассы); null — выключен. */
+  upsell?: { default: number[]; byProductId: Record<string, number[]> } | null
+  /** Доступные способы оплаты из админки. */
+  paymentMethods?: { card: boolean; sbp: boolean }
+}
+
+export type HomeSectionItem = {
+  id: number
+  productId: number | null
+  title: string | null
+  subtitle: string | null
+  imageUrl: string | null
+  priceOverride: number | null
+  sortOrder: number
+}
+
+export type HomeSection = {
+  id: number
+  key: string
+  title: string
+  subtitle: string | null
+  kind: 'rail' | 'combo' | 'folk' | 'promo' | string
+  sortOrder: number
+  items: HomeSectionItem[]
+}
+
+export type CoffeePassOffer = {
+  id: number
+  title: string
+  subtitle: string | null
+  price: number
+  drinksCount: number
+  productId: number | null
+  sortOrder: number
 }
 
 export type Me = {

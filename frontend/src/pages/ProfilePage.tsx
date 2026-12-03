@@ -9,7 +9,7 @@ import { useApp } from '../lib/app'
 import { formatCardCode } from '../lib/card'
 import { clearUserData } from '../lib/db'
 import { syncStatus } from '../lib/syncStatus'
-import { ArrowLeft, Camera, Copy, Download, LogOut, RefreshCw, Users, Wallet } from '../lib/icons'
+import { ArrowLeft, Camera, ChevronRight, Copy, CreditCard, Download, LogOut, RefreshCw, Users, Wallet } from '../lib/icons'
 import { displayNickname } from '../lib/guestName'
 
 const ScanModal = lazy(() => import('../components/ScanModal'))
@@ -89,8 +89,8 @@ export default function ProfilePage() {
   return (
     <div className="pb-6">
       <div className="hero-night text-white px-4 pb-5 rounded-b-3xl" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
-        <button type="button" className="inline-flex items-center gap-1 min-h-11 text-white/90 text-sm" onClick={() => nav('/more')}>
-          <ArrowLeft size={18} /> Ещё
+        <button type="button" className="inline-flex items-center gap-1 min-h-11 text-white/90 text-sm" onClick={() => nav('/')}>
+          <ArrowLeft size={18} /> Главная
         </button>
         <h1 className="text-[21px] leading-7 font-semibold">{me ? displayNickname(me.nickname) : 'Профиль'}</h1>
         <p className="text-white/80 text-xs mt-1">{status.label}{status.detail ? ` · ${status.detail}` : ''}</p>
@@ -110,6 +110,36 @@ export default function ProfilePage() {
 
       <div className="px-4 pt-4 space-y-3">
         {note && <p className={`text-sm ${note.ok ? 'text-ok' : 'text-bad'}`}>{note.text}</p>}
+
+        <button
+          type="button"
+          onClick={() => nav('/card')}
+          className="card !mb-0 w-full flex items-center gap-3 text-left"
+        >
+          <span className="w-10 h-10 rounded-xl bg-brand-tint text-brand flex items-center justify-center shrink-0">
+            <CreditCard size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold text-ink">Карта лояльности</span>
+            <span className="block text-sm text-ink-secondary">QR, штампы и кэшбэк</span>
+          </span>
+          <ChevronRight size={18} className="text-ink-secondary shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => nav('/more')}
+          className="card !mb-0 w-full flex items-center gap-3 text-left"
+        >
+          <span className="w-10 h-10 rounded-xl bg-brand-tint text-brand flex items-center justify-center shrink-0">
+            <Users size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold text-ink">Ещё разделы</span>
+            <span className="block text-sm text-ink-secondary">История, кофейни, игра и приглашения</span>
+          </span>
+          <ChevronRight size={18} className="text-ink-secondary shrink-0" />
+        </button>
 
         <section className="card !mb-0 space-y-2">
           <h2 className="text-base font-semibold text-ink">Сохранить карту</h2>

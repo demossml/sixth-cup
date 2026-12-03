@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, Minus, Plus, Ticket, Gift } from 'lucide-react'
 import { useApp } from '../lib/app'
 import { formatPrice, hoursLabel, storeHours, type MenuDirectory } from '../lib/menuModel'
@@ -28,6 +28,9 @@ import { useNow } from '../lib/useNow'
  * Бонусы PWA не списывает — касса применяет их при оплате; здесь только показываем, что доступно.
  */
 export default function CartPage() {
+  const [params] = useSearchParams()
+  const queryChannel = params.get('pay')
+  const payChannel: 'card' | 'sbp' | null = queryChannel === 'card' || queryChannel === 'sbp' ? queryChannel : null
   const nav = useNavigate()
   const { dir: rawDir, me, online } = useApp()
   const dir = rawDir as MenuDirectory | null
@@ -125,7 +128,7 @@ export default function CartPage() {
     )
   }
 
-  async function submit(mode: 'cash' | 'online') {
+  async function submit(mode: 'cash' | 'online' | 'channel') {
     if (!store || !lines.length) return
     setBusy(true)
     setError(null)
@@ -147,6 +150,7 @@ export default function CartPage() {
         choices: lineChoices(l),
       })),
       quoteToken: quote?.quoteToken ?? null,
+      paymentChannel: mode === 'channel' ? payChannel : null,
     })
     setBusy(false)
     if (!r.ok) {
@@ -198,7 +202,7 @@ export default function CartPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => nav('/menu')}
+            onClick={() => nav('/')}
             aria-label="Назад"
             className="st-icon-btn st-icon-btn--sm shrink-0"
           >
@@ -323,7 +327,7 @@ export default function CartPage() {
           <div className="mt-4 rounded-2xl border border-line bg-white px-4 py-6 text-center">
             <p className="text-[17px] leading-[22px] font-semibold text-ink">Корзина пуста</p>
             <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">Добавьте напиток или еду из меню.</p>
-            <button type="button" onClick={() => nav('/menu')} className="btn min-h-11 mt-3 px-5">В меню</button>
+            <button type="button" onClick={() => nav('/')} className="btn min-h-11 mt-3 px-5">В меню</button>
           </div>
         )}
 
@@ -379,7 +383,27 @@ export default function CartPage() {
           className="fixed left-0 right-0 max-w-[520px] mx-auto px-4 z-40 space-y-2"
           style={{ bottom: 'calc(5.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          {dir?.onlinePayments ? (
+          {payChannel ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void submit('channel')}
+                disabled={busy || payBusy || blocked}
+                className="guest-cta"
+              >
+                {busy ? 'Создаём заказ…' : `Оплатить ${payChannel === 'sbp' ? 'с СБП' : 'картой'}${total > 0 ? ` · ${formatPrice(total)}` : ''}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit('cash')}
+                disabled={busy || payBusy || blocked}
+                className="w-full rounded-full bg-white text-[color:var(--c-fg-ink)] border border-line disabled:opacity-60"
+                style={{ minHeight: 56, font: '500 17px/22px var(--font-ui)' }}
+              >
+                Оплатить на кассе
+              </button>
+            </>
+          ) : dir?.onlinePayments ? (
             <>
               <button
                 type="button"
@@ -411,7 +435,7 @@ export default function CartPage() {
           )}
           <button
             type="button"
-            onClick={() => nav('/menu')}
+            onClick={() => nav('/')}
             className="w-full rounded-full bg-white text-[color:var(--c-fg-ink)]"
             style={{ minHeight: 56, font: '500 19px/24px var(--font-ui)', boxShadow: '0 1px 2px rgba(0,0,0,.06)' }}
           >

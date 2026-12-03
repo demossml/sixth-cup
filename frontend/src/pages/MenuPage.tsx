@@ -17,6 +17,8 @@ import MenuSkeleton from '../components/menu/MenuSkeleton'
 import ProductCard from '../components/menu/ProductCard'
 import MenuHeader from '../components/menu/MenuHeader'
 import SeasonHero from '../components/menu/SeasonHero'
+import ProductRail from '../components/menu/ProductRail'
+import PromoCard from '../components/menu/PromoCard'
 import StateBlock from '../components/StateBlock'
 import { OrderQrScreen } from '../components/order/OrderQrScreen'
 import { cartTotal, loadCart, loadOrderRef, type CartLine, type OrderOut } from '../lib/preorderApi'
@@ -97,6 +99,15 @@ export default function MenuPage({ catalog = false }: Props) {
   const items = useMemo(() => (dir ? buildMenuItems(dir) : []), [dir])
   const popular = useMemo(() => pickPopular(items), [items])
   const categories = dir?.categories ?? []
+  const homeSections = useMemo(() => {
+    const rows = dir?.homeSections ?? []
+    return rows.map((section) => ({
+      ...section,
+      products: section.items
+        .map((it) => (it.productId != null ? items.find((i) => i.product.id === it.productId) ?? null : null))
+        .filter((i): i is MenuItem => !!i),
+    }))
+  }, [dir, items])
 
   const visible = useMemo(() => {
     const byCat = catId === 'all' ? items : items.filter((i) => i.product.categoryId === catId)
@@ -109,7 +120,11 @@ export default function MenuPage({ catalog = false }: Props) {
   // Во время поиска ищем по всему меню, а не только в выбранной категории.
   const results = useMemo(() => (searching ? searchItems(items, query) : []), [items, query, searching])
 
-  const selectCategory = useCallback((id: number | 'all') => setCatId(id), [])
+  // Drinkit: категория открывается отдельным экраном; «Все» остаётся фильтром ленты.
+  const selectCategory = useCallback((id: number | 'all') => {
+    if (id === 'all') setCatId('all')
+    else nav(`/menu/category/${id}`)
+  }, [nav])
 
   const openItem = useCallback((it: MenuItem) => nav(`/menu/${it.product.id}`), [nav])
 
@@ -171,7 +186,22 @@ export default function MenuPage({ catalog = false }: Props) {
     (heroContent?.productId != null ? items.find((i) => i.product.id === heroContent.productId) : null) ??
     items.find((i) => i.badge === 'seasonal') ??
     null
-  const showHero = !catalog && catId === 'all' && !!heroProduct && !searching
+  // Баннер кампании может быть без товара: тогда рисуем промо-карточку, а не карточку напитка.
+  const heroPromo = !heroProduct && heroContent
+    ? {
+        id: heroContent.id,
+        key: 'hero',
+        title: heroContent.title,
+        subtitle: heroContent.body ?? null,
+        kind: 'promo' as const,
+        sortOrder: 0,
+        items: [{
+          id: 0, productId: null, title: heroContent.title, subtitle: heroContent.body ?? null,
+          imageUrl: heroContent.imageUrl ?? null, priceOverride: null, sortOrder: 0,
+        }],
+      }
+    : null
+  const showHero = !catalog && catId === 'all' && !searching && !!(heroProduct || heroPromo)
   const showPopular = !catalog && catId === 'all' && popular.length > 0 && !searching
   const cartCount = cart.reduce((s, l) => s + l.quantity, 0)
   const hours = store ? storeHours(store) : null
@@ -180,7 +210,7 @@ export default function MenuPage({ catalog = false }: Props) {
     <main className={cartCount > 0 ? 'pb-[15.5rem]' : 'pb-28'}>
       {catalog ? (
         <div className="px-4" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
-          <button type="button" onClick={() => nav('/menu')} className="mb-2 inline-flex items-center gap-1 text-[14px] text-brand">
+          <button type="button" onClick={() => nav('/')} className="mb-2 inline-flex items-center gap-1 text-[14px] text-brand">
             <ChevronRight size={16} strokeWidth={2} className="rotate-180" /> В меню
           </button>
           <h1 className="text-[32px] leading-[38px] font-semibold text-ink tracking-[-0.02em]">Всё меню</h1>
@@ -236,7 +266,7 @@ export default function MenuPage({ catalog = false }: Props) {
         )}
       </div>
 
-      {showHero && heroProduct && (
+      {showHero && (heroProduct ? (
         <section className="px-4 mt-3" aria-label="Сезонное предложение">
           <SeasonHero
             item={heroProduct}
@@ -246,7 +276,11 @@ export default function MenuPage({ catalog = false }: Props) {
             onOpen={() => openItem(heroProduct)}
           />
         </section>
-      )}
+      ) : heroPromo ? (
+        <div className="mt-3">
+          <PromoCard section={heroPromo} onOpen={() => nav(`/promo/${heroPromo.id}`)} />
+        </div>
+      ) : null)}
 
       {/* Пока идёт поиск, категории не нужны: они вернут гостя в общий список. */}
       {!searching && (
@@ -275,10 +309,31 @@ export default function MenuPage({ catalog = false }: Props) {
       </div>
       )}
 
-      {showPopular && (
+      {!searching && catId === 'all' && homeSections.length > 0 && homeSections.map((section) => (
+        section.kind === 'promo' ? (
+          <PromoCard
+            key={`sec-${section.id}`}
+            section={section}
+            onOpen={() => {
+              const promo = dir?.content?.find((c) => c.placement === 'menu_promo')
+              if (promo) nav(`/promo/${promo.id}`)
+            }}
+          />
+        ) : (
+          <ProductRail
+            key={`sec-${section.id}`}
+            title={section.title}
+            subtitle={section.subtitle}
+            items={section.products}
+            onSelect={openItem}
+          />
+        )
+      ))}
+
+      {showPopular && homeSections.length === 0 && (
         <section aria-labelledby="menu-popular" className="mb-4">
           <div className="px-4 mb-2 flex items-center justify-between gap-3">
-            <h2 id="menu-popular" className="st-section m-0">Популярное</h2>
+            <h2 id="menu-popular" className="st-section m-0">Популярные напитки</h2>
             <button type="button" onClick={() => nav('/catalog')} className="text-[15px] leading-5 font-medium text-ink-secondary active:text-ink">
               Смотреть всё
             </button>
@@ -314,8 +369,8 @@ export default function MenuPage({ catalog = false }: Props) {
           </div>
         )
       ) : visible.length > 0 ? (
-        <div className={showPopular ? 'mt-4' : 'mt-3'}>
-          {showPopular && <h2 className="st-section px-4 mb-2">Всё меню</h2>}
+        <div className={showPopular || homeSections.length ? 'mt-4' : 'mt-3'}>
+          {(showPopular || homeSections.length > 0) && <h2 className="st-section px-4 mb-2">Всё меню</h2>}
           <div className="grid grid-cols-2 gap-3 px-4">
             {visible.map((it, i) => (
               <ProductCard key={it.product.id} item={it} onSelect={openItem} eager={i < 2 && !showPopular} defer={i >= 6} />

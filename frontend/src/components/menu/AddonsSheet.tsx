@@ -1,5 +1,13 @@
-import { Minus, Plus, X } from 'lucide-react'
-import { bumpAddon, clearAddonGroup, type ProductConfig, type Selection } from '../../lib/menuConfig'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, X } from 'lucide-react'
+import {
+  bumpAddon,
+  clearAddonGroup,
+  selectionPrice,
+  type AddonOption,
+  type ProductConfig,
+  type Selection,
+} from '../../lib/menuConfig'
 
 type Props = {
   cfg: ProductConfig
@@ -10,50 +18,74 @@ type Props = {
 }
 
 /**
- * Параметры «по желанию»: обязательный выбор без цены (radio) и добавки со степперами.
- * Обязательные параметры (объём, молоко) остаются на карточке товара.
+ * Топпинги Drinkit: группы-чипы сверху, сетка карточек (фото + название + цена).
+ * Мультивыбор: тап добавляет топпинг, повторный — убирает. Цена сразу входит в итог.
  */
 export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Props) {
-  if (!visible) return null
-  const hasChoice = !!cfg.choice && cfg.choice.options.length > 0
   const groups = cfg.addons ?? []
+  const [groupKey, setGroupKey] = useState<string>(groups[0]?.key ?? '')
+
+  useEffect(() => {
+    if (visible) setGroupKey(groups[0]?.key ?? '')
+    // Сброс при каждом открытии: гость начинает с первой группы.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible])
+
+  const group = useMemo(
+    () => groups.find((g) => g.key === groupKey) ?? groups[0] ?? null,
+    [groups, groupKey],
+  )
+  const hasChoice = !!cfg.choice && cfg.choice.options.length > 0
+  if (!visible) return null
   if (!hasChoice && !groups.length) return null
+
+  const base = cfg.volumes.find((v) => v.id === sel.volumeId)?.priceRub ?? cfg.priceRub
+  const delta = Math.max(0, selectionPrice(cfg, sel) - base)
+
+  const toggle = (o: AddonOption) => {
+    if (!o.available) return
+    if (o.zeroOption) {
+      onChange(clearAddonGroup(cfg, sel, group?.key ?? ''))
+      return
+    }
+    const qty = sel.addons[o.id] ?? 0
+    onChange(bumpAddon(cfg, sel, o.id, qty > 0 ? -qty : 1))
+  }
+
+  const selectedCount = Object.values(sel.addons).reduce((s, n) => s + n, 0)
 
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-ink/40" role="presentation" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Добавки"
+        aria-label="Топпинги"
         onClick={(e) => e.stopPropagation()}
-        className="guest-sheet w-full max-w-[520px] mx-auto max-h-[85vh] overflow-y-auto"
+        className="guest-sheet w-full max-w-[520px] mx-auto max-h-[88vh] overflow-y-auto"
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
       >
-        <div
-          className="sticky top-0 flex items-start justify-between gap-3 px-5 pt-4 pb-2"
-          style={{ background: 'var(--c-paper)' }}
-        >
-          <div>
-            <h2 className="text-[28px] leading-8 font-medium text-[color:var(--c-fg-ink)]">Добавки</h2>
-            <p className="mt-1 text-[17px] leading-[22px] text-[color:var(--c-fg-secondary)]">
-              Обязательные параметры — на карточке. Здесь только по желанию.
-            </p>
+        <div className="sticky top-0 z-10 px-5 pt-4 pb-3" style={{ background: 'var(--c-paper)' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[28px] leading-8 font-medium text-[color:var(--c-fg-ink)]">Топпинги</h2>
+              <p className="mt-1 text-[15px] leading-5 text-[color:var(--c-fg-secondary)]">
+                Можно выбрать несколько — цена добавится к итогу.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Закрыть"
+              className="w-11 h-11 rounded-full bg-white flex items-center justify-center text-[color:var(--c-fg-ink)] shrink-0"
+              style={{ boxShadow: 'var(--shadow-btn)' }}
+            >
+              <X size={20} strokeWidth={1.75} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Закрыть"
-            className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[color:var(--c-fg-ink)] shrink-0"
-            style={{ boxShadow: 'var(--shadow-btn)' }}
-          >
-            <X size={20} strokeWidth={1.75} />
-          </button>
-        </div>
 
-        <div className="px-5 pb-4 space-y-4">
           {hasChoice && cfg.choice && (
-            <section>
-              <h3 className="text-[13px] leading-[18px] font-semibold text-ink mb-2">{cfg.choice.title}</h3>
+            <div className="mt-3">
+              <p className="text-[13px] leading-[18px] font-semibold text-ink mb-1.5">{cfg.choice.title}</p>
               <div className="flex flex-wrap gap-1.5">
                 {cfg.choice.options.map((o) => {
                   const active = sel.choiceId === o.id
@@ -63,10 +95,8 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChange({ ...sel, choiceId: o.id })}
-                      className={`min-h-[60px] rounded-full px-4 py-2 text-[19px] leading-6 border-2 transition-colors ${
-                        active
-                          ? 'bg-white text-[color:var(--c-blue)] border-[color:var(--c-blue-ring)] shadow-[inset_0_0_0_1px_var(--c-blue-ring)]'
-                          : 'bg-white text-[color:var(--c-fg-ink)] border-[color:var(--c-line)]'
+                      className={`min-h-10 rounded-full px-3.5 text-[15px] leading-5 border-2 ${
+                        active ? 'border-brand text-brand bg-white' : 'border-line text-ink bg-white'
                       }`}
                     >
                       {o.label}
@@ -74,92 +104,90 @@ export default function AddonsSheet({ cfg, sel, visible, onChange, onClose }: Pr
                   )
                 })}
               </div>
-            </section>
+            </div>
           )}
 
-          {groups.map((g) => {
-            const zero = g.options.filter((o) => o.zeroOption)
-            const addons = g.options.filter((o) => !o.zeroOption)
-            const groupEmpty = addons.every((o) => !(sel.addons[o.id] ?? 0))
-            return (
-            <section key={g.key}>
-              <h3 className="text-[13px] leading-[18px] font-semibold text-ink mb-2">{g.label}</h3>
-              {zero.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  <button
-                    type="button"
-                    aria-pressed={groupEmpty}
-                    onClick={() => onChange(clearAddonGroup(cfg, sel, g.key))}
-                    className={`min-h-[60px] rounded-full px-4 py-2 text-[19px] leading-6 border-2 transition-colors ${
-                      groupEmpty
-                        ? 'bg-white text-[color:var(--c-blue)] border-[color:var(--c-blue-ring)] shadow-[inset_0_0_0_1px_var(--c-blue-ring)]'
-                        : 'bg-white text-[color:var(--c-fg-ink)] border-[color:var(--c-line)]'
-                    }`}
-                  >
-                    Без
-                  </button>
-                </div>
-              )}
-              <ul className="space-y-2">
-                {addons.map((o) => {
-                  const qty = sel.addons[o.id] ?? 0
-                  return (
-                    <li
-                      key={o.id}
-                      className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 ${
-                        o.available ? 'bg-white' : 'bg-[color:var(--c-app)]/5 opacity-60'
-                      }`}
-                      style={{ boxShadow: 'inset 0 0 0 1px var(--c-line-strong)' }}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[17px] leading-[22px] text-ink truncate">{o.name}</div>
-                        <div className="text-[12px] leading-4 text-ink-secondary num">
-                          {o.priceRub > 0 ? `${o.priceRub} ₽` : 'бесплатно'}
-                          {o.maxCount > 1 ? ` · до ${o.maxCount}` : ''}
-                        </div>
-                      </div>
-                      {o.available ? (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            aria-label={`Убрать ${o.name}`}
-                            disabled={qty === 0}
-                            onClick={() => onChange(bumpAddon(cfg, sel, o.id, -1))}
-                            className="w-11 h-11 rounded-full bg-white flex items-center justify-center disabled:opacity-40"
-                          >
-                            <Minus size={16} strokeWidth={2} />
-                          </button>
-                          <span className="w-5 text-center text-[15px] num">{qty}</span>
-                          <button
-                            type="button"
-                            aria-label={`Добавить ${o.name}`}
-                            disabled={qty >= o.maxCount}
-                            onClick={() => onChange(bumpAddon(cfg, sel, o.id, 1))}
-                            className="w-11 h-11 rounded-full bg-white flex items-center justify-center disabled:opacity-40"
-                          >
-                            <Plus size={16} strokeWidth={2} />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[12px] leading-4 text-ink-secondary shrink-0">закончилось</span>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-            )
-          })}
+          {groups.length > 1 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto scrollbar-none -mx-5 px-5">
+              {groups.map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  aria-pressed={g.key === group?.key}
+                  onClick={() => setGroupKey(g.key)}
+                  className={`shrink-0 min-h-10 rounded-full px-3.5 text-[15px] leading-5 border-2 ${
+                    g.key === group?.key ? 'bg-brand text-white border-brand' : 'bg-white text-ink border-line'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="sticky bottom-0 px-5 pt-2 pb-3" style={{ background: 'var(--c-paper)', borderTop: '1px solid var(--c-line)' }}>
+        <div className="px-4 pt-3">
+          {group ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              {group.options.map((o) => {
+                const qty = o.zeroOption ? 0 : sel.addons[o.id] ?? 0
+                const active = o.zeroOption
+                  ? group.options.filter((x) => !x.zeroOption).every((x) => !(sel.addons[x.id] ?? 0))
+                  : qty > 0
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={!o.available}
+                    onClick={() => toggle(o)}
+                    className={`relative rounded-2xl overflow-hidden text-left border-2 transition-colors disabled:opacity-45 ${
+                      active ? 'border-brand bg-brand-tint' : 'border-line bg-white'
+                    }`}
+                  >
+                    <span className="block aspect-[4/3] bg-[color:var(--c-soft)] overflow-hidden">
+                      {o.imageUrl ? (
+                        <img src={o.imageUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      ) : (
+                        <span className="w-full h-full flex items-center justify-center text-[24px] font-semibold text-brand/60" aria-hidden="true">
+                          {o.zeroOption ? '—' : o.name.slice(0, 1)}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block px-2.5 py-2">
+                      <span className="block text-[15px] leading-5 text-ink line-clamp-2 min-h-10">{o.name}</span>
+                      <span className="mt-0.5 block text-[14px] leading-4 font-semibold num text-ink-secondary">
+                        {o.priceRub > 0 ? `+${o.priceRub} ₽` : 'бесплатно'}
+                      </span>
+                    </span>
+                    {qty > 0 && (
+                      <span className="absolute right-2 top-2 min-w-6 h-6 px-1 rounded-full bg-brand text-white text-[12px] leading-6 font-bold text-center">
+                        {qty}
+                      </span>
+                    )}
+                    {active && o.zeroOption && (
+                      <span className="absolute right-2 top-2 w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center">
+                        <Check size={14} strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="py-8 text-center text-[15px] text-ink-secondary">Для этого товара нет топпингов.</p>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 mt-3 px-4 pt-2 pb-3" style={{ background: 'var(--c-paper)', borderTop: '1px solid var(--c-line)' }}>
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-full text-white"
-            style={{ height: 64, background: 'var(--c-blue)', font: '500 19px/24px var(--font-ui)', boxShadow: 'var(--shadow-btn)' }}
+            className="w-full rounded-full text-white flex items-center justify-between px-5"
+            style={{ height: 60, background: 'var(--c-cta)', font: '500 17px/22px var(--font-ui)' }}
           >
-            Готово
+            <span>Готово{selectedCount > 0 ? ` · ${selectedCount}` : ''}</span>
+            <span className="num">{delta > 0 ? `+${delta} ₽` : '0 ₽'}</span>
           </button>
         </div>
       </div>

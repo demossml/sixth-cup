@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { Info } from '../../lib/icons'
-import { formatKcal, formatPrice, formatSize, isOrderable, type BadgeKind, type MenuItem } from '../../lib/menuModel'
+import { formatKcal, formatPrep, formatPrice, formatSize, isOrderable, type BadgeKind, type MenuItem } from '../../lib/menuModel'
 import Badge from './Badge'
 import ProductPhoto from './ProductPhoto'
 
@@ -25,6 +25,7 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
   const badge = badgeProp === undefined ? item.badge : badgeProp
   const sizes = item.variants ?? []
   const size = formatSize(p)
+  const prep = formatPrep(p)
   const kcal = formatKcal(p)
   const [open, setOpen] = useState(false)
   const soldOut = !isOrderable(item)
@@ -65,6 +66,7 @@ function ProductCard({ item, onSelect, eager = false, defer = false, className =
           </div>
           <div className="text-[17px] leading-5 text-[color:var(--c-fg-muted)] num mt-0.5 min-h-5">
             {sizes.length > 1 ? sizes.map((v) => v.label).join(' · ') : size}
+            {prep ? <span>{size ? ' · ' : ''}{prep}</span> : null}
           </div>
           <div
             className="text-[21px] leading-6 font-medium num text-[color:var(--c-fg-ink)] mt-1"
