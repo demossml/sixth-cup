@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Clock, Minus, Plus } from 'lucide-react'
+import { ArrowLeft, Check, Clock, Minus, Plus, ShoppingBag } from 'lucide-react'
 import AddonsSheet from '../components/menu/AddonsSheet'
 import ProductPhoto from '../components/menu/ProductPhoto'
 import Badge from '../components/menu/Badge'
@@ -50,6 +50,19 @@ export default function ProductPage() {
   const [addonsOpen, setAddonsOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [channel, setChannel] = useState<PaymentChannel>(readChannel)
+  const [cartFeedback, setCartFeedback] = useState<{ id: number; name: string; quantity: number } | null>(null)
+  const feedbackId = useRef(0)
+
+  const showCartFeedback = (name: string, addedQuantity = 1) => {
+    feedbackId.current += 1
+    setCartFeedback({ id: feedbackId.current, name, quantity: addedQuantity })
+  }
+
+  useEffect(() => {
+    if (!cartFeedback) return
+    const timeout = window.setTimeout(() => setCartFeedback(null), 2600)
+    return () => window.clearTimeout(timeout)
+  }, [cartFeedback])
 
   useEffect(() => {
     const root = document.documentElement
@@ -145,6 +158,7 @@ export default function ProductPage() {
         : [...prev, line]
     saveCart(next)
     hapticSyncOk()
+    showCartFeedback(line.name, quantity)
   }
 
   /** Апселл добавляется отдельной строкой: кнопка «+» в секции «вместе вкуснее». */
@@ -167,6 +181,7 @@ export default function ProductPage() {
         } as CartLine]
     saveCart(next)
     hapticSyncOk()
+    showCartFeedback(p.name)
   }
 
   const addPass = () => {
@@ -185,6 +200,7 @@ export default function ProductPage() {
       configText: `Кофепасс · ${pass.drinksCount} напитков`,
     } as CartLine])
     hapticSyncOk()
+    showCartFeedback(pass.title)
   }
 
   const pad = { paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }
@@ -554,6 +570,22 @@ export default function ProductPage() {
         onClose={() => setPayOpen(false)}
         onPay={(c) => { setPayOpen(false); add(c) }}
       />
+
+      {cartFeedback && (
+        <div key={cartFeedback.id} className="cart-added-toast st-toast" role="status" aria-live="polite">
+          <span className="cart-added-toast__icon" aria-hidden="true"><Check size={18} strokeWidth={2.5} /></span>
+          <span className="cart-added-toast__copy">
+            <span className="cart-added-toast__title">Добавлено в корзину</span>
+            <span className="cart-added-toast__item">
+              {cartFeedback.quantity > 1 ? `${cartFeedback.quantity} × ` : ''}{cartFeedback.name}
+            </span>
+          </span>
+          <button type="button" className="cart-added-toast__action" onClick={() => nav('/cart')}>
+            <ShoppingBag size={16} aria-hidden="true" />
+            Корзина
+          </button>
+        </div>
+      )}
 
       <div className="product-sheet__foot">
         <div className="guest-foot product-sheet__bar flex-col !items-stretch gap-2">

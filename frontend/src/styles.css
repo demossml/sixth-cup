@@ -151,6 +151,70 @@ body {
   }
 }
 
+@keyframes cart-added-in {
+  from { opacity: 0; transform: translateY(14px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.cart-added-toast {
+  position: fixed;
+  z-index: 80;
+  left: max(12px, calc((100vw - 496px) / 2));
+  right: max(12px, calc((100vw - 496px) / 2));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 18px;
+  background: var(--c-paper);
+  color: var(--c-fg-ink);
+  box-shadow: var(--shadow-sheet);
+  animation: cart-added-in 220ms var(--ease-ios) both;
+}
+.cart-added-toast__icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-cta);
+  color: #fff;
+}
+.cart-added-toast__copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.cart-added-toast__title {
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 600;
+}
+.cart-added-toast__item {
+  overflow: hidden;
+  color: var(--c-fg-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cart-added-toast__action {
+  flex: none;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-cta);
+  color: #fff;
+  font: 500 13px/1 var(--font-ui);
+}
+
 @layer base {
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
