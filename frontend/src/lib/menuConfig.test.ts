@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bumpAddon,
+  isChoiceAddon,
   toggleAddonOption,
   initialSelection,
   restoreSelection,
@@ -107,7 +108,7 @@ describe('цена и состав', () => {
   it('одно молоко в схеме не дублируется в подписи', () => {
     const c = cfg({ milk: { required: true, options: [{ id: 1, label: 'Обычное', priceRub: 0, isDefault: true, available: true }] } })
     const sel = { ...initialSelection(c), volumeId: 'sku:11' }
-    expect(selectionText(c, sel)).toBe('300 мл · Без корицы')
+    expect(selectionText(c, sel)).toBe('300 мл')
   })
 })
 
@@ -208,6 +209,25 @@ describe('строка корзины', () => {
     expect(withCinnamon.unitPriceEstimate).toBe(withoutCinnamon.unitPriceEstimate)
   })
 
+  it('корица из отдельного выбора не дублируется платной добавкой', () => {
+    const c = cfg({
+      addons: [{
+        key: 'extra',
+        label: 'Добавки',
+        required: true,
+        options: [{ id: 51, name: 'Корица', priceRub: 25, maxCount: 1, required: true, isDefault: true, available: true }],
+      }],
+    })
+    const initial = initialSelection(c)
+    const legacy = { ...initial, addons: { 51: 1 } }
+
+    expect(isChoiceAddon(c, 'Корица')).toBe(true)
+    expect(validateSelection(c, legacy).ok).toBe(true)
+    expect(selectionPrice(c, legacy)).toBe(selectionPrice(c, initial))
+    expect(selectionModifiers(c, legacy)).toEqual([])
+    expect(selectionKey(c, legacy)).toBe(selectionKey(c, initial))
+  })
+
   it('бесплатное молоко не уходит модификатором', () => {
     const c = cfg()
     const sel = { ...initialSelection(c), milkId: 1 }
@@ -218,6 +238,21 @@ describe('строка корзины', () => {
     const c = cfg({ name: 'Капучино 300 мл' })
     const line = toCartLine(c, { ...initialSelection(c), volumeId: 'sku:11' }, 1)
     expect(line.name).toBe('Капучино 300 мл')
+  })
+
+  it('использует название группы и выбранный размер вместо названия исходного SKU', () => {
+    const c = cfg({
+      name: 'Капучино 200 мл',
+      milk: null,
+      volumes: [
+        { id: 'sku:10', label: 'Капучино 200 мл', sizeValue: 200, sizeUnit: 'ml', priceRub: 260, available: true, isDefault: true, skuProductId: 10 },
+        { id: 'sku:11', label: 'Капучино 300 мл', sizeValue: 300, sizeUnit: 'ml', priceRub: 300, available: true, isDefault: false, skuProductId: 11 },
+      ],
+    })
+    const line = toCartLine(c, { ...initialSelection(c), volumeId: 'sku:11' }, 1, 'Капучино')
+    expect(line.name).toBe('Капучино 300 мл')
+    expect(line.volumeLabel).toBe('300 мл')
+    expect(line.configText).toBe('300 мл')
   })
 })
 

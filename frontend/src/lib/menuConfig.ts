@@ -92,6 +92,36 @@ export type Selection = {
   addons: Record<number, number>
 }
 
+const CHOICE_ADDON_TERMS = ['кориц', 'сахар']
+
+/** Не показывать платную добавку, если тот же выбор уже задан отдельной схемой. */
+export function isChoiceAddon(cfg: ProductConfig, name: string): boolean {
+  const normalizedName = name.toLocaleLowerCase('ru-RU')
+  return CHOICE_ADDON_TERMS.some(
+    (term) =>
+      normalizedName.includes(term) &&
+      !!cfg.choice?.options.some((option) => option.label.toLocaleLowerCase('ru-RU').includes(term)),
+  )
+}
+
+export function displayVolumeLabel(
+  volume: Pick<VolumeOption, 'label' | 'sizeValue' | 'sizeUnit'> | null | undefined,
+): string {
+  if (!volume) return ''
+  const value = volume.sizeValue
+  const unit = volume.sizeUnit?.toLocaleLowerCase('ru-RU')
+  if (value != null && value > 0 && unit) {
+    const large = value >= 1000
+    const amount = large ? (value / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : String(value)
+    const suffix =
+      unit === 'ml' ? (large ? 'л' : 'мл') :
+      unit === 'g' ? (large ? 'кг' : 'г') :
+      unit
+    return `${amount} ${suffix}`
+  }
+  return volume.label.trim()
+}
+
 const defaultOf = <T extends { isDefault?: boolean }>(list: T[]): T | null =>
   list.find((x) => x.isDefault) ?? list[0] ?? null
 
@@ -101,12 +131,14 @@ export function initialSelection(cfg: ProductConfig): Selection {
   const milk = cfg.milk ? defaultOf(cfg.milk.options.filter((o) => o.available)) ?? defaultOf(cfg.milk.options) : null
   const choice = cfg.choice
     ? cfg.choice.options.find((o) => o.isDefault) ??
-      cfg.choice.options.find((o) => /^без\b/i.test(o.label) || /^обычн/i.test(o.label)) ??
+      cfg.choice.options.find((o) => /^без(?:\s|$)/i.test(o.label.trim()) || /^обычн/i.test(o.label)) ??
       null
     : null
   const addons: Record<number, number> = {}
   for (const group of cfg.addons ?? []) {
-    const defaults = group.options.filter((o) => o.isDefault && o.available && !o.zeroOption)
+    const defaults = group.options.filter(
+      (o) => o.isDefault && o.available && !o.zeroOption && !isChoiceAddon(cfg, o.name),
+    )
     const chosen = group.selectionMode === 'single' ? defaults.slice(0, 1) : defaults
     for (const option of chosen) addons[option.id] = 1
   }
@@ -135,11 +167,13 @@ export function validateSelection(cfg: ProductConfig, sel: Selection): Selection
     if (!milk.available) return { ok: false, reason: 'Это молоко закончилось' }
   }
   for (const group of cfg.addons ?? []) {
-    const selected = group.options.filter((o) => (sel.addons[o.id] ?? 0) > 0)
+    const options = group.options.filter((option) => !isChoiceAddon(cfg, option.name))
+    if (!options.length) continue
+    const selected = options.filter((o) => (sel.addons[o.id] ?? 0) > 0)
     if (group.selectionMode === 'single' && selected.length > 1) {
       return { ok: false, reason: `Выберите один вариант: ${group.label}` }
     }
-    if (group.required && !selected.length && !group.options.some((o) => o.zeroOption && o.available)) {
+    if (group.required && !selected.length && !options.some((o) => o.zeroOption && o.available)) {
       return { ok: false, reason: `Выберите вариант: ${group.label}` }
     }
   }
@@ -162,7 +196,9 @@ export function selectionPrice(cfg: ProductConfig, sel: Selection): number {
   if (milk) sum += milk.priceRub
   for (const [id, qty] of Object.entries(sel.addons)) {
     const option = findAddon(cfg, Number(id))
-    if (option && !option.zeroOption && qty > 0) sum += option.priceRub * qty
+    if (option && !option.zeroOption && !isChoiceAddon(cfg, option.name) && qty > 0) {
+      sum += option.priceRub * qty
+    }
   }
   return sum
 }
@@ -187,7 +223,7 @@ export function clearAddonGroup(cfg: ProductConfig, sel: Selection, groupKey: st
 
 export function bumpAddon(cfg: ProductConfig, sel: Selection, id: number, delta: number): Selection {
   const option = findAddon(cfg, id)
-  if (!option || !option.available || option.zeroOption) return sel
+  if (!option || !option.available || option.zeroOption || isChoiceAddon(cfg, option.name)) return sel
   const next = Math.max(0, Math.min(option.maxCount, (sel.addons[id] ?? 0) + delta))
   const addons = { ...sel.addons }
   if (next === 0) delete addons[id]
@@ -199,7 +235,7 @@ export function bumpAddon(cfg: ProductConfig, sel: Selection, id: number, delta:
 export function chooseAddonOption(cfg: ProductConfig, sel: Selection, groupKey: string, id: number): Selection {
   const group = (cfg.addons ?? []).find((g) => g.key === groupKey)
   const option = group?.options.find((o) => o.id === id)
-  if (!group || !option || !option.available) return sel
+  if (!group || !option || !option.available || isChoiceAddon(cfg, option.name)) return sel
   if (option.zeroOption) return clearAddonGroup(cfg, sel, groupKey)
 
   if (group.selectionMode === 'single') {
@@ -218,7 +254,7 @@ export function toggleAddonOption(cfg: ProductConfig, sel: Selection, groupKey: 
   const group = (cfg.addons ?? []).find((g) => g.key === groupKey)
   if (!group || group.selectionMode !== 'single') return chooseAddonOption(cfg, sel, groupKey, id)
   const option = group.options.find((o) => o.id === id)
-  if (!option || !option.available) return sel
+  if (!option || !option.available || isChoiceAddon(cfg, option.name)) return sel
   if ((sel.addons[id] ?? 0) > 0 && !group.required) return clearAddonGroup(cfg, sel, groupKey)
   return chooseAddonOption(cfg, sel, groupKey, id)
 }
@@ -227,16 +263,17 @@ export function toggleAddonOption(cfg: ProductConfig, sel: Selection, groupKey: 
 export function selectionText(cfg: ProductConfig, sel: Selection): string {
   const parts: string[] = []
   const volume = selectedVolume(cfg, sel)
-  if (volume?.label) parts.push(volume.label)
+  const volumeLabel = displayVolumeLabel(volume)
+  if (volumeLabel) parts.push(volumeLabel)
   const milk = selectedMilk(cfg, sel)
   if (milk && (cfg.milk?.options.length ?? 0) > 1) parts.push(milk.label)
   const choice = cfg.choice?.options.find((o) => o.id === sel.choiceId)
-  if (choice && !/^без\b/i.test(choice.label) && !/^без$|^обычн/i.test(choice.label)) parts.push(choice.label)
+  if (choice && !/^без(?:\s|$)/i.test(choice.label.trim()) && !/^обычн/i.test(choice.label)) {
+    parts.push(choice.label)
+  }
   for (const g of cfg.addons ?? []) {
     for (const o of g.options) {
-      const name = o.name.toLocaleLowerCase('ru-RU')
-      if (name.includes('кориц') || name.includes('сахар')) continue
-      if (o.zeroOption) continue
+      if (o.zeroOption || isChoiceAddon(cfg, o.name)) continue
       const qty = sel.addons[o.id] ?? 0
       if (qty > 0) parts.push(qty > 1 ? `${o.name} ×${qty}` : o.name)
     }
@@ -254,9 +291,7 @@ export function selectionModifiers(cfg: ProductConfig, sel: Selection): CartModi
   // ВАЖНО: обязательный выбор НЕ едет в modifiers — его id совпадает с id сиропов и его тарифицировало.
   for (const [id, qty] of Object.entries(sel.addons)) {
     const option = findAddon(cfg, Number(id))
-    if (!option || option.zeroOption || qty <= 0) continue
-    const name = option.name.toLocaleLowerCase('ru-RU')
-    if (name.includes('кориц') || name.includes('сахар')) continue
+    if (!option || option.zeroOption || isChoiceAddon(cfg, option.name) || qty <= 0) continue
     for (let i = 0; i < qty; i += 1) {
       out.push({ groupKey: 'addon', modifierId: String(option.id), name: option.name, price: option.priceRub })
     }
@@ -274,7 +309,10 @@ export function selectionChoices(cfg: ProductConfig, sel: Selection): CartChoice
 /** Ключ строки: одинаковый товар с разной конфигурацией не схлопывается. */
 export function selectionKey(cfg: ProductConfig, sel: Selection): string {
   const addons = Object.entries(sel.addons)
-    .filter(([, qty]) => qty > 0)
+    .filter(([id, qty]) => {
+      const option = findAddon(cfg, Number(id))
+      return qty > 0 && !!option && !isChoiceAddon(cfg, option.name)
+    })
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([id, qty]) => `${id}x${qty}`)
     .join(',')
@@ -291,15 +329,16 @@ export function lineTitle(name: string, volumeLabel?: string | null): string {
 }
 
 /** Строка корзины из карточки товара. */
-export function toCartLine(cfg: ProductConfig, sel: Selection, quantity = 1): CartLine {
+export function toCartLine(cfg: ProductConfig, sel: Selection, quantity = 1, productName = cfg.name): CartLine {
   const volume = selectedVolume(cfg, sel)
+  const label = displayVolumeLabel(volume)
   return {
     key: selectionKey(cfg, sel),
     productId: String(cfg.productId),
-    name: lineTitle(cfg.name, volume?.label),
+    name: lineTitle(productName, label),
     quantity,
     volumeId: volume?.skuProductId != null ? String(volume.skuProductId) : undefined,
-    volumeLabel: volume?.label || undefined,
+    volumeLabel: label || undefined,
     unitPriceEstimate: selectionPrice(cfg, sel),
     modifiers: selectionModifiers(cfg, sel),
     choices: selectionChoices(cfg, sel),
@@ -412,6 +451,8 @@ export function restoreSelection(cfg: ProductConfig, line: CartLine): Selection 
     if (m.groupKey !== 'addon') continue
     const id = Number(m.modifierId)
     if (!Number.isFinite(id)) continue
+    const option = findAddon(cfg, id)
+    if (!option || isChoiceAddon(cfg, option.name)) continue
     addons[id] = (addons[id] ?? 0) + 1
   }
   const milk = milkId != null ? cfg.milk?.options.find((o) => String(o.id) === String(milkId)) : null

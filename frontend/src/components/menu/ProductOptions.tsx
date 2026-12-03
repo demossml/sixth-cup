@@ -5,6 +5,7 @@ import {
   bumpAddon,
   clearAddonGroup,
   toggleAddonOption,
+  isChoiceAddon,
   type ProductConfig,
   type Selection,
 } from '../../lib/menuConfig'
@@ -66,24 +67,31 @@ export default function ProductOptions({ cfg, sel, onChange }: Props) {
         available: true,
       })),
     }] : []),
-    ...(cfg.addons ?? []).map((group) => ({
-      key: group.key,
-      label: group.label,
-      iconKey: group.iconKey ?? 'Coffee',
-      selectionMode: group.selectionMode ?? 'multiple',
-      required: group.required,
-      kind: 'addon' as const,
-      options: group.options.map((option) => ({
-        id: option.id,
-        name: option.name,
-        priceRub: option.priceRub,
-        available: option.available,
-        imageUrl: option.imageUrl,
-        zeroOption: option.zeroOption,
-        maxCount: option.maxCount,
-        isDefault: option.isDefault,
-      })),
-    })),
+    ...(cfg.addons ?? []).flatMap((group) => {
+      const options = group.options
+        .filter((option) => !isChoiceAddon(cfg, option.name))
+        .map((option) => ({
+          id: option.id,
+          name: option.name,
+          priceRub: option.priceRub,
+          available: option.available,
+          imageUrl: option.imageUrl,
+          zeroOption: option.zeroOption,
+          maxCount: option.maxCount,
+          isDefault: option.isDefault,
+        }))
+      return options.length
+        ? [{
+            key: group.key,
+            label: group.label,
+            iconKey: group.iconKey ?? 'Coffee',
+            selectionMode: group.selectionMode ?? 'multiple',
+            required: group.required,
+            kind: 'addon' as const,
+            options,
+          }]
+        : []
+    }),
   ], [cfg])
 
   const [activeKey, setActiveKey] = useState('')

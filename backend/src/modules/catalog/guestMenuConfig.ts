@@ -147,12 +147,14 @@ const num = (v: unknown): number | null => (v == null ? null : Number(v))
  * Товары, которые касса реально продаст в этой точке: доступность + привязка к Эвотору (uuid).
  * null — точка неизвестна, ограничивать нечем.
  */
-function sellableProducts(db: Database.Database, storeUuid: string | null | undefined): Set<number> | null {
+type StoreProductCatalog = { ids: Set<number>; uuids: Map<number, string> }
+
+function sellableProducts(db: Database.Database, storeUuid: string | null | undefined): StoreProductCatalog | null {
   if (!storeUuid) return null
   try {
     const rows = db
       .prepare(
-        `SELECT l.product_id AS productId, l.evotor_uuid AS uuid,
+        `SELECT l.product_id AS productId, l.evotor_uuid AS uuid, COALESCE(l.enabled, 1) AS enabled,
                 COALESCE(a.available, p.available, 1) AS available
            FROM product_store_links l
            JOIN products p ON p.id = l.product_id
@@ -160,14 +162,18 @@ function sellableProducts(db: Database.Database, storeUuid: string | null | unde
                   ON a.product_id = l.product_id AND a.store_uuid = l.store_uuid
           WHERE l.store_uuid = ?`,
       )
-      .all(storeUuid) as { productId: number; uuid: string | null; available: number }[]
-    const out = new Set<number>()
+      .all(storeUuid) as { productId: number; uuid: string | null; enabled: number; available: number }[]
+    const ids = new Set<number>()
+    const uuids = new Map<number, string>()
     for (const r of rows) {
       if (!String(r.uuid ?? '').trim()) continue
+      if (Number(r.enabled) === 0) continue
       if (Number(r.available) === 0) continue
-      out.add(Number(r.productId))
+      const id = Number(r.productId)
+      ids.add(id)
+      uuids.set(id, String(r.uuid))
     }
-    return out
+    return { ids, uuids }
   } catch {
     return null
   }
@@ -254,7 +260,11 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
 }
 
 /** Молоко: варианты схемы + доплата из цены привязанного товара. */
-function buildMilk(db: Database.Database, schemeId: number | null): { required: boolean; options: GuestMilkOption[] } | null {
+function buildMilk(
+  db: Database.Database,
+  schemeId: number | null,
+  sellable?: Set<number> | null,
+): { required: boolean; options: GuestMilkOption[] } | null {
   if (schemeId == null) return null
   const rows = db
     .prepare(
@@ -283,8 +293,15 @@ function buildMilk(db: Database.Database, schemeId: number | null): { required: 
       label: r.label,
       priceRub: r.isFree === 1 ? 0 : Number(r.productPrice) || 0,
       isDefault: r.isDefault === 1,
-      // Бесплатное молоко доступно всегда; платное — если привязанный товар в продаже.
-      available: r.isFree === 1 ? true : r.productId == null ? true : Number(r.productAvailable) !== 0,
+      // Бесплатное молоко доступно всегда; при выбранной точке проверяем кассовую связку.
+      available:
+        r.isFree === 1
+          ? true
+          : r.productId == null
+            ? true
+            : sellable
+              ? sellable.has(Number(r.productId))
+              : Number(r.productAvailable) !== 0,
     }))
   if (!options.length) return null
   // Первый вариант — дефолт, если админка не отметила ни одного.
@@ -328,9 +345,20 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
 }
 
 /** Добавки: плоский список каталога → группы по `group_key`. */
-function buildAddons(db: Database.Database, schemeId: number | null): GuestAddonGroup[] | null {
+function buildAddons(
+  db: Database.Database,
+  schemeId: number | null,
+  sellable?: Set<number> | null,
+  uuidByProduct: Map<number, string> = new Map(),
+): GuestAddonGroup[] | null {
   if (schemeId == null) return null
-  const toppings: CatalogTopping[] = buildCatalogToppings(db, schemeId, new Map())
+  const toppings: CatalogTopping[] = buildCatalogToppings(
+    db,
+    schemeId,
+    uuidByProduct,
+    undefined,
+    sellable ?? undefined,
+  )
   const meta = loadGroupMeta(db)
   const usable = toppings.filter((t) =>
     (t.name || '').trim().length > 0 && meta.get(t.groupKey || 'other')?.active !== false,
@@ -362,8 +390,11 @@ function buildAddons(db: Database.Database, schemeId: number | null): GuestAddon
       maxCount: Math.max(1, Number(t.maxCount) || 1),
       required: !!t.required,
       isDefault: !!t.isDefault,
-      // Гостю UUID не нужен: «нет связи с кассой» — проблема выгрузки, а не наличия.
-      available: t.available !== false || t.notReadyReason === 'no_evotor_uuid',
+      available: sellable
+        ? t.zeroOption ||
+          (t.available &&
+            (t.productId == null ? Number(t.priceRub) <= 0 : sellable.has(Number(t.productId))))
+        : t.available !== false || t.notReadyReason === 'no_evotor_uuid',
       zeroOption: !!t.zeroOption,
       imageUrl: t.productId != null ? images.get(Number(t.productId)) ?? null : null,
     })
@@ -404,8 +435,9 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
           | undefined)?.s ?? null)
       : null
   const addonSchemeId = effectiveSchemeId(db, p.modifier_scheme_id, groupSchemeId)
-  // Продаваемость в точке считаем один раз на запрос: она нужна и объёмам, и флагу товара.
-  const sellable = sellableProducts(db, storeUuid)
+  // Продаваемость и кассовые UUID считаем один раз: они нужны размерам и вариантам.
+  const storeProducts = sellableProducts(db, storeUuid)
+  const sellable = storeProducts?.ids ?? null
   const choice = choiceForProduct(db, p.choice_scheme_id != null ? Number(p.choice_scheme_id) : null)
 
   return {
@@ -429,7 +461,7 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
       ? Math.max(1, Math.round(Number(p.recipe_seconds) / 60))
       : null,
     volumes: buildVolumes(db, p, sellable),
-    milk: buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null),
+    milk: buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null, sellable),
     choice:
       choice && choice.options.length >= 2
         ? {
@@ -438,6 +470,6 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
             options: choice.options.map((o) => ({ id: Number(o.id), label: o.label, isDefault: !!o.isDefault })),
           }
         : null,
-    addons: buildAddons(db, addonSchemeId),
+    addons: buildAddons(db, addonSchemeId, sellable, storeProducts?.uuids),
   }
 }

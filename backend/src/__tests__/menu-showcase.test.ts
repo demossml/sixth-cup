@@ -21,6 +21,7 @@ process.env.NODE_ENV = 'development'
 const { app } = await import('../app')
 const { config } = await import('../config')
 const { db } = await import('../db')
+const { guestMenuConfig } = await import('../modules/catalog/guestMenuConfig')
 
 const H = { 'X-Admin-Token': config.adminToken, 'content-type': 'application/json' }
 const adm = async (m: string, p: string, b?: unknown) => {
@@ -142,6 +143,55 @@ describe('B: гостевой конфиг товара', () => {
     const byLabel = Object.fromEntries((j.milk.options as any[]).map((o) => [o.label, o]))
     expect(byLabel['Обычное']).toMatchObject({ priceRub: 0, isDefault: true })
     expect(byLabel['Овсяное']).toMatchObject({ priceRub: 40, isDefault: false })
+  })
+
+  it('молоко и добавки учитывают доступность кассового товара в выбранной точке', async () => {
+    const storeUuid = mkAllow('store')
+    const coconut = await mkProduct({ name: mkAllow('Кокосовое молоко'), price: 50, available: false })
+    const toppingName = mkAllow('Посыпка')
+    const topping = await mkProduct({ name: toppingName, price: 25, available: false })
+
+    const milk = await adm('POST', '/milk-schemes', {
+      name: mkAllow('Молоко по точкам'),
+      variants: [
+        { label: 'Обычное', isDefault: true, isFree: true, sendToReceipt: false },
+        { label: 'Кокосовое', productId: coconut, isDefault: false, isFree: false, sendToReceipt: true },
+      ],
+    })
+    expect(milk.s).toBe(200)
+    const milkSchemeId = Number(milk.j.scheme.id ?? milk.j.id)
+    const addon = await adm('POST', '/modifier-schemes', {
+      name: mkAllow('Добавки по точкам'),
+      options: [{ kind: 'product', groupKey: 'sprinkle', productId: topping, maxCount: 1 }],
+    })
+    expect(addon.s).toBe(200)
+    const drink = await mkProduct({
+      milkSchemeId,
+      modifierSchemeId: Number(addon.j.id),
+    })
+
+    const link = db.prepare(`
+      INSERT INTO product_store_links(product_id,store_uuid,evotor_uuid,enabled,updated_at)
+      VALUES(?,?,?,1,?)
+    `)
+    const availability = db.prepare(`
+      INSERT INTO product_store_availability(product_id,store_uuid,available,updated_at)
+      VALUES(?,?,1,?)
+    `)
+    const now = Date.now()
+    link.run(drink, storeUuid, `uuid-drink-${drink}`, now)
+    for (const id of [coconut, topping]) {
+      link.run(id, storeUuid, `uuid-option-${id}`, now)
+      availability.run(id, storeUuid, now)
+    }
+
+    const atStore = guestMenuConfig(db, drink, storeUuid)!
+    expect(atStore.milk?.options.find((option) => option.label === 'Кокосовое')?.available).toBe(true)
+    expect(atStore.addons?.flatMap((group) => group.options).find((option) => option.name === toppingName)?.available).toBe(true)
+
+    const otherStore = guestMenuConfig(db, drink, `${storeUuid}-other`)!
+    expect(otherStore.milk?.options.find((option) => option.label === 'Кокосовое')?.available).toBe(false)
+    expect(otherStore.addons?.flatMap((group) => group.options).find((option) => option.name === toppingName)?.available).toBe(false)
   })
 
   it('обязательный выбор без цены и добавки с лимитом количества', async () => {

@@ -8,6 +8,7 @@ import PaymentMethodSheet, { type PaymentChannel } from '../components/order/Pay
 import { useApp } from '../lib/app'
 import {
   fetchProductConfig,
+  displayVolumeLabel,
   initialSelection,
   selectionPrice,
   selectionText,
@@ -91,6 +92,8 @@ export default function ProductPage() {
     if (!dir || !cfg) return null
     return buildMenuItems(dir).find((i) => i.product.id === cfg.productId) ?? null
   }, [dir, cfg])
+  const displayName =
+    cfg && item && (item.variants?.length ?? 0) > 1 ? item.product.name : cfg?.name ?? ''
 
   // «Вместе вкуснее»: id из настройки апселла → позиции каталога.
   const upsellItems = useMemo(() => {
@@ -109,7 +112,7 @@ export default function ProductPage() {
 
   const add = (payChannel?: PaymentChannel) => {
     if (!cfg || !sel || !check.ok) return
-    const line = toCartLine(cfg, sel, quantity)
+    const line = toCartLine(cfg, sel, quantity, displayName)
     const prev = loadCart()
     const next: CartLine[] = lineKey
       ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
@@ -127,7 +130,7 @@ export default function ProductPage() {
 
   const addToCart = () => {
     if (!cfg || !sel || !check.ok) return
-    const line = toCartLine(cfg, sel, quantity)
+    const line = toCartLine(cfg, sel, quantity, displayName)
     const prev = loadCart()
     const next: CartLine[] = lineKey
       ? prev.map((l) => (l.key === lineKey ? { ...line, quantity } : l))
@@ -217,9 +220,7 @@ export default function ProductPage() {
   }
 
   const volume = cfg.volumes.find((v) => v.id === sel.volumeId) ?? null
-  const sizeLabel = volume?.label || (volume?.sizeValue && volume.sizeUnit
-    ? `${volume.sizeValue} ${volume.sizeUnit}`
-    : item ? formatSize(item.product) : null)
+  const sizeLabel = displayVolumeLabel(volume) || (item ? formatSize(item.product) : null)
   const values = scaleNutrition({
     calories: volume?.calories ?? cfg.calories,
     proteinG: volume?.proteinG ?? cfg.proteinG,
@@ -229,15 +230,17 @@ export default function ProductPage() {
   }, quantity)
   const rows = nutritionRows(values)
   const methods = dir?.paymentMethods ?? { card: true, sbp: true }
-  const channelLabel = channel === 'sbp' ? 'СБП' : 'Карта'
+  const canPayOnline = dir?.onlinePayments === true && (methods.card || methods.sbp)
+  const paymentChannel = methods[channel] ? channel : methods.card ? 'card' : 'sbp'
+  const channelLabel = paymentChannel === 'sbp' ? 'СБП' : 'Карта'
 
   return (
-    <SheetShell label={cfg.name}>
+    <SheetShell label={displayName}>
       <div className="product-customizer">
         <section className="product-customizer__hero">
           <div className="product-customizer__media">
             <ProductPhoto
-              name={cfg.name}
+              name={displayName}
               icon={item?.product.icon ?? 'Coffee'}
               imageUrl={cfg.imageUrl}
               mediaType={cfg.mediaType ?? null}
@@ -254,7 +257,7 @@ export default function ProductPage() {
                 <ArrowLeft size={20} strokeWidth={1.75} />
               </button>
               <div className="min-w-0 flex-1">
-                <h1 className="product-customizer__title">{cfg.name}</h1>
+                <h1 className="product-customizer__title">{displayName}</h1>
                 {item?.badge ? <Badge kind={item.badge} /> : null}
               </div>
             </header>
@@ -399,8 +402,8 @@ export default function ProductPage() {
       </div>
 
       <PaymentMethodSheet
-        open={payOpen}
-        value={channel}
+        open={payOpen && canPayOnline}
+        value={paymentChannel}
         methods={methods}
         totalLabel={formatPrice(total)}
         onSelect={setChannel}
@@ -427,9 +430,11 @@ export default function ProductPage() {
       <div className="product-sheet__foot">
         {!lineKey && (
           <div className="product-customizer__foot-meta">
-            <button type="button" onClick={() => setPayOpen(true)}>
-              Способ оплаты · {channelLabel} <ChevronDown size={14} />
-            </button>
+            {canPayOnline && (
+              <button type="button" onClick={() => setPayOpen(true)}>
+                Способ оплаты · {channelLabel} <ChevronDown size={14} />
+              </button>
+            )}
             <span>Итого <strong className="num">{formatPrice(total)}</strong></span>
           </div>
         )}
@@ -437,13 +442,10 @@ export default function ProductPage() {
           <div className="product-customizer__sizes" role="group" aria-label="Объём">
             {cfg.volumes.length > 1 ? cfg.volumes.map((option) => {
               const active = option.id === sel.volumeId
-              const unit = option.sizeUnit?.toLowerCase() === 'ml'
-                ? 'мл'
-                : option.sizeUnit?.toLowerCase() === 'g'
-                  ? 'г'
-                  : option.sizeUnit
-              const size = option.sizeValue && unit ? `${option.sizeValue} ${unit}` : ''
-              const label = option.label || size || 'Стандарт'
+              const size = displayVolumeLabel(option)
+              const containsSize =
+                !!option.sizeValue && option.label.toLocaleLowerCase('ru-RU').includes(String(option.sizeValue))
+              const label = containsSize ? size : option.label || size || 'Стандарт'
               return (
                 <button
                   key={option.id}
@@ -454,7 +456,7 @@ export default function ProductPage() {
                   onClick={() => setSel({ ...sel, volumeId: option.id })}
                 >
                   <span>{label}</span>
-                  {size && !label.toLowerCase().includes(String(option.sizeValue)) && <small>{size}</small>}
+                  {size && !containsSize && label !== size && <small>{size}</small>}
                 </button>
               )
             }) : (
@@ -475,19 +477,20 @@ export default function ProductPage() {
             ) : (
               <>
                 <Plus size={22} strokeWidth={2} aria-hidden="true" />
+                <span className="text-[14px] leading-[18px] whitespace-nowrap">Добавить</span>
                 <Odometer className="st-price-btn__total whitespace-nowrap" value={formatPrice(total)} />
               </>
             )}
           </button>
         </div>
-        {!lineKey && (
+        {!lineKey && canPayOnline && (
           <button
             type="button"
             className="product-customizer__pay"
-            onClick={() => add(channel)}
+            onClick={() => add(paymentChannel)}
             disabled={!check.ok || soldOut}
           >
-            {channel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'}
+            {paymentChannel === 'sbp' ? 'Оплатить с СБП' : 'Оплатить картой'}
           </button>
         )}
       </div>

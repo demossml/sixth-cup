@@ -546,12 +546,16 @@ export function buildCatalogToppings(
   uuidByProduct: Map<number, string>,
   /** Per-request cache: the catalog asks for the same scheme once per product. */
   cache?: Map<number, CatalogTopping[]>,
+  availableProductIds?: ReadonlySet<number>,
 ): CatalogTopping[] {
   if (schemeId == null) return []
-  const cached = cache?.get(schemeId)
+  const cached = availableProductIds ? undefined : cache?.get(schemeId)
   if (cached) return [...cached]
-  const built = withZeroDefaults(schemeId, buildCatalogToppingsRaw(db, schemeId, uuidByProduct))
-  cache?.set(schemeId, built)
+  const built = withZeroDefaults(
+    schemeId,
+    buildCatalogToppingsRaw(db, schemeId, uuidByProduct, availableProductIds),
+  )
+  if (!availableProductIds) cache?.set(schemeId, built)
   return [...built]
 }
 
@@ -559,6 +563,7 @@ function buildCatalogToppingsRaw(
   db: Database.Database,
   schemeId: number,
   uuidByProduct: Map<number, string>,
+  availableProductIds?: ReadonlySet<number>,
 ): CatalogTopping[] {
   ensureAddonSchemeSchema(db)
 
@@ -627,7 +632,9 @@ function buildCatalogToppingsRaw(
         if (!p) continue
         if (!name) name = p.name
         price = p.price
-        if (p.available === 0) modAvailable = false
+        if (availableProductIds ? !availableProductIds.has(productId) : p.available === 0) {
+          modAvailable = false
+        }
       } else if (kind === 'modifier' && it.modifierId != null) {
         const m = modById.get(it.modifierId)
         if (!m) continue
@@ -639,6 +646,9 @@ function buildCatalogToppingsRaw(
         groupKey = optionKey && optionKey !== 'extra' ? optionKey : normKey(m.groupKey || groupKey)
         modAvailable = m.available !== 0
         if (productId == null && m.linkedProductId != null) productId = m.linkedProductId
+        if (availableProductIds && productId != null && !availableProductIds.has(productId)) {
+          modAvailable = false
+        }
       } else if (kind === 'zero') {
         if (!name) name = groupKey === 'syrup' ? 'Без сиропа' : 'Без добавки'
         price = 0
@@ -700,7 +710,9 @@ function buildCatalogToppingsRaw(
       } else {
         if (!name) name = pr.name
         if (price == null) price = pr.price
-        if (pr.available === 0) modAvailable = false
+        if (availableProductIds ? !availableProductIds.has(productId) : pr.available === 0) {
+          modAvailable = false
+        }
       }
     }
 
