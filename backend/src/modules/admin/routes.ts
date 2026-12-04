@@ -151,6 +151,24 @@ const addonGroupKeySchema = z
   })
   .transform((v) => (v == null || !v.trim() ? undefined : normalizeAddonGroupKey(v)))
 
+/**
+ * Схемы объёмов и добавок больше не настраиваются: объёмы — размеры карточки,
+ * допы — галки групп каталога. В production запись запрещена (410), чтение остаётся
+ * для отладки и обратной совместимости старых карточек. В dev/test — разрешено,
+ * чтобы работали фикстуры и тесты легаси-путей.
+ */
+function legacySchemeWriteBlocked(): boolean {
+  return process.env.NODE_ENV === 'production'
+}
+
+function assertLegacySchemeWritable(): void {
+  if (!legacySchemeWriteBlocked()) return
+  throw bad(
+    'Схемы объёмов и добавок отключены. Объёмы задаются размерами в карточке товара, допы — галками групп каталога.',
+    410,
+  )
+}
+
 /** Same table as auth/routes — failed admin token attempts per IP. */
 function hitRate(key: string, max: number, windowMs: number) {
   const now = Date.now()
@@ -998,6 +1016,7 @@ export const adminRoutes = new Hono()
       }),
     ),
     (c) => {
+      assertLegacySchemeWritable()
       const body = c.req.valid('json')
       try {
         const saved = saveVolumeScheme(
@@ -1022,6 +1041,7 @@ export const adminRoutes = new Hono()
   )
 
   .delete('/volume-schemes/:id', (c) => {
+    assertLegacySchemeWritable()
     const id = Number(c.req.param('id'))
     if (!Number.isInteger(id) || id <= 0) throw bad('Некорректный id схемы', 400)
     try {
@@ -2079,6 +2099,7 @@ export const adminRoutes = new Hono()
       sortOrder: z.number().int().optional(),
     })).optional(),
   })), (c) => {
+    assertLegacySchemeWritable()
     ensureAddonSchemeSchema(db)
     const body = c.req.valid('json')
     const now = Date.now()
@@ -2142,6 +2163,7 @@ export const adminRoutes = new Hono()
   })
 
   .delete('/modifier-schemes/:id', (c) => {
+    assertLegacySchemeWritable()
     const id = Number(c.req.param('id'))
     const affected = db.prepare('SELECT id FROM products WHERE modifier_scheme_id=?').all(id) as { id: number }[]
     db.transaction(() => {
