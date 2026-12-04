@@ -18,6 +18,9 @@ function useSave(reload: () => void) {
 
 function MilkSchemesInner({ products }: { products: Product[] }) {
   const { data, error, loading, reload } = useApi<{ schemes: MilkScheme[] }>('/milk-schemes')
+  // Сверка «название варианта ↔ товар Эвотор»: показываем прямо в списке, не блокируя сохранение.
+  const audit = useApi<{ warnings: { schemeId: number; label: string; productName: string }[] }>('/milk-schemes/audit')
+  const warnCount = (schemeId: number) => (audit.data?.warnings ?? []).filter((w) => w.schemeId === schemeId).length
   const save = useSave(reload)
   const [edit, setEdit] = useState<MilkDraft | null>(null)
   const [del, setDel] = useState<MilkScheme | null>(null)
@@ -33,6 +36,12 @@ function MilkSchemesInner({ products }: { products: Product[] }) {
     { key: 'v', header: 'Вариантов', align: 'right', render: (s) => s.variants.length },
     { key: 'd', header: 'По умолчанию', render: (s) => s.variants.find((v) => v.isDefault)?.label ?? '—' },
     { key: 'n', header: 'Товаров', align: 'right', render: (s) => fmtNum(s.usedByProducts) },
+    {
+      key: 'warn', header: 'Названия', render: (s) => {
+        const n = warnCount(s.id)
+        return n ? <span className="text-[12px] text-warn">{n} проверить</span> : <span className="text-[12px] text-ink-secondary">—</span>
+      },
+    },
     { key: 'a', header: 'Активна', render: (s) => <span onClick={(e) => e.stopPropagation()}><Toggle checked={s.active} label={`Схема молока: ${s.name}`} onChange={(v) => save(() => api('/milk-schemes', { method: 'POST', body: { id: s.id, name: s.name, active: v, variants: s.variants } }), 'Сохранено')} /></span> },
     {
       key: 'x', header: '', align: 'right',
@@ -70,6 +79,14 @@ function MilkSchemesInner({ products }: { products: Product[] }) {
           Схема молока — отдельное назначение товара. «Обычное молоко» — бесплатный вариант по умолчанию, в чек не идёт;
           платное молоко привязывается к товару Эвотор и пробивается на кассе.
         </p>
+        {(audit.data?.warnings ?? []).length ? (
+          <p className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">
+            Названия вариантов не совпадают с товарами: {(audit.data?.warnings ?? [])
+              .slice(0, 3)
+              .map((w) => `«${w.label}» → ${w.productName}`)
+              .join('; ')}{(audit.data?.warnings ?? []).length > 3 ? '…' : ''}
+          </p>
+        ) : null}
         <Button icon={<Plus size={16} />} onClick={() => setEdit(milkDraftFrom())}>Новая схема молока</Button>
       </div>
       <DataTable rows={data?.schemes ?? []} columns={cols} rowKey={(s) => s.id} onRowClick={(s) => setEdit(milkDraftFrom(s))} empty={<EmptyState title="Схем молока пока нет" />} />
