@@ -14,6 +14,7 @@ import type Database from 'better-sqlite3'
 import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
 import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct } from './categoryAddons'
+import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings } from './visibleAddonGroups'
@@ -52,6 +53,8 @@ export type GuestVolume = {
 
 export type GuestMilkOption = {
   id: number
+  /** Товар Эвотор за вариантом (null — бесплатное «обычное молоко»). */
+  productId: number | null
   label: string
   /** Доплата, ₽ (0 — бесплатно). */
   priceRub: number
@@ -295,6 +298,7 @@ function buildMilk(
     .filter((r) => r.active === 1)
     .map((r) => ({
       id: Number(r.id),
+      productId: r.productId != null ? Number(r.productId) : null,
       label: r.label,
       priceRub: r.isFree === 1 ? 0 : Number(r.productPrice) || 0,
       isDefault: r.isDefault === 1,
@@ -399,6 +403,8 @@ function buildAddons(
   sellable: Set<number> | null | undefined,
   uuidByProduct: Map<number, string> = new Map(),
   visible: Set<string> | null = null,
+  /** Товары блока молока: в допах их не дублируем. */
+  milkProductIds: Set<number> = new Set(),
 ): GuestAddonGroup[] | null {
   const keys = addonGroupKeysForProduct(db, productId)
   const catIds = addonCategoryIdsForProduct(db, productId)
@@ -406,8 +412,10 @@ function buildAddons(
   const toppings: CatalogTopping[] = addonOptionsForProduct(db, productId, schemeId, uuidByProduct, sellable ?? undefined)
   const meta = new Map([...loadCategoryMeta(db), ...loadGroupMeta(db)])
   // Скрытые галками группы и позиции, которых нет в продаже на точке, гостю не показываем.
-  const usable = filterToppings(toppings, { channel: 'directory', visible, sellable: sellable ?? null })
-    .filter((t) => (t.name || '').trim().length > 0 && meta.get(t.groupKey || 'other')?.active !== false)
+  const usable = withoutMilkProducts(
+    filterToppings(toppings, { channel: 'directory', visible, sellable: sellable ?? null }),
+    milkProductIds,
+  ).filter((t) => (t.name || '').trim().length > 0 && meta.get(t.groupKey || 'other')?.active !== false)
   if (!usable.length) return null
 
   // Фото топпинга — фото связанного товара: так админка правит его в одном месте.
@@ -486,6 +494,7 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
   const visibleGroups = effectiveVisibleGroups(db, Number(p.id))
   const choice = choiceForProduct(db, p.choice_scheme_id != null ? Number(p.choice_scheme_id) : null)
 
+  const milkBlock = buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null, sellable, visibleGroups)
   return {
     ok: true,
     productId: Number(p.id),
@@ -507,7 +516,7 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
       ? Math.max(1, Math.round(Number(p.recipe_seconds) / 60))
       : null,
     volumes: buildVolumes(db, p, sellable),
-    milk: buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null, sellable, visibleGroups),
+    milk: milkBlock,
     choice:
       choice && choice.options.length >= 2
         ? {
@@ -516,6 +525,6 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
             options: choice.options.map((o) => ({ id: Number(o.id), label: o.label, isDefault: !!o.isDefault })),
           }
         : null,
-    addons: buildAddons(db, Number(p.id), addonSchemeId, sellable, storeProducts?.uuids, visibleGroups),
+    addons: buildAddons(db, Number(p.id), addonSchemeId, sellable, storeProducts?.uuids, visibleGroups, milkProductIdsOf(milkBlock?.options ?? [])),
   }
 }

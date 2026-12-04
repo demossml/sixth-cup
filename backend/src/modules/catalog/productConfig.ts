@@ -17,6 +17,7 @@ import type Database from 'better-sqlite3'
 import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from './categoryAddons'
+import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
 import { ensureMilkSchemeSchema, milkForProduct } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
@@ -268,6 +269,8 @@ export function buildProductConfiguration(
   const seenAdditionGroup = new Set<string>()
 
   for (const sku of skus) {
+    /** Товары молочной схемы этого объёма: в добавках они дублироваться не должны. */
+    let milkProductIds = new Set<number>()
     // Группы, отмеченные галками на карточке: null — все группы (легаси).
     const visible = effectiveVisibleGroups(db, sku.id)
     const milkEnabled = isGroupVisible(visible, MILK_GROUP_KEY)
@@ -287,6 +290,7 @@ export function buildProductConfiguration(
       } else {
         // Платное молоко без UUID этой точки касса пробить не сможет.
         if (options.some((o) => o.sendToReceipt && !o.evotorUuid)) errorCodes.add('links')
+        milkProductIds = milkProductIdsOf(options)
         milkBySku[String(sku.id)] = {
           schemeId: Number(sku.milkSchemeId),
           options: options.map((o) => ({
@@ -343,11 +347,14 @@ export function buildProductConfiguration(
         }
       }
       // Опции: отмеченные группы товара, иначе легаси-схема; только продаваемое на точке.
-      const toppings = filterToppings(addonOptionsForProduct(db, sku.id, schemeId, uuidByProduct), {
-        channel: 'devices',
-        visible,
-        uuidByProduct,
-      })
+      const toppings = withoutMilkProducts(
+        filterToppings(addonOptionsForProduct(db, sku.id, schemeId, uuidByProduct), {
+          channel: 'devices',
+          visible,
+          uuidByProduct,
+        }),
+        milkProductIds,
+      )
       if (!toppings.length) {
         addonsBySku[String(sku.id)] = { schemeId, options: [] }
       } else {

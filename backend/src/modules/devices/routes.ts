@@ -11,6 +11,7 @@ import { allowRequest } from '../../lib/rateLimit'
 import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolveAddonsCategoryIds, type CatalogTopping } from '../catalog/addonScheme'
 import { addonOptionsForProduct } from '../catalog/productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
+import { milkProductIdsOf, withoutMilkProducts } from '../catalog/milkDedup'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
@@ -775,7 +776,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         }
         // Только группы в галках и только продаваемые на этой точке опции (касса не рисует серое).
         // Групповые опции товара (связи) главнее легаси-схемы добавок.
-        const toppings = filterToppings(
+        const rawToppings = filterToppings(
           addonOptionsForProduct(db, id, schemeId, uuidByProduct),
           { channel: 'devices', visible, uuidByProduct },
         )
@@ -811,6 +812,8 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           milk = filterMilkOptions(milkForProduct(db, milkSchemeId, uuidByProduct), { visible })
           milkCache.set(milkKey, milk)
         }
+        // Молоко показывается блоком `milk`: те же товары в допах не дублируем.
+        const toppings = withoutMilkProducts(rawToppings, milkProductIdsOf(milk))
         // Обязательный выбор без цены (корица): не товар Эвотор, без uuid/цены; null — блока нет.
         const choiceSchemeId = p.choiceSchemeId != null ? Number(p.choiceSchemeId) : null
         let choice = choiceCache.get(choiceSchemeId)
