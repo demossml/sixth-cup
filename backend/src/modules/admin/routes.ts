@@ -1645,12 +1645,24 @@ export const adminRoutes = new Hono()
                 g.selection_mode AS selectionMode, g.icon_key AS iconKey,
                 g.zero_label AS zeroLabel,
                 g.is_addon AS isAddon, g.min_select AS minSelect, g.max_select AS maxSelect,
-                (SELECT COUNT(*) FROM modifiers m WHERE lower(m.group_key)=g.key AND m.available=1) AS goods
+                (SELECT COUNT(*) FROM modifiers m WHERE lower(m.group_key)=g.key AND m.available=1) AS goods,
+                (SELECT group_concat(m.name, '|||')
+                   FROM (SELECT m2.name FROM modifiers m2
+                          WHERE lower(m2.group_key)=g.key AND m2.available=1
+                          ORDER BY m2.sort_order, m2.id LIMIT 40) m) AS goodsNames
            FROM addon_groups g ORDER BY g.sort_order, g.key`,
       )
         .all()
       // Справочник — единственный источник. Пустая таблица = групп нет (не подставляем константы).
-      return c.json({ groups: rows })
+      const groups = (rows as Array<Record<string, unknown>>).map((row) => {
+        const { goodsNames, ...rest } = row
+        return {
+          ...rest,
+          // Превью состава для карточки товара: имена позиций, которые сейчас попадут в секцию.
+          goodsList: String(goodsNames ?? '').split('|||').filter(Boolean),
+        }
+      })
+      return c.json({ groups })
     } catch {
       /* миграция ещё не применена — отдаём константы */
       return c.json({ groups: ADDON_GROUPS })
@@ -1848,6 +1860,9 @@ export const adminRoutes = new Hono()
     const known = knownAddonGroupKeys(db)
     const groups: string[] = []
     for (const raw of body.groups) {
+      if (String(raw).trim().toLowerCase() === 'milk') {
+        throw bad('Молоко настраивается схемой молока, а не группой добавок', 400)
+      }
       const key = normalizeAddonGroupKey(raw)
       if (known && !known.has(key)) throw bad(`Неизвестная группа добавки: ${raw}`, 400)
       const meta = db.prepare('SELECT is_addon AS isAddon FROM addon_groups WHERE key=?').get(key) as
@@ -1866,13 +1881,12 @@ export const adminRoutes = new Hono()
         .run(JSON.stringify(keys), Date.now(), productId)
       return keys
     })()
-    return c.json({
-      ok: true,
-      cloned: false,
-      groups: saved,
-      options: optionsCount,
-      goods: Object.fromEntries(saved.map((g) => [g, groupGoodsCount(db, g)])),
-    })
+    const goods = Object.fromEntries(saved.map((g) => [g, groupGoodsCount(db, g)]))
+    // Не оставляем владельца с «пустой» секцией без объяснения.
+    const warnings = saved
+      .filter((g) => goods[g] === 0)
+      .map((g) => `В группе «${g}» нет доступных добавок — секция будет пустой`)
+    return c.json({ ok: true, cloned: false, groups: saved, options: optionsCount, goods, warnings })
   })
 
   /** Молоко «из карточки товара»: варианты схемы, тоже с клонированием общей схемы. */

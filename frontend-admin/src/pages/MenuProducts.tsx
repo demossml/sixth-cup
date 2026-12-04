@@ -55,6 +55,8 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups ?? []
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
+  /** Что было при открытии: галки отправляем только если их реально меняли. */
+  const [initialGroups, setInitialGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
   /** Платные позиции добавок и молока — товары каталога (для селектов в карточке). */
   const addonProducts = useMemo(
     () => products.map((p) => ({ id: p.id, name: p.name, price: p.price })),
@@ -92,7 +94,9 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     setClearMedia(false)
     setGroupId(draft?.groupId ?? null)
     setVolumePrices(Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])))
-    setVisibleGroups(parseVisibleGroups(draft?.visibleAddonGroups))
+    const initialGroups = parseVisibleGroups(draft?.visibleAddonGroups)
+    setVisibleGroups(initialGroups)
+    setInitialGroups(initialGroups)
     // Размеры берём из уже загруженного списка: они обычные товары этой же группы.
     setVariants(
       draft?.groupId
@@ -195,6 +199,11 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
   const setMedia = <K extends keyof Draft>(k: K, v: Draft[K]) => { setMediaDirty(true); set(k, v) }
 
   /** Тело сохранения: медиа отправляем только если пользователь его реально менял. */
+  /** Галки групп изменились — основная кнопка «Сохранить» отправляет их вместе с товаром. */
+  const groupsChanged = JSON.stringify(visibleGroups) !== JSON.stringify(initialGroups)
+  const withGroups = (body: Record<string, unknown>): Record<string, unknown> => (
+    groupsChanged ? { ...body, visibleAddonGroups: visibleGroups } : body
+  )
   const withMedia = (body: Record<string, unknown>): Record<string, unknown> => {
     if (!mediaDirty) return body
     return {
@@ -220,7 +229,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       try {
         const r = await api<{ id: number }>('/product-groups', {
           method: 'POST',
-          body: withMedia({
+          body: withGroups(withMedia({
             id: groupId ?? undefined,
             name: d.name.trim(), icon: d.icon || 'Coffee', description: d.description || null,
             categoryId: d.categoryId ?? null, sortOrder: d.sortOrder ?? 0,
@@ -239,7 +248,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
               sizeValue: v.sizeValue ?? null, sizeUnit: v.sizeValue ? v.sizeUnit : null,
               available: v.available,
             })),
-          }),
+          })),
         })
         setGroupId(r.id)
         toast.push(groupId ? 'Размеры сохранены' : 'Товар создан с размерами')
@@ -255,7 +264,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       // POST /products rewrites the whole row, so every field is sent back (unchanged ones keep their value).
       const r = await api<{ id: number }>('/products', {
         method: 'POST',
-        body: withMedia({
+        body: withGroups(withMedia({
           id: d.id, expectedUpdatedAt: d.id ? (d.updatedAt ?? null) : undefined, name: d.name.trim(), price: d.price, icon: d.icon || 'Coffee', available: !!d.available,
           description: d.description || null, categoryId: d.categoryId ?? null,
           // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
@@ -270,7 +279,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           isPopular: !!d.isPopular, badge: d.badge ?? null,
           tax: d.tax || undefined, measure: d.measure || undefined, costPriceKopecks: d.costPriceKopecks ?? undefined,
           seasonStartAt: d.seasonStartAt ?? null, seasonEndAt: d.seasonEndAt ?? null, evotorExtraJson: d.evotorExtraJson ?? null,
-        }),
+        })),
       })
       await api(`/products/${r.id}/stores`, { method: 'PUT', body: { storeUuids: d.storeUuids } })
       toast.push(d.id ? 'Товар сохранён' : 'Товар создан')
@@ -473,6 +482,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         productId={d.id}
         groups={optionGroups}
         selected={visibleGroups ?? []}
+        onChange={setVisibleGroups}
         onSaved={onSaved}
       />
       <details className="mb-3 rounded-xl border border-line px-3 py-2">

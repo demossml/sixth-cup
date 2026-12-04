@@ -21,6 +21,8 @@ export type AddonGroup = {
   minSelect?: number
   /** Максимум разных добавок из группы. */
   maxSelect?: number
+  /** Превью состава: имена позиций, которые попадут в секцию. */
+  goodsList?: string[]
 }
 
 /** Fallback до ответа `/admin/addon-groups/all`: те же ключи, что отдаёт backend. */

@@ -314,6 +314,61 @@ describe('товар ссылается на группу, а не копиру�
   })
 })
 
+describe('один save групп и предупреждения', () => {
+  const mkMod = async (name: string, price: number, groupKey: string) => {
+    const r = await adm('POST', '/modifiers', { name: `${name}-${T}`, price, groupKey, available: true })
+    expect(r.s).toBe(200)
+    return r.j as { id: number; productId?: number | null }
+  }
+
+  it('POST /products с галками создаёт связи — состав сразу из группы', async () => {
+    const mod = await mkMod('Сироп-save', 40, 'syrup')
+    if (mod.productId) link(Number(mod.productId), `u-save-${mod.id}`)
+    const drinkId = await mkProduct('Сейв-напиток')
+
+    // Имитируем «одну кнопку Сохранить»: галки уходят вместе с товаром.
+    const r = await adm('POST', '/products', {
+      id: drinkId, name: `Сейв-напиток-${T}`, price: 250, icon: 'Coffee', available: true,
+      visibleAddonGroups: ['syrup'],
+    })
+    expect(r.s).toBe(200)
+
+    const links = db.prepare('SELECT group_key AS k FROM product_addon_groups WHERE product_id=?').all(drinkId) as { k: string }[]
+    expect(links.map((l) => l.k)).toEqual(['syrup'])
+
+    const cfg = await configuration(drinkId)
+    const opts = cfg.additions.byProductId[String(drinkId)].options as any[]
+    expect(opts.map((o) => o.groupKey)).toContain('syrup')
+    expect(opts.map((o) => o.name)).toContain(`Сироп-save-${T}`)
+  })
+
+  it('молоко нельзя привязать как группу добавок', async () => {
+    const drinkId = await mkProduct('Молоко-гард')
+    const r = await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['milk'] })
+    expect(r.s).toBe(400)
+    expect(String(r.j.error ?? '')).toMatch(/схемой молока/)
+  })
+
+  it('пустая группа даёт предупреждение, а не тихую пустоту', async () => {
+    const created = await adm('POST', '/addon-groups', { label: `Пустая-${T}`, key: `empty_${T}` })
+    expect(created.s).toBe(201)
+    const drinkId = await mkProduct('Пустая-секция')
+    const r = await adm('POST', `/products/${drinkId}/option-groups`, { groups: [`empty_${T}`] })
+    expect(r.s).toBe(200)
+    expect(r.j.goods[`empty_${T}`]).toBe(0)
+    expect(r.j.warnings.join(' ')).toMatch(/нет доступных добавок/)
+  })
+
+  it('справочник отдаёт превью состава группы', async () => {
+    const mod = await mkMod('Сироп-превью', 40, 'syrup')
+    expect(mod.id).toBeGreaterThan(0)
+    const groups = (await adm('GET', '/addon-groups/all')).j.groups as any[]
+    const syrup = groups.find((g) => g.key === 'syrup')
+    expect(Array.isArray(syrup.goodsList)).toBe(true)
+    expect(syrup.goodsList.join(' ')).toContain(`Сироп-превью-${T}`)
+  })
+})
+
 describe('группы добавок: создание и удаление владельцем', () => {
   it('создаёт группу с ключом из названия и принимает её в опциях', async () => {
     const created = await adm('POST', '/addon-groups', { label: `Топпинги-${T}` })

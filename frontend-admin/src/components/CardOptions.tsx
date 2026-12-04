@@ -20,11 +20,13 @@ type AddonProduct = { id: number; name: string; price: number }
  * перечислять позиции не нужно.
  */
 export function GroupsEditor({
-  productId, groups, selected, onSaved,
+  productId, groups, selected, onChange, onSaved,
 }: {
   productId: number | undefined
   groups: AddonGroup[]
   selected: string[]
+  /** Родитель держит те же галки: основная кнопка «Сохранить» тоже их применяет. */
+  onChange?: (groups: string[]) => void
   onSaved: () => void
 }) {
   const toast = useToast()
@@ -32,11 +34,17 @@ export function GroupsEditor({
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [warnings, setWarnings] = useState<string[]>([])
+  const [openPreview, setOpenPreview] = useState<string | null>(null)
 
   useEffect(() => { setPicked(selected); setDirty(false) }, [selected])
 
   const toggle = (key: string) => {
-    setPicked((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]))
+    setPicked((list) => {
+      const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key]
+      onChange?.(next)
+      return next
+    })
     setDirty(true)
   }
 
@@ -44,10 +52,11 @@ export function GroupsEditor({
     if (!productId) { setErr('Сначала сохраните товар — потом группы'); return }
     setBusy(true); setErr('')
     try {
-      const res = await api<{ cloned: boolean; options: number }>(`/products/${productId}/option-groups`, {
+      const res = await api<{ cloned: boolean; options: number; warnings?: string[] }>(`/products/${productId}/option-groups`, {
         method: 'POST',
         body: { groups: picked },
       })
+      setWarnings(res.warnings ?? [])
       toast.push(
         res.cloned
           ? `Сохранено в копии схемы: ${res.options} поз.`
@@ -68,6 +77,14 @@ export function GroupsEditor({
         Здесь показываются только группы с признаком «используется как добавка».
       </p>
       {err && <ErrorBox message={err} />}
+      {picked.length > 0 && picked.every((k) => Number(groups.find((g) => g.key === k)?.goods ?? 0) === 0) && (
+        <p className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">
+          В отмеченных группах нет добавок — на кассе и в приложении секции будут пустыми.
+        </p>
+      )}
+      {warnings.map((w) => (
+        <p key={w} className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">{w}</p>
+      ))}
       {!groups.length && (
         <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы → Группы добавок».</p>
       )}
@@ -94,11 +111,28 @@ export function GroupsEditor({
                   </span>
                 )}
               />
-              {g.zeroLabel ? <span className="shrink-0 text-[11px] text-ink-tertiary">zero: «{g.zeroLabel}»</span> : null}
+              <div className="flex shrink-0 items-center gap-2">
+                {g.zeroLabel ? <span className="text-[11px] text-ink-tertiary">zero: «{g.zeroLabel}»</span> : null}
+                {goods > 0 ? (
+                  <button
+                    type="button"
+                    className="text-[11px] underline text-ink-secondary"
+                    onClick={() => setOpenPreview(openPreview === g.key ? null : g.key)}
+                  >
+                    {openPreview === g.key ? 'скрыть' : 'состав'}
+                  </button>
+                ) : null}
+              </div>
             </div>
           )
         })}
       </div>
+      {openPreview ? (
+        <div className="mt-1 rounded-lg border border-line px-2 py-1.5 text-[12px] text-ink-secondary">
+          <span className="font-medium text-ink">{groups.find((g) => g.key === openPreview)?.label}: </span>
+          {(groups.find((g) => g.key === openPreview)?.goodsList ?? []).join(', ') || 'позиций нет'}
+        </div>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>
           Сохранить группы
