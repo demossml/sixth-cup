@@ -9,6 +9,7 @@
 import type Database from 'better-sqlite3'
 import { buildCatalogToppings, type CatalogTopping } from './addonScheme'
 import { groupCatalogToppings } from './groupOptions'
+import { addonCategoryIdsForProduct, categoryAddonToppings } from './categoryAddons'
 import { cardProductIds } from './privateScheme'
 
 /** Ключи групп товара в порядке отображения (только существующие и включённые группы). */
@@ -75,8 +76,13 @@ export function addonOptionsForProduct(
   /** PWA: товары, продаваемые на точке (используется вместо глобального `available`). */
   availableProductIds?: ReadonlySet<number>,
 ): CatalogTopping[] {
+  // 1) Галки «настоящих» групп каталога: опции = товары этих групп.
+  const categoryIds = addonCategoryIdsForProduct(db, productId)
+  if (categoryIds.length) return categoryAddonToppings(db, categoryIds, uuidByProduct, availableProductIds)
+  // 2) Совместимость: старые галки справочника добавок.
   const keys = addonGroupKeysForProduct(db, productId)
   if (keys.length) return groupCatalogToppings(db, keys, uuidByProduct, availableProductIds)
+  // 3) Легаси-схемы старых карточек.
   if (schemeId == null) return []
   return buildCatalogToppings(db, schemeId, uuidByProduct, undefined, availableProductIds)
 }

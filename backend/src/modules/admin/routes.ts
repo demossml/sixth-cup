@@ -82,6 +82,12 @@ import {
 } from '../catalog/addonScheme'
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
+import {
+  addonCategoryIdsForProduct,
+  categoryGoodsCount,
+  categoryGoodsList,
+  setAddonCategoryIds,
+} from '../catalog/categoryAddons'
 import { groupGoodsCount, optionsFromGroups } from '../catalog/groupOptions'
 import { getMilkScheme, saveMilkScheme as saveMilkSchemeInline } from '../catalog/milkScheme'
 import { db } from '../../db'
@@ -1124,6 +1130,8 @@ export const adminRoutes = new Hono()
      * undefined — не трогать, null — все группы (легаси), массив — только эти ключи.
      */
     visibleAddonGroups: z.array(z.string().min(1).max(32)).max(20).nullable().optional(),
+    /** Допы из «настоящих» групп каталога (categories): id отмеченных групп карточки. */
+    addonCategoryIds: z.array(z.number().int().positive()).max(50).optional(),
     /** Цены объёмов для этого товара: itemId — объём из назначенной схемы. */
     volumePrices: z
       .array(z.object({ itemId: z.number().int().positive(), price: z.number().int().min(0) }))
@@ -1271,6 +1279,10 @@ export const adminRoutes = new Hono()
         ? p.volumeSchemeId
         : ((db.prepare('SELECT volume_scheme_id AS id FROM products WHERE id=?').get(productId) as { id: number | null } | undefined)?.id ?? null)
     saveProductVolumePrices(db, productId, volumeSchemeId, p.volumePrices)
+    // Допы-группы каталога: связи на все размеры карточки.
+    if (p.addonCategoryIds !== undefined) {
+      setAddonCategoryIds(db, productId, p.addonCategoryIds)
+    }
     // Галки групп — это связи: JSON оставляем для старых сборок, но канон — product_addon_groups.
     if (p.visibleAddonGroups !== undefined) {
       const keys = (validateVisibleGroups(db, p.visibleAddonGroups).groups ?? []).filter((k) => k !== 'milk')
@@ -1359,6 +1371,8 @@ export const adminRoutes = new Hono()
      * undefined — не трогать, null — все группы.
      */
     visibleAddonGroups: z.array(z.string().min(1).max(32)).max(20).nullable().optional(),
+    /** Допы из групп каталога: id отмеченных групп, раскладываются на все размеры. */
+    addonCategoryIds: z.array(z.number().int().positive()).max(50).optional(),
     volumePrices: z.array(z.object({ itemId: z.number().int().positive(), price: z.number().int().min(0) })).max(20).optional(),
     countsAsCup: z.boolean().optional(),
     freeEligible: z.boolean().optional(),
@@ -1478,6 +1492,9 @@ export const adminRoutes = new Hono()
         saveProductVolumePrices(db, Number(v.id), p.volumeSchemeId ?? null, p.volumePrices)
         if (p.visibleAddonGroups !== undefined) {
           setAddonGroupKeys(db, Number(v.id), (validateVisibleGroups(db, p.visibleAddonGroups).groups ?? []).filter((k) => k !== 'milk'))
+        }
+        if (p.addonCategoryIds !== undefined) {
+          setAddonCategoryIds(db, Number(v.id), p.addonCategoryIds)
         }
         kept.push(v.id)
       } else {
@@ -1840,6 +1857,68 @@ export const adminRoutes = new Hono()
       if (Array.isArray(parsed)) for (const k of parsed) if (String(k) !== 'milk') legacy.push(String(k))
     } catch { /* битый JSON — считаем, что галок нет */ }
     return c.json({ groups: linked.length ? linked : legacy })
+  })
+
+  /**
+   * Допы из «настоящих» групп каталога: список групп для карточки.
+   * Своя группа товара не предлагается — товар не может быть допом сам себе.
+   */
+  .get('/products/:id/addon-categories', (c) => {
+    const productId = Number(c.req.param('id'))
+    const product = db.prepare('SELECT id, category_id AS categoryId FROM products WHERE id=?').get(productId) as
+      | { id: number; categoryId: number | null }
+      | undefined
+    if (!product) throw bad('Товар не найден', 404)
+    const categories = (db.prepare('SELECT id, name, sort_order AS sortOrder FROM categories ORDER BY sort_order, id').all() as
+      { id: number; name: string; sortOrder: number }[])
+      .filter((cat) => Number(cat.id) !== Number(product.categoryId ?? -1))
+      .map((cat) => ({
+        id: Number(cat.id),
+        name: String(cat.name),
+        sortOrder: Number(cat.sortOrder) || 0,
+        count: categoryGoodsCount(db, Number(cat.id)),
+        goodsList: categoryGoodsList(db, Number(cat.id)),
+      }))
+    return c.json({
+      ownCategoryId: product.categoryId != null ? Number(product.categoryId) : null,
+      selected: addonCategoryIdsForProduct(db, productId),
+      categories,
+    })
+  })
+
+  /**
+   * Сохранить галки доп-групп карточки. Группа — `categories`, состав — её товары.
+   * Связи пишутся на все размеры карточки; своя группа товара запрещена.
+   */
+  .post('/products/:id/addon-categories', zValidator('json', z.object({
+    categories: z.array(z.number().int().positive()).max(50),
+  })), (c) => {
+    const productId = Number(c.req.param('id'))
+    const body = c.req.valid('json')
+    const product = db.prepare('SELECT id, category_id AS categoryId FROM products WHERE id=?').get(productId) as
+      | { id: number; categoryId: number | null }
+      | undefined
+    if (!product) throw bad('Товар не найден', 404)
+    const own = product.categoryId != null ? Number(product.categoryId) : null
+    const categories: number[] = []
+    for (const raw of body.categories) {
+      const id = Number(raw)
+      if (own != null && id === own) {
+        throw bad('Группа, в которой лежит товар, не может быть его допом', 400)
+      }
+      const exists = db.prepare('SELECT 1 FROM categories WHERE id=?').get(id)
+      if (!exists) throw bad(`Группа ${id} не найдена`, 400)
+      if (!categories.includes(id)) categories.push(id)
+    }
+    const saved = setAddonCategoryIds(db, productId, categories)
+    const counts = Object.fromEntries(saved.map((id) => [id, categoryGoodsCount(db, id)]))
+    const warnings = saved
+      .filter((id) => Number(counts[id]) === 0)
+      .map((id) => {
+        const name = (db.prepare('SELECT name FROM categories WHERE id=?').get(id) as { name: string } | undefined)?.name ?? String(id)
+        return `В группе «${name}» нет товаров в продаже — секция будет пустой`
+      })
+    return c.json({ ok: true, categories: saved, counts, warnings })
   })
 
   /**

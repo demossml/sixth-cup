@@ -13,6 +13,7 @@
 import type Database from 'better-sqlite3'
 import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
 import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
+import { addonCategoryIdsForProduct } from './categoryAddons'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings } from './visibleAddonGroups'
@@ -321,6 +322,27 @@ type GroupMeta = {
   active: boolean
 }
 
+/**
+ * Подписи групп каталога (`categories`): когда допы приходят из «настоящих» групп,
+ * `groupKey` опции = id группы, а подпись/порядок нужно взять из самой группы.
+ */
+function loadCategoryMeta(db: Database.Database): Map<string, GroupMeta> {
+  try {
+    const rows = db.prepare(
+      `SELECT id, name, sort_order AS sort FROM categories WHERE available=1`,
+    ).all() as { id: number; name: string; sort: number }[]
+    return new Map(rows.map((r) => [String(r.id), {
+      label: String(r.name),
+      sort: Number(r.sort) || 0,
+      selectionMode: 'multiple' as const,
+      iconKey: 'Coffee',
+      active: true,
+    }]))
+  } catch {
+    return new Map()
+  }
+}
+
 /** Подписи, порядок и поведение групп из админки; неизвестный ключ — фолбэк на константы. */
 function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
   try {
@@ -358,9 +380,10 @@ function buildAddons(
   visible: Set<string> | null = null,
 ): GuestAddonGroup[] | null {
   const keys = addonGroupKeysForProduct(db, productId)
-  if (schemeId == null && !keys.length) return null
+  const catIds = addonCategoryIdsForProduct(db, productId)
+  if (schemeId == null && !keys.length && !catIds.length) return null
   const toppings: CatalogTopping[] = addonOptionsForProduct(db, productId, schemeId, uuidByProduct, sellable ?? undefined)
-  const meta = loadGroupMeta(db)
+  const meta = new Map([...loadCategoryMeta(db), ...loadGroupMeta(db)])
   // Скрытые галками группы и позиции, которых нет в продаже на точке, гостю не показываем.
   const usable = filterToppings(toppings, { channel: 'directory', visible, sellable: sellable ?? null })
     .filter((t) => (t.name || '').trim().length > 0 && meta.get(t.groupKey || 'other')?.active !== false)

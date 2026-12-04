@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
+import { useApi } from '../api/useApi'
 import type { MilkVariant } from '../api/types'
 import type { AddonGroup } from '../lib/addonScheme'
 import { Button, Check, ErrorBox, Field, Input, Select, useToast } from '../ui/kit'
@@ -15,33 +16,38 @@ import { Button, Check, ErrorBox, Field, Input, Select, useToast } from '../ui/k
 type AddonProduct = { id: number; name: string; price: number }
 
 /**
- * Галки групп: «Сиропы» = все сиропы справочника, «Топпинги» = все топпинги.
- * Состав схемы собирает сервер из реальных добавок группы, поэтому руками
- * перечислять позиции не нужно.
+ * Допы из «настоящих» групп каталога: группа = «Каталог → Группы», состав — её товары.
+ * Своя группа товара в списке не показывается.
  */
-export function GroupsEditor({
-  productId, groups, selected, onChange, onSaved,
+type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[] }
+
+export function CategoryPicker({
+  productId, selected, onChange, onSaved,
 }: {
   productId: number | undefined
-  groups: AddonGroup[]
-  selected: string[]
-  /** Родитель держит те же галки: основная кнопка «Сохранить» тоже их применяет. */
-  onChange?: (groups: string[]) => void
+  selected: number[]
+  onChange?: (ids: number[]) => void
   onSaved: () => void
 }) {
   const toast = useToast()
-  const [picked, setPicked] = useState<string[]>(selected)
+  const { data, error, loading, reload } = useApi<{
+    ownCategoryId: number | null
+    selected: number[]
+    categories: CategoryChoice[]
+  }>(productId ? `/products/${productId}/addon-categories` : null)
+  const [picked, setPicked] = useState<number[]>(selected)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
-  const [openPreview, setOpenPreview] = useState<string | null>(null)
+  const [openPreview, setOpenPreview] = useState<number | null>(null)
 
   useEffect(() => { setPicked(selected); setDirty(false) }, [selected])
+  useEffect(() => { if (data) setPicked(data.selected ?? []) }, [data])
 
-  const toggle = (key: string) => {
+  const toggle = (id: number) => {
     setPicked((list) => {
-      const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key]
+      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
       onChange?.(next)
       return next
     })
@@ -52,95 +58,74 @@ export function GroupsEditor({
     if (!productId) { setErr('Сначала сохраните товар — потом группы'); return }
     setBusy(true); setErr('')
     try {
-      const res = await api<{ cloned: boolean; options: number; warnings?: string[] }>(`/products/${productId}/option-groups`, {
+      const res = await api<{ categories: number[]; warnings?: string[] }>(`/products/${productId}/addon-categories`, {
         method: 'POST',
-        body: { groups: picked },
+        body: { categories: picked },
       })
       setWarnings(res.warnings ?? [])
-      toast.push(
-        res.cloned
-          ? `Сохранено в копии схемы: ${res.options} поз.`
-          : `Группы сохранены: ${res.options} поз.`,
-      )
+      toast.push('Допы сохранены')
       setDirty(false)
+      reload()
       onSaved()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось сохранить группы') } finally { setBusy(false) }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось сохранить допы') } finally { setBusy(false) }
   }
 
+  const categories = data?.categories ?? []
   return (
     <div className="mb-3 rounded-xl border border-line p-3">
-      <div className="text-[15px] font-semibold">Дополнительные группы для этого товара</div>
+      <div className="text-[15px] font-semibold">Допы: группы товаров</div>
       <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
-        Товар <b>ссылается</b> на группы — их состав не копируется. Добавили или убрали позицию в группе —
-        это сразу видно во всех товарах, где группа отмечена, без повторного сохранения карточки.
-        Порядок, обязательность, «максимум разных» и «без …» задаются в «Каталог → Группы → Группы добавок».
-        Здесь показываются только группы с признаком «используется как добавка».
+        Группы — те же, что в «Каталог → Группы». Отметили группу → <b>все её товары</b> станут допами
+        к этому товару на кассе и в приложении. Группа, в которой лежит сам товар, в списке не показывается.
       </p>
+      {loading && !data ? <p className="py-2 text-[13px] text-ink-secondary">Загружаем группы…</p> : null}
+      {error ? <ErrorBox message={error} /> : null}
       {err && <ErrorBox message={err} />}
-      {picked.length > 0 && picked.every((k) => Number(groups.find((g) => g.key === k)?.goods ?? 0) === 0) && (
-        <p className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">
-          В отмеченных группах нет добавок — на кассе и в приложении секции будут пустыми.
-        </p>
-      )}
       {warnings.map((w) => (
         <p key={w} className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">{w}</p>
       ))}
-      {!groups.length && (
-        <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы → Группы добавок».</p>
-      )}
+      {!productId ? <p className="py-2 text-[13px] text-ink-secondary">Сначала сохраните товар.</p> : null}
+      {!loading && data && !categories.length ? (
+        <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы».</p>
+      ) : null}
       <div className="space-y-1">
-        {[...groups]
-          .filter((g) => g.isAddon === undefined || Number(g.isAddon) !== 0)
-          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-          .map((g) => {
-          const goods = Number(g.goods ?? 0)
-          return (
-            <div key={g.key} className="flex items-start justify-between gap-3 rounded-lg px-1 py-1.5 hover:bg-canvas">
+        {[...categories]
+          .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+          .map((c) => (
+            <div key={c.id} className="flex items-start justify-between gap-3 rounded-lg px-1 py-1.5 hover:bg-canvas">
               <Check
-                checked={goods > 0 && picked.includes(g.key)}
-                onChange={() => (goods > 0 ? toggle(g.key) : undefined)}
+                checked={picked.includes(c.id)}
+                onChange={() => toggle(c.id)}
                 label={(
                   <span>
-                    {g.label}
+                    {c.name}
                     <span className="ml-2 text-[12px] text-ink-secondary">
-                      {goods > 0 ? `${goods} шт.` : 'нет добавок в группе'}
+                      {c.count > 0 ? `${c.count} тов.` : 'нет товаров'}
                     </span>
-                    {Number(g.minSelect ?? 0) > 0 ? <span className="ml-1 text-[12px] text-warn">обязательно</span> : null}
-                    {Number(g.maxSelect ?? 0) > 1 ? <span className="ml-1 text-[12px] text-ink-secondary">до {g.maxSelect}</span> : null}
-                    {g.active ? null : <span className="ml-1 text-[12px] text-warn">(группа выключена)</span>}
                   </span>
                 )}
               />
-              <div className="flex shrink-0 items-center gap-2">
-                {g.zeroLabel ? <span className="text-[11px] text-ink-tertiary">zero: «{g.zeroLabel}»</span> : null}
-                {goods > 0 ? (
-                  <button
-                    type="button"
-                    className="text-[11px] underline text-ink-secondary"
-                    onClick={() => setOpenPreview(openPreview === g.key ? null : g.key)}
-                  >
-                    {openPreview === g.key ? 'скрыть' : 'состав'}
-                  </button>
-                ) : null}
-              </div>
+              {c.count > 0 ? (
+                <button
+                  type="button"
+                  className="text-[11px] underline text-ink-secondary shrink-0"
+                  onClick={() => setOpenPreview(openPreview === c.id ? null : c.id)}
+                >
+                  {openPreview === c.id ? 'скрыть' : 'состав'}
+                </button>
+              ) : null}
             </div>
-          )
-        })}
+          ))}
       </div>
       {openPreview ? (
         <div className="mt-1 rounded-lg border border-line px-2 py-1.5 text-[12px] text-ink-secondary">
-          <span className="font-medium text-ink">{groups.find((g) => g.key === openPreview)?.label}: </span>
-          {(groups.find((g) => g.key === openPreview)?.goodsList ?? []).join(', ') || 'позиций нет'}
+          <span className="font-medium text-ink">{categories.find((c) => c.id === openPreview)?.name}: </span>
+          {(categories.find((c) => c.id === openPreview)?.goodsList ?? []).join(', ') || 'товаров нет'}
         </div>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>
-          Сохранить группы
-        </Button>
-        {!productId && <span className="text-[12px] text-ink-secondary">Сначала сохраните товар</span>}
-        <span className="text-[12px] text-ink-secondary">
-          Отмечено групп: {picked.length}
-        </span>
+        <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>Сохранить допы</Button>
+        <span className="text-[12px] text-ink-secondary">Отмечено групп: {picked.length}</span>
       </div>
     </div>
   )

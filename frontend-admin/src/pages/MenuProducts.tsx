@@ -10,7 +10,7 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import { schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
-import { GroupsEditor, MilkEditor } from '../components/CardOptions'
+import { CategoryPicker, MilkEditor } from '../components/CardOptions'
 import { parseVisibleGroups, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
@@ -57,6 +57,8 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
   /** Что было при открытии: галки отправляем только если их реально меняли. */
   const [initialGroups, setInitialGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
+  /** id групп каталога, отмеченных как допы (null — ещё не загружены). */
+  const [addonCategories, setAddonCategories] = useState<number[] | null>(null)
   /** Платные позиции добавок и молока — товары каталога (для селектов в карточке). */
   const addonProducts = useMemo(
     () => products.map((p) => ({ id: p.id, name: p.name, price: p.price })),
@@ -201,9 +203,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
   /** Тело сохранения: медиа отправляем только если пользователь его реально менял. */
   /** Галки групп изменились — основная кнопка «Сохранить» отправляет их вместе с товаром. */
   const groupsChanged = JSON.stringify(visibleGroups) !== JSON.stringify(initialGroups)
-  const withGroups = (body: Record<string, unknown>): Record<string, unknown> => (
-    groupsChanged ? { ...body, visibleAddonGroups: visibleGroups } : body
-  )
+  const withGroups = (body: Record<string, unknown>): Record<string, unknown> => {
+    const withCats = addonCategories ? { addonCategoryIds: addonCategories } : {}
+    return groupsChanged
+      ? { ...body, ...withCats, visibleAddonGroups: visibleGroups }
+      : { ...body, ...withCats }
+  }
   const withMedia = (body: Record<string, unknown>): Record<string, unknown> => {
     if (!mediaDirty) return body
     return {
@@ -478,11 +483,10 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         </Field>
       )}
       </details>
-      <GroupsEditor
+      <CategoryPicker
         productId={d.id}
-        groups={optionGroups}
-        selected={visibleGroups ?? []}
-        onChange={setVisibleGroups}
+        selected={addonCategories ?? []}
+        onChange={setAddonCategories}
         onSaved={onSaved}
       />
       <details className="mb-3 rounded-xl border border-line px-3 py-2">

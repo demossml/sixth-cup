@@ -1,0 +1,121 @@
+/**
+ * Допы из «настоящих» групп каталога: группа = `categories`, товар в группе = `products.category_id`.
+ *
+ * Карточка хранит галки чужих групп (`product_addon_categories`), а состав секций читается
+ * из самих групп в момент запроса: правка группы сразу видна всем товарам, копий нет.
+ */
+import type Database from 'better-sqlite3'
+import type { CatalogTopping } from './addonScheme'
+import { cardProductIds } from './privateScheme'
+
+/** id групп, отмеченных у товара (только существующие группы). */
+export function addonCategoryIdsForProduct(db: Database.Database, productId: number): number[] {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT l.category_id AS id
+           FROM product_addon_categories l
+           JOIN categories c ON c.id = l.category_id
+          WHERE l.product_id = ?
+          ORDER BY l.sort_order, c.sort_order, c.id`,
+      )
+      .all(productId) as { id: number }[]
+    return rows.map((r) => Number(r.id))
+  } catch {
+    return []
+  }
+}
+
+/** Сохранить галки групп карточки: связи пишутся на все размеры (SKU) этой карточки. */
+export function setAddonCategoryIds(db: Database.Database, productId: number, ids: number[]): number[] {
+  const row = db.prepare('SELECT group_id AS groupId FROM products WHERE id=?').get(productId) as
+    | { groupId: number | null }
+    | undefined
+  const targets = cardProductIds(db, productId, row?.groupId ?? null)
+  const now = Date.now()
+  const unique = [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+  const del = db.prepare('DELETE FROM product_addon_categories WHERE product_id=?')
+  const ins = db.prepare(
+    `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at)
+     VALUES(?,?,?,?)`,
+  )
+  db.transaction(() => {
+    for (const id of targets) {
+      del.run(id)
+      unique.forEach((catId, idx) => ins.run(id, catId, idx, now))
+    }
+  })()
+  return unique
+}
+
+/** Сколько товаров в группе можно продать как допы (для подписи «12 товаров»). */
+export function categoryGoodsCount(db: Database.Database, categoryId: number): number {
+  const row = db
+    .prepare('SELECT COUNT(*) AS n FROM products WHERE category_id=? AND COALESCE(is_group,0)=0 AND available=1')
+    .get(categoryId) as { n: number } | undefined
+  return Number(row?.n ?? 0)
+}
+
+/** Превью состава группы — имена товаров, которые попадут в допы. */
+export function categoryGoodsList(db: Database.Database, categoryId: number, limit = 40): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT name FROM products
+          WHERE category_id=? AND COALESCE(is_group,0)=0 AND available=1
+          ORDER BY sort_order, id LIMIT ?`,
+      )
+      .all(categoryId, limit) as { name: string }[]
+  ).map((r) => String(r.name))
+}
+
+/**
+ * Опции из отмеченных групп: все товары этих групп, доступные к продаже.
+ * `groupKey` = id группы (строка), id опции детерминирован — корзина и чек ссылаются стабильно.
+ */
+export function categoryAddonToppings(
+  db: Database.Database,
+  categoryIds: number[],
+  uuidByProduct: Map<number, string> = new Map(),
+  availableProductIds?: ReadonlySet<number>,
+): CatalogTopping[] {
+  if (!categoryIds.length) return []
+  const placeholders = categoryIds.map(() => '?').join(',')
+  const rows = db
+    .prepare(
+      `SELECT id, name, price, available, category_id AS categoryId
+         FROM products
+        WHERE category_id IN (${placeholders}) AND COALESCE(is_group,0)=0
+        ORDER BY category_id, sort_order, id`,
+    )
+    .all(...categoryIds) as { id: number; name: string; price: number; available: number; categoryId: number }[]
+
+  const out: CatalogTopping[] = []
+  for (const p of rows) {
+    const id = Number(p.id)
+    const availability = availableProductIds
+      ? availableProductIds.has(id)
+      : Number(p.available) !== 0
+    if (!availability) continue
+    const price = Number(p.price) || 0
+    const uuid = uuidByProduct.get(id) ?? null
+    const paid = price > 0
+    const available = paid ? uuid != null : true
+    out.push({
+      id: -(3_000_000 + id),
+      productId: id,
+      name: String(p.name),
+      price,
+      priceRub: price,
+      groupKey: String(p.categoryId),
+      evotorUuid: uuid,
+      required: false,
+      maxCount: 1,
+      isDefault: false,
+      zeroOption: false,
+      available,
+      notReadyReason: available ? null : paid && uuid == null ? 'no_evotor_uuid' : 'unavailable',
+    })
+  }
+  return out
+}
