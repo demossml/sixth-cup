@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Archive, Download, Plus, Pencil } from 'lucide-react'
 import { api, download, uploadFile } from '../api/client'
 import { useApi } from '../api/useApi'
-import type { BulkPlan, Category, ChoiceScheme, EvotorStore, MilkScheme, Product, Scheme, VolumeScheme } from '../api/types'
+import type { BulkPlan, Category, ChoiceScheme, EvotorStore, MilkScheme, Product, Scheme } from '../api/types'
 import { useSyncStores } from '../api/useStores'
 import { FIELD_LABEL, filterProducts, showChangeValue, sortProducts, syncState, tabCounts } from '../lib/menu'
 import type { MenuTab, SortKey } from '../lib/menu'
@@ -32,9 +32,9 @@ type Draft = Partial<Product> & { name: string; price: number; storeUuids: strin
 type VariantDraft = { id?: number; label: string; price: number; sizeValue: number | null; sizeUnit: 'g' | 'ml'; available: boolean }
 
 /* ───────── single product drawer ───────── */
-function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchemes, choiceSchemes, volumeSchemes, stores, products }: {
+function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchemes, choiceSchemes, stores, products }: {
   draft: Draft | null; onClose: () => void; onSaved: () => void; categories: Category[]; schemes: Scheme[]
-  milkSchemes: MilkScheme[]; choiceSchemes: ChoiceScheme[]; volumeSchemes: VolumeScheme[]; stores: EvotorStore[]; products: Product[]
+  milkSchemes: MilkScheme[]; choiceSchemes: ChoiceScheme[]; stores: EvotorStore[]; products: Product[]
 }) {
   const [d, setD] = useState<Draft | null>(draft)
   const [busy, setBusy] = useState(false)
@@ -72,12 +72,6 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
       isFree: v.isFree, sendToReceipt: v.sendToReceipt, active: v.active,
     }))
   }, [d?.milkSchemeId, milkSchemes])
-  // Цены объёмов: схема — шаблон, цена каждого объёма живёт в карточке товара.
-  const [volumePrices, setVolumePrices] = useState<Record<number, number>>(
-    Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])),
-  )
-  const activeVolumeScheme = d?.volumeSchemeId != null ? volumeSchemes.find((s) => s.id === d.volumeSchemeId) ?? null : null
-  const volumeSchemeItems = (activeVolumeScheme?.items ?? []).filter((it) => it.active)
   const [variants, setVariants] = useState<VariantDraft[] | null>(null)
   const toast = useToast()
   // re-seed when a different product is opened
@@ -95,7 +89,6 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     setMediaDirty(false)
     setClearMedia(false)
     setGroupId(draft?.groupId ?? null)
-    setVolumePrices(Object.fromEntries((draft?.volumePrices ?? []).map((p) => [p.itemId, p.price])))
     const initialGroups = parseVisibleGroups(draft?.visibleAddonGroups)
     setVisibleGroups(initialGroups)
     setInitialGroups(initialGroups)
@@ -243,7 +236,6 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             // null = снять назначение схемы молока (независимо от схемы добавок)
             milkSchemeId: d.milkSchemeId ?? null,
             choiceSchemeId: d.choiceSchemeId ?? null,
-            volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
             countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
             tax: d.tax || undefined, measure: d.measure || undefined,
             variants: rows.map((v) => ({
@@ -273,7 +265,6 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
           ...((mediaDirty && !clearMedia && d.imageUrl) || (!d.id && d.imageUrl) ? { imageUrl: d.imageUrl } : {}),
           sortOrder: d.sortOrder ?? 0, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
-          volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
           countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
           sizeValue: d.sizeValue ?? null, sizeUnit: d.sizeValue ? (d.sizeUnit ?? 'g') : null, calories: d.calories ?? null,
@@ -802,7 +793,6 @@ export default function MenuProducts() {
   const schemes = useApi<{ schemes: Scheme[] }>('/modifier-schemes')
   const milkSchemes = useApi<{ schemes: MilkScheme[] }>('/milk-schemes')
   const choiceSchemes = useApi<{ schemes: ChoiceScheme[] }>('/choice-schemes')
-  const volumeSchemes = useApi<{ schemes: VolumeScheme[] }>('/volume-schemes')
   // P05: «техкарта / фудкост / маржа» — только чтение существующего расчёта себестоимости.
   // Ошибка/пустота здесь не должна мешать каталогу: колонка показывает «—».
   const techCards = useApi<{ cards: TechCardLike[] }>('/cost/tech-cards')
@@ -952,7 +942,7 @@ export default function MenuProducts() {
 
       <ProductDrawer draft={edit} onClose={() => setEdit(null)} onSaved={products.reload} categories={categories}
         schemes={schemes.data?.schemes ?? []} milkSchemes={milkSchemes.data?.schemes ?? []} choiceSchemes={choiceSchemes.data?.schemes ?? []}
-        volumeSchemes={volumeSchemes.data?.schemes ?? []} stores={syncStores} products={all} />
+        stores={syncStores} products={all} />
       {bulk && <BulkDrawer ids={selIds} onClose={() => setBulk(false)} onDone={() => { setSel(new Set()); products.reload() }} categories={categories} stores={syncStores} />}
       <ConfirmDialog open={!!archive} title="Убрать из продажи?" confirmLabel="Убрать" danger onConfirm={doArchive} onCancel={() => setArchive(null)}>
         «{archive?.name}» исчезнет из приложения и с кассы на включённых точках. Вернуть можно переключателем «В продаже».
