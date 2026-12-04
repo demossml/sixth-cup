@@ -78,23 +78,65 @@ export function categoryOptionRules(db: Database.Database, categoryIds: number[]
     })
 }
 
+/** Дефолтная опция каждой отмеченной группы: `categoryId → productId`. */
+export function addonCategoryDefaultsForProduct(db: Database.Database, productId: number): Map<number, number> {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT category_id AS categoryId, default_product_id AS productId
+           FROM product_addon_categories
+          WHERE product_id = ? AND default_product_id IS NOT NULL`,
+      )
+      .all(productId) as { categoryId: number; productId: number }[]
+    return new Map(rows.map((r) => [Number(r.categoryId), Number(r.productId)]))
+  } catch {
+    // Колонки нет в старой БД — дефолтов не было.
+    return new Map()
+  }
+}
+
 /** Сохранить галки групп карточки: связи пишутся на все размеры (SKU) этой карточки. */
-export function setAddonCategoryIds(db: Database.Database, productId: number, ids: number[]): number[] {
+export function setAddonCategoryIds(
+  db: Database.Database,
+  productId: number,
+  ids: number[],
+  /**
+   * Дефолтные опции. Ключ в мапе = «этим вызовом значение задано явно» (`null` — снять),
+   * отсутствие ключа = «оставить как было» (иначе обычное сохранение карточки стирало дефолты).
+   */
+  defaults: Map<number, number | null> = new Map(),
+): number[] {
   const row = db.prepare('SELECT group_id AS groupId FROM products WHERE id=?').get(productId) as
     | { groupId: number | null }
     | undefined
   const targets = cardProductIds(db, productId, row?.groupId ?? null)
   const now = Date.now()
   const unique = [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+  let hasDefault = false
+  try {
+    db.prepare('SELECT default_product_id FROM product_addon_categories LIMIT 1').get()
+    hasDefault = true
+  } catch {
+    hasDefault = false
+  }
+  // Существующие дефолты карточки — сохраняем у групп, про которые этот вызов ничего не сказал.
+  const previous = hasDefault ? addonCategoryDefaultsForProduct(db, productId) : new Map<number, number>()
   const del = db.prepare('DELETE FROM product_addon_categories WHERE product_id=?')
   const ins = db.prepare(
-    `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at)
-     VALUES(?,?,?,?)`,
+    hasDefault
+      ? `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at, default_product_id)
+         VALUES(?,?,?,?,?)`
+      : `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at)
+         VALUES(?,?,?,?)`,
   )
   db.transaction(() => {
     for (const id of targets) {
       del.run(id)
-      unique.forEach((catId, idx) => ins.run(id, catId, idx, now))
+      unique.forEach((catId, idx) => {
+        const def = defaults.has(catId) ? (defaults.get(catId) ?? null) : (previous.get(catId) ?? null)
+        if (hasDefault) ins.run(id, catId, idx, now, def)
+        else ins.run(id, catId, idx, now)
+      })
     }
   })()
   return unique
@@ -121,6 +163,23 @@ export function categoryGoodsList(db: Database.Database, categoryId: number, lim
   ).map((r) => String(r.name))
 }
 
+/** Состав группы с id и ценой — для выбора дефолтной опции в карточке. */
+export function categoryGoodsDetailed(
+  db: Database.Database,
+  categoryId: number,
+  limit = 100,
+): { id: number; name: string; price: number }[] {
+  return (
+    db
+      .prepare(
+        `SELECT id, name, price FROM products
+          WHERE category_id=? AND COALESCE(is_group,0)=0 AND available=1
+          ORDER BY sort_order, id LIMIT ?`,
+      )
+      .all(categoryId, limit) as { id: number; name: string; price: number }[]
+  ).map((r) => ({ id: Number(r.id), name: String(r.name), price: Number(r.price) || 0 }))
+}
+
 /**
  * Опции из отмеченных групп: все товары этих групп, доступные к продаже.
  * `groupKey` = id группы (строка), id опции детерминирован — корзина и чек ссылаются стабильно.
@@ -130,6 +189,8 @@ export function categoryAddonToppings(
   categoryIds: number[],
   uuidByProduct: Map<number, string> = new Map(),
   availableProductIds?: ReadonlySet<number>,
+  /** Дефолт выбранной опции на группу: `categoryId → productId`. */
+  defaults: Map<number, number> = new Map(),
 ): CatalogTopping[] {
   if (!categoryIds.length) return []
   const rulesById = new Map(categoryOptionRules(db, categoryIds).map((r) => [r.categoryId, r]))
@@ -155,6 +216,9 @@ export function categoryAddonToppings(
     const paid = price > 0
     const available = paid ? uuid != null : true
     const rules = rulesById.get(Number(p.categoryId))
+    const isDefault = defaults.get(Number(p.categoryId)) === id
+    // Опция за 0 ₽ по умолчанию — «без сахара»: не требует uuid и не идёт в чек.
+    const zeroOption = isDefault && price === 0
     out.push({
       id: -(3_000_000 + id),
       productId: id,
@@ -165,8 +229,8 @@ export function categoryAddonToppings(
       evotorUuid: uuid,
       required: rules?.required ?? false,
       maxCount: rules?.maxCount ?? 1,
-      isDefault: false,
-      zeroOption: false,
+      isDefault,
+      zeroOption,
       available,
       notReadyReason: available ? null : paid && uuid == null ? 'no_evotor_uuid' : 'unavailable',
     })

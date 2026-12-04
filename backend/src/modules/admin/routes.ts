@@ -83,8 +83,10 @@ import {
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import {
+  addonCategoryDefaultsForProduct,
   addonCategoryIdsForProduct,
   categoryGoodsCount,
+  categoryGoodsDetailed,
   categoryGoodsList,
   setAddonCategoryIds,
 } from '../catalog/categoryAddons'
@@ -1954,10 +1956,14 @@ export const adminRoutes = new Hono()
         sortOrder: Number(cat.sortOrder) || 0,
         count: categoryGoodsCount(db, Number(cat.id)),
         goodsList: categoryGoodsList(db, Number(cat.id)),
+        // Для выбора дефолтной опции: id + имя + цена (цена 0 = без доплаты).
+        goods: categoryGoodsDetailed(db, Number(cat.id)),
       }))
     return c.json({
       ownCategoryId: product.categoryId != null ? Number(product.categoryId) : null,
       selected: addonCategoryIdsForProduct(db, productId),
+      /** Дефолты по группам: `categoryId → productId` (только отмеченные группы). */
+      defaults: Object.fromEntries(addonCategoryDefaultsForProduct(db, productId)),
       categories,
     })
   })
@@ -1968,6 +1974,11 @@ export const adminRoutes = new Hono()
    */
   .post('/products/:id/addon-categories', zValidator('json', z.object({
     categories: z.array(z.number().int().positive()).max(50),
+    /** Дефолтная опция группы: товар обязан лежать в этой же группе. */
+    defaults: z.array(z.object({
+      categoryId: z.number().int().positive(),
+      productId: z.number().int().positive().nullable(),
+    })).max(50).optional(),
   })), (c) => {
     const productId = Number(c.req.param('id'))
     const body = c.req.valid('json')
@@ -1986,7 +1997,23 @@ export const adminRoutes = new Hono()
       if (!exists) throw bad(`Группа ${id} не найдена`, 400)
       if (!categories.includes(id)) categories.push(id)
     }
-    const saved = setAddonCategoryIds(db, productId, categories)
+    const defaults = new Map<number, number | null>()
+    for (const d of body.defaults ?? []) {
+      if (!categories.includes(d.categoryId)) continue
+      if (d.productId == null) {
+        defaults.set(d.categoryId, null)
+        continue
+      }
+      const good = db.prepare('SELECT category_id AS categoryId FROM products WHERE id=?').get(d.productId) as
+        | { categoryId: number | null }
+        | undefined
+      if (!good) throw bad(`Товар ${d.productId} не найден`, 400)
+      if (Number(good.categoryId) !== d.categoryId) {
+        throw bad('Дефолтная опция должна быть товаром этой же группы', 400)
+      }
+      defaults.set(d.categoryId, d.productId)
+    }
+    const saved = setAddonCategoryIds(db, productId, categories, defaults)
     const counts = Object.fromEntries(saved.map((id) => [id, categoryGoodsCount(db, id)]))
     const warnings = saved
       .filter((id) => Number(counts[id]) === 0)

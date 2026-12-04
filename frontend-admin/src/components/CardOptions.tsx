@@ -19,7 +19,8 @@ type AddonProduct = { id: number; name: string; price: number }
  * Допы из «настоящих» групп каталога: группа = «Каталог → Группы», состав — её товары.
  * Своя группа товара в списке не показывается.
  */
-type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[] }
+type CategoryGood = { id: number; name: string; price: number }
+type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[] }
 
 export function CategoryPicker({
   productId, selected, onChange, onSaved,
@@ -33,6 +34,7 @@ export function CategoryPicker({
   const { data, error, loading, reload } = useApi<{
     ownCategoryId: number | null
     selected: number[]
+    defaults?: Record<string, number>
     categories: CategoryChoice[]
   }>(productId ? `/products/${productId}/addon-categories` : null)
   const [picked, setPicked] = useState<number[]>(selected)
@@ -41,9 +43,15 @@ export function CategoryPicker({
   const [dirty, setDirty] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
   const [openPreview, setOpenPreview] = useState<number | null>(null)
+  /** Дефолтная опция по группам: `categoryId → productId`. */
+  const [defaults, setDefaults] = useState<Record<number, number | null>>({})
 
   useEffect(() => { setPicked(selected); setDirty(false) }, [selected])
-  useEffect(() => { if (data) setPicked(data.selected ?? []) }, [data])
+  useEffect(() => {
+    if (!data) return
+    setPicked(data.selected ?? [])
+    setDefaults(Object.fromEntries(Object.entries(data.defaults ?? {}).map(([k, v]) => [Number(k), Number(v)])))
+  }, [data])
 
   const toggle = (id: number) => {
     setPicked((list) => {
@@ -51,6 +59,7 @@ export function CategoryPicker({
       onChange?.(next)
       return next
     })
+    if (picked.includes(id)) setDefaults((d) => ({ ...d, [id]: null }))
     setDirty(true)
   }
 
@@ -60,7 +69,10 @@ export function CategoryPicker({
     try {
       const res = await api<{ categories: number[]; warnings?: string[] }>(`/products/${productId}/addon-categories`, {
         method: 'POST',
-        body: { categories: picked },
+        body: {
+          categories: picked,
+          defaults: picked.map((cid) => ({ categoryId: cid, productId: defaults[cid] ?? null })),
+        },
       })
       setWarnings(res.warnings ?? [])
       toast.push('Допы сохранены')
@@ -113,6 +125,20 @@ export function CategoryPicker({
                 >
                   {openPreview === c.id ? 'скрыть' : 'состав'}
                 </button>
+              ) : null}
+              {picked.includes(c.id) && c.count > 0 ? (
+                <div className="mt-1 w-40 shrink-0">
+                  <Select
+                    aria-label={`Опция по умолчанию: ${c.name}`}
+                    value={defaults[c.id] ?? ''}
+                    onChange={(e) => { setDefaults((d) => ({ ...d, [c.id]: e.target.value ? Number(e.target.value) : null })); setDirty(true) }}
+                  >
+                    <option value="">без выбора</option>
+                    {(c.goods ?? []).map((g) => (
+                      <option key={g.id} value={g.id}>{g.price ? `${g.name} · ${g.price} ₽` : `${g.name} · 0 ₽`}</option>
+                    ))}
+                  </Select>
+                </div>
               ) : null}
             </div>
           ))}
