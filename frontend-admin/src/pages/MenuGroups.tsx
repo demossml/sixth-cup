@@ -236,7 +236,7 @@ function Modifiers({ schemes, products }: { schemes: Scheme[]; products: Product
 
 type Section = 'groups' | 'modifiers'
 
-/** Вкладки «Меню»: группы товаров и добавки. Схемы объёмов/молока/добавок — отдельные разделы. */
+/** Вкладки «Меню»: группы товаров и справочник добавок (легаси). Допы настраиваются в карточке. */
 export default function MenuGroups({ section }: { section: Section | string }) {
   const products = useApi<{ products: Product[] }>('/products')
   const schemes = useApi<{ schemes: Scheme[] }>('/modifier-schemes')

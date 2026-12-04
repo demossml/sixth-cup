@@ -28,10 +28,8 @@ const SHIFT: NavItem[] = [
 
 /** Три независимые системы конфигурации товара — отдельные разделы, не вкладки «Меню». */
 const CONFIG: NavItem[] = [
-  { to: '/volume-schemes', label: 'Схемы объёмов', icon: <Ruler size={17} /> },
   { to: '/milk-schemes', label: 'Схемы молока', icon: <Milk size={17} /> },
   { to: '/choice-schemes', label: 'Обязательный выбор', icon: <ListChecks size={17} /> },
-  { to: '/addon-schemes', label: 'Схемы добавок', icon: <Layers size={17} /> },
 ]
 
 const MANAGE: NavItem[] = [
@@ -92,10 +90,8 @@ const TITLES: Record<string, string> = {
   '/operations': 'Операции',
   '/customers': 'Клиенты',
   '/menu': 'Каталог и касса',
-  '/volume-schemes': 'Схемы объёмов',
   '/milk-schemes': 'Схемы молока',
   '/choice-schemes': 'Обязательный выбор',
-  '/addon-schemes': 'Схемы добавок',
   '/preorders': 'Предзаказы',
   '/cash': 'Касса',
   '/stock': 'Склад',

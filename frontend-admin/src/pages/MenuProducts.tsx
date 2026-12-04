@@ -240,11 +240,9 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
             categoryId: d.categoryId ?? null, sortOrder: d.sortOrder ?? 0,
             // imageUrl шлём только при правке медиа и только если он есть: null там = «не трогать».
             ...(mediaDirty && !clearMedia && d.imageUrl ? { imageUrl: d.imageUrl } : {}),
-            modifierSchemeId: d.modifierSchemeId ?? null,
             // null = снять назначение схемы молока (независимо от схемы добавок)
             milkSchemeId: d.milkSchemeId ?? null,
             choiceSchemeId: d.choiceSchemeId ?? null,
-            volumeSchemeId: d.volumeSchemeId ?? null,
             volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
             countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
             tax: d.tax || undefined, measure: d.measure || undefined,
@@ -274,8 +272,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           description: d.description || null, categoryId: d.categoryId ?? null,
           // Фото — только при реальной правке и только если URL есть; удаление — флагом clearMedia.
           ...((mediaDirty && !clearMedia && d.imageUrl) || (!d.id && d.imageUrl) ? { imageUrl: d.imageUrl } : {}),
-          sortOrder: d.sortOrder ?? 0, modifierSchemeId: d.modifierSchemeId ?? null, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
-          volumeSchemeId: d.volumeSchemeId ?? null,
+          sortOrder: d.sortOrder ?? 0, milkSchemeId: d.milkSchemeId ?? null, choiceSchemeId: d.choiceSchemeId ?? null,
           volumePrices: volumeSchemeItems.map((it) => ({ itemId: it.id, price: volumePrices[it.id] ?? d.price })),
           recipeText: d.recipeText ?? null, recipeCostRub: d.recipeCostRub ?? null, recipeSeconds: d.recipeSeconds ?? null,
           countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
@@ -444,70 +441,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           {!stores.length && <p className="py-3 text-sm text-ink-secondary">—</p>}
         </div>
       </Field>
-      <details className="mb-3 rounded-xl border border-line px-3 py-2">
-        <summary className="cursor-pointer text-[13px] text-ink-secondary">Легаси: схема объёмов (не используется)</summary>
-        <p className="mb-2 mt-1 text-[12px] text-ink-secondary">
-          Объёмы задаются размерами выше: на кассе каждый размер — отдельная позиция. Схема объёмов оставлена
-          только для карточек, которые ещё не перевели на размеры.
-        </p>
-      <Field
-        label="Схема объёмов"
-        hint={
-          volumeSchemes.length
-            ? 'Шаблон объёмов (например 200/300/400 мл). Цена каждого объёма — ниже, своя для этого товара.'
-            : 'Схем объёмов ещё нет — создайте их в разделе «Схемы объёмов».'
-        }
-      >
-        <Select value={d.volumeSchemeId ?? ''} onChange={(e) => set('volumeSchemeId', e.target.value ? Number(e.target.value) : null)}>
-          <option value="">Без схемы объёмов</option>
-          {volumeSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}{s.active ? '' : ' (выключена)'}</option>)}
-        </Select>
-      </Field>
-      {activeVolumeScheme && (
-        <Field label="Цены объёмов, ₽" hint="Пустое поле — берётся базовая цена товара.">
-          <div className="space-y-2">
-            {volumeSchemeItems.map((it) => (
-              <div key={it.id} className="flex items-center gap-2">
-                <span className="w-24 text-sm text-ink-secondary">{it.label}</span>
-                <Input
-                  type="number" inputMode="numeric" min={0} className="flex-1"
-                  aria-label={`Цена объёма ${it.label}`}
-                  value={volumePrices[it.id] ?? ''}
-                  placeholder={String(d.price)}
-                  onChange={(e) => setVolumePrices({ ...volumePrices, [it.id]: e.target.value === '' ? d.price : Number(e.target.value) })}
-                />
-              </div>
-            ))}
-            {!volumeSchemeItems.length && <p className="text-sm text-ink-secondary">В схеме нет активных объёмов</p>}
-          </div>
-        </Field>
-      )}
-      </details>
       <CategoryPicker
         productId={d.id}
         selected={addonCategories ?? []}
         onChange={setAddonCategories}
         onSaved={onSaved}
       />
-      <details className="mb-3 rounded-xl border border-line px-3 py-2">
-        <summary className="cursor-pointer text-[13px] text-ink-secondary">Легаси: назначить готовую схему добавок</summary>
-      <Field label="Схема добавок" hint="Добавки: сиропы, топпинги. Молоко настраивается отдельным полем ниже.">
-        <Select value={d.modifierSchemeId ?? ''} onChange={(e) => set('modifierSchemeId', e.target.value ? Number(e.target.value) : null)}>
-          <option value="">Без добавок</option>
-          {schemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </Select>
-        {(() => {
-          // Схема без позиций показывает на кассе пустую группу — предупреждаем здесь же.
-          const chosen = schemes.find((s) => s.id === d.modifierSchemeId)
-          const empty = chosen && (chosen.itemsCount ?? chosen.options?.length ?? chosen.items?.length ?? 0) === 0
-          return empty ? (
-            <p className="mt-1 text-[12px] text-warn">
-              В схеме «{chosen!.name}» нет позиций — на кассе группа добавок будет пустой. Заполните состав в разделе «Схемы добавок».
-            </p>
-          ) : null
-        })()}
-      </Field>
-      </details>
       <MilkEditor
         productId={d.id}
         variants={milkVariantDraft}
