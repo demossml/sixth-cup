@@ -12,6 +12,7 @@ import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolv
 import { addonOptionsForProduct } from '../catalog/productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
 import { milkProductIdsOf, withoutMilkProducts } from '../catalog/milkDedup'
+import { milkSchemeRequired } from '../catalog/milkScheme'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
@@ -842,7 +843,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
               : null,
           milk:
             milkSchemeId != null && milk.length
-              ? { schemeId: milkSchemeId, selectionRequired: true, options: milk }
+              ? { schemeId: milkSchemeId, selectionRequired: milkSchemeRequired(db, milkSchemeId), options: milk }
               : null,
           addons:
             schemeId != null && toppings.length

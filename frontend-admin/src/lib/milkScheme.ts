@@ -20,6 +20,8 @@ export type MilkDraft = {
   id?: number
   name: string
   active: boolean
+  /** Обязателен ли выбор молока; undefined = как было (по умолчанию да). */
+  required?: boolean
   variants: MilkDraftVariant[]
 }
 
@@ -28,6 +30,7 @@ export const milkDraftFrom = (s?: MilkScheme): MilkDraft => s
       id: s.id,
       name: s.name,
       active: s.active,
+      required: s.required !== false,
       variants: s.variants.map((v) => ({
         id: v.id,
         productId: v.productId,
@@ -42,6 +45,7 @@ export const milkDraftFrom = (s?: MilkScheme): MilkDraft => s
   : {
       name: '',
       active: true,
+      required: true,
       variants: [
         { productId: null, label: 'Обычное молоко', isDefault: true, isFree: true, sendToReceipt: false, sortOrder: 0, active: true },
         { productId: null, label: 'Кокосовое молоко', isDefault: false, isFree: false, sendToReceipt: true, sortOrder: 1, active: true },

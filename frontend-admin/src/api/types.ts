@@ -288,6 +288,8 @@ export type MilkScheme = {
   id: number
   name: string
   active: boolean
+  /** Обязателен ли выбор молока (по умолчанию да). */
+  required?: boolean
   variants: MilkVariant[]
   usedByProducts: number
   createdAt: number

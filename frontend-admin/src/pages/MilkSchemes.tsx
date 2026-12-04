@@ -80,6 +80,7 @@ function MilkSchemesInner({ products }: { products: Product[] }) {
             id: edit.id,
             name: edit.name.trim(),
             active: edit.active,
+            required: edit.required !== false,
             variants: edit.variants.map((v, i) => ({ ...v, sortOrder: i })),
           }
           if (await save(() => api('/milk-schemes', { method: 'POST', body }), 'Схема молока сохранена')) setEdit(null)
@@ -88,6 +89,8 @@ function MilkSchemesInner({ products }: { products: Product[] }) {
           <div className="space-y-3">
             <Field label="Название схемы"><Input value={edit.name} maxLength={80} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Молоко для капучино" /></Field>
             <Check checked={edit.active} onChange={(v) => setEdit({ ...edit, active: v })} label="Активна (отдаётся кассе)" />
+            <Check checked={edit.required !== false} onChange={(v) => setEdit({ ...edit, required: v })}
+              label="Выбор молока обязателен (снимите, если напиток можно без молока)" />
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-[13px] font-medium">Варианты молока</div>

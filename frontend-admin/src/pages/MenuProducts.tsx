@@ -442,6 +442,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         productId={d.id}
         variants={milkVariantDraft}
         products={products.map((p) => ({ id: p.id, name: p.name, price: p.price }))}
+        required={d.milkSchemeId != null ? milkSchemes.find((sc) => sc.id === d.milkSchemeId)?.required : undefined}
         onSaved={onSaved}
       />
       <details className="mb-3 rounded-xl border border-line px-3 py-2">

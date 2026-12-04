@@ -20,7 +20,7 @@ type AddonProduct = { id: number; name: string; price: number }
  * Своя группа товара в списке не показывается.
  */
 type CategoryGood = { id: number; name: string; price: number }
-type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[] }
+type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[]; milkConflict?: boolean }
 
 export function CategoryPicker({
   productId, selected, onChange, onSaved,
@@ -35,6 +35,7 @@ export function CategoryPicker({
     ownCategoryId: number | null
     selected: number[]
     defaults?: Record<string, number>
+    milkConflicts?: string[]
     categories: CategoryChoice[]
   }>(productId ? `/products/${productId}/addon-categories` : null)
   const [picked, setPicked] = useState<number[]>(selected)
@@ -96,6 +97,11 @@ export function CategoryPicker({
       {warnings.map((w) => (
         <p key={w} className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">{w}</p>
       ))}
+      {(data?.milkConflicts ?? []).map((name) => (
+        <p key={name} className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">
+          Группа «{name}» дублирует молоко из схемы — снимите её из допов.
+        </p>
+      ))}
       {!productId ? <p className="py-2 text-[13px] text-ink-secondary">Сначала сохраните товар.</p> : null}
       {!loading && data && !categories.length ? (
         <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы».</p>
@@ -107,13 +113,16 @@ export function CategoryPicker({
             <div key={c.id} className="flex items-start justify-between gap-3 rounded-lg px-1 py-1.5 hover:bg-canvas">
               <Check
                 checked={picked.includes(c.id)}
-                onChange={() => toggle(c.id)}
+                onChange={() => { if (!c.milkConflict) toggle(c.id) }}
                 label={(
                   <span>
                     {c.name}
                     <span className="ml-2 text-[12px] text-ink-secondary">
                       {c.count > 0 ? `${c.count} тов.` : 'нет товаров'}
                     </span>
+                    {c.milkConflict ? (
+                      <span className="ml-2 text-[12px] text-warn">молоко уже из схемы — нельзя</span>
+                    ) : null}
                   </span>
                 )}
               />
@@ -160,15 +169,19 @@ export function CategoryPicker({
 type MilkRow = Pick<MilkVariant, 'productId' | 'label' | 'isDefault' | 'isFree' | 'sendToReceipt'> & { active?: boolean }
 
 export function MilkEditor({
-  productId, variants, products, onSaved,
+  productId, variants, products, required, onSaved,
 }: {
   productId: number | undefined
   variants: MilkRow[]
   products: AddonProduct[]
+  /** Обязателен ли выбор молока в этой схеме (undefined — как настроено в схеме). */
+  required?: boolean
   onSaved: () => void
 }) {
   const toast = useToast()
   const [rows, setRows] = useState<MilkRow[]>(variants)
+  const [mustChoose, setMustChoose] = useState<boolean | undefined>(required)
+  useEffect(() => { setMustChoose(required) }, [required])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -190,6 +203,7 @@ export function MilkEditor({
       const res = await api<{ cloned: boolean }>(`/products/${productId}/milk`, {
         method: 'POST',
         body: {
+          required: mustChoose,
           variants: rows.map((r, i) => ({
             productId: r.productId,
             label: r.label.trim(),
@@ -213,6 +227,13 @@ export function MilkEditor({
       <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
         «Обычное молоко» — бесплатно и без чека. Платное (кокосовое, овсяное) пробивается отдельным товаром Эвотор.
       </p>
+      <div className="mb-2">
+        <Check
+          checked={mustChoose !== false}
+          onChange={(v) => { setMustChoose(v); setDirty(true) }}
+          label="Выбор молока обязателен (снимите для напитков, которые бывают без молока)"
+        />
+      </div>
       {err && <ErrorBox message={err} />}
       <div className="space-y-2">
         {rows.map((r, i) => (

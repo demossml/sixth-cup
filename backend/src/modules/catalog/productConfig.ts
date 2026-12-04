@@ -18,7 +18,7 @@ import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from './categoryAddons'
 import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
-import { ensureMilkSchemeSchema, milkForProduct } from './milkScheme'
+import { ensureMilkSchemeSchema, milkForProduct, milkSchemeRequired } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
 
@@ -262,7 +262,10 @@ export function buildProductConfiguration(
   const addonsBySku: Record<string, ConfigAddonsBlock | null> = {}
   const choicesBySku: Record<string, ConfigChoiceBlock> = {}
   let hasChoices = false
-  let milkRequired = false
+  /** Схема молока назначена хотя бы одному объёму — блок отдаём. */
+  let milkAssigned = false
+  /** Нужно ли обязательно выбрать вариант (флаг схемы; капучино — да, платное молоко — нет). */
+  let milkSelectionRequired = false
   let hasAddons = false
   /** Правила секций допов: собираются по SKU, порядок — как галки на карточке. */
   const additionGroups: ConfigAdditionGroup[] = []
@@ -281,7 +284,8 @@ export function buildProductConfiguration(
       // Галка «Молоко» снята — секции нет и выбор не обязателен.
       milkBySku[String(sku.id)] = { schemeId: null, options: [] }
     } else {
-      milkRequired = true
+      milkAssigned = true
+      milkSelectionRequired = milkSchemeRequired(db, Number(sku.milkSchemeId))
       // Варианты без uuid на точке касса пробить не сможет — их не отдаём.
       const options = filterMilkOptions(milkForProduct(db, Number(sku.milkSchemeId), uuidByProduct), { visible })
       if (!options.length) {
@@ -404,7 +408,7 @@ export function buildProductConfiguration(
         available: Number(s.available) !== 0 && uuid != null,
       }
     }),
-    milk: milkRequired ? { required: true, byProductId: milkBySku } : null,
+    milk: milkAssigned ? { required: milkSelectionRequired, byProductId: milkBySku } : null,
     choices: hasChoices ? { required: true, byProductId: choicesBySku } : null,
     additions: hasAddons ? { required: additionGroups.some((g) => g.required), byProductId: addonsBySku } : null,
     additionGroups,

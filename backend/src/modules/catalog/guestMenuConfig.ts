@@ -14,6 +14,7 @@ import type Database from 'better-sqlite3'
 import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
 import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct } from './categoryAddons'
+import { milkSchemeRequired } from './milkScheme'
 import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
@@ -316,7 +317,7 @@ function buildMilk(
   if (!options.length) return null
   // Первый вариант — дефолт, если админка не отметила ни одного.
   if (!options.some((o) => o.isDefault)) options[0].isDefault = true
-  return { required: true, options }
+  return { required: milkSchemeRequired(db, schemeId), options }
 }
 
 type GroupMeta = {

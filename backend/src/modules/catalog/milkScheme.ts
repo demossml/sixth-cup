@@ -28,6 +28,8 @@ export type MilkSchemeInput = {
   id?: number
   name: string
   active: boolean
+  /** Обязателен ли выбор молока (у платного молока часто нет: чёрный кофе — норма). */
+  required?: boolean
   variants: MilkVariantInput[]
 }
 
@@ -66,6 +68,11 @@ export function ensureMilkSchemeSchema(conn: Database.Database = defaultDb) {
     CREATE INDEX IF NOT EXISTS idx_milk_variants_scheme ON milk_scheme_variants(scheme_id, sort_order, id);
     CREATE INDEX IF NOT EXISTS idx_milk_variants_product ON milk_scheme_variants(product_id);
   `)
+  const schemeCols = (conn.prepare('PRAGMA table_info(milk_schemes)').all() as { name: string }[]).map((c) => c.name)
+  if (!schemeCols.includes('required')) {
+    // По умолчанию 1 — поведение до появления флага (капучино обязан выбрать молоко).
+    conn.exec('ALTER TABLE milk_schemes ADD COLUMN required INTEGER NOT NULL DEFAULT 1')
+  }
   const cols = (conn.prepare('PRAGMA table_info(products)').all() as { name: string }[]).map((c) => c.name)
   if (!cols.includes('milk_scheme_id')) {
     conn.exec('ALTER TABLE products ADD COLUMN milk_scheme_id INTEGER REFERENCES milk_schemes(id)')
@@ -87,9 +94,9 @@ const viewVariant = (v: VariantRow) => ({
 export function listMilkSchemes(conn: Database.Database = defaultDb, opts: { includeInactive?: boolean } = {}) {
   ensureMilkSchemeSchema(conn)
   const schemes = conn
-    .prepare(`SELECT id, name, active, created_at AS createdAt, updated_at AS updatedAt FROM milk_schemes
+    .prepare(`SELECT id, name, active, required, created_at AS createdAt, updated_at AS updatedAt FROM milk_schemes
               ${opts.includeInactive ? '' : 'WHERE active=1'} ORDER BY name, id`)
-    .all() as { id: number; name: string; active: number; createdAt: number; updatedAt: number }[]
+    .all() as { id: number; name: string; active: number; required?: number; createdAt: number; updatedAt: number }[]
   const variants = conn
     .prepare('SELECT * FROM milk_scheme_variants ORDER BY scheme_id, sort_order, id')
     .all() as VariantRow[]
@@ -107,6 +114,8 @@ export function listMilkSchemes(conn: Database.Database = defaultDb, opts: { inc
     id: s.id,
     name: s.name,
     active: s.active === 1,
+    /** Обязателен ли выбор (по умолчанию да — как было до флага). */
+    required: s.required == null ? true : Number(s.required) === 1,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     variants: byScheme.get(s.id) ?? [],
@@ -116,6 +125,18 @@ export function listMilkSchemes(conn: Database.Database = defaultDb, opts: { inc
 
 export function getMilkScheme(id: number, conn: Database.Database = defaultDb) {
   return listMilkSchemes(conn, { includeInactive: true }).find((s) => s.id === id) ?? null
+}
+
+/** Обязателен ли выбор молока по этой схеме (нет схемы/колонки — false, блока ведь нет). */
+export function milkSchemeRequired(conn: Database.Database, schemeId: number | null): boolean {
+  if (schemeId == null) return false
+  try {
+    const row = conn.prepare('SELECT required FROM milk_schemes WHERE id=?').get(schemeId) as { required?: number } | undefined
+    if (!row) return true
+    return row.required == null ? true : Number(row.required) === 1
+  } catch {
+    return true
+  }
 }
 
 /** Ошибка валидации схемы молока — текст уходит в 400 как есть. */
@@ -170,12 +191,12 @@ export function saveMilkScheme(input: MilkSchemeInput, conn: Database.Database =
     if (schemeId) {
       const exists = conn.prepare('SELECT 1 FROM milk_schemes WHERE id=?').get(schemeId)
       if (!exists) throw new MilkSchemeError('Схема не найдена')
-      conn.prepare('UPDATE milk_schemes SET name=?, active=?, updated_at=? WHERE id=?')
-        .run(input.name.trim(), input.active ? 1 : 0, now, schemeId)
+      conn.prepare('UPDATE milk_schemes SET name=?, active=?, required=?, updated_at=? WHERE id=?')
+        .run(input.name.trim(), input.active ? 1 : 0, input.required === false ? 0 : 1, now, schemeId)
       conn.prepare('DELETE FROM milk_scheme_variants WHERE scheme_id=?').run(schemeId)
     } else {
-      const r = conn.prepare('INSERT INTO milk_schemes(name,active,created_at,updated_at) VALUES(?,?,?,?)')
-        .run(input.name.trim(), input.active ? 1 : 0, now, now)
+      const r = conn.prepare('INSERT INTO milk_schemes(name,active,required,created_at,updated_at) VALUES(?,?,?,?,?)')
+        .run(input.name.trim(), input.active ? 1 : 0, input.required === false ? 0 : 1, now, now)
       schemeId = Number(r.lastInsertRowid)
     }
     const ins = conn.prepare(`INSERT INTO milk_scheme_variants

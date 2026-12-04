@@ -83,6 +83,11 @@ import {
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import {
+  categoryNames,
+  conflictingMilkCategories,
+  milkSchemeCategoryIds,
+} from '../catalog/milkConflicts'
+import {
   addonCategoryDefaultsForProduct,
   addonCategoryIdsForProduct,
   categoryGoodsCount,
@@ -197,6 +202,31 @@ function categoryRulesOrThrow(p: CategoryRulesInput, cur?: { selectionMode: stri
     throw bad(`Минимум (${minSelect}) не может быть больше максимума (${maxSelect})`, 400)
   }
   return { selectionMode, minSelect, maxSelect, zeroLabel }
+}
+
+/**
+ * Молоко не должно идти двумя путями: схема молока карточки + галка группы, в которой лежат
+ * те же товары. Отказываем только в НОВОМ конфликте — старые карточки сохраняются как есть
+ * (иначе обычное сохранение капучино ломалось бы из-за исторических галок).
+ */
+function assertNoNewMilkConflict(
+  productId: number | null,
+  next: { milkSchemeId?: number | null; addonCategoryIds?: number[] },
+): void {
+  const cur = productId != null
+    ? (db.prepare('SELECT milk_scheme_id AS milkSchemeId FROM products WHERE id=?').get(productId) as
+        | { milkSchemeId: number | null }
+        | undefined)
+    : undefined
+  const schemeBefore = cur?.milkSchemeId != null ? Number(cur.milkSchemeId) : null
+  const catsBefore = productId != null ? addonCategoryIdsForProduct(db, productId) : []
+  const schemeAfter = next.milkSchemeId !== undefined ? next.milkSchemeId : schemeBefore
+  const catsAfter = next.addonCategoryIds !== undefined ? next.addonCategoryIds : catsBefore
+  const before = new Set(conflictingMilkCategories(db, schemeBefore, catsBefore))
+  const added = conflictingMilkCategories(db, schemeAfter, catsAfter).filter((id) => !before.has(id))
+  if (!added.length) return
+  const names = categoryNames(db, added).map((n) => `«${n}»`).join(', ')
+  throw bad(`Молоко уже из схемы — уберите группу ${names} из допов`, 400)
 }
 
 /** Same table as auth/routes — failed admin token attempts per IP. */
@@ -908,6 +938,8 @@ export const adminRoutes = new Hono()
         id: z.number().int().positive().optional(),
         name: z.string().min(1).max(80),
         active: z.boolean().default(true),
+        /** Обязателен ли выбор молока (платное молоко у американо — нет). */
+        required: z.boolean().optional(),
         variants: z
           .array(
             z.object({
@@ -1244,6 +1276,12 @@ export const adminRoutes = new Hono()
     expectedUpdatedAt: z.number().int().nullable().optional(),
   }).refine((v) => (v.sizeValue == null) === (v.sizeUnit == null), { message: 'Укажите и число, и единицу (г/мл) для веса/объёма', path: ['sizeUnit'] })), (c) => {
     const p = c.req.valid('json')
+    // Молоко двумя путями: схема и галка группы с теми же товарами — проверяем до записи,
+    // иначе сравнение «было/стало» увидит уже сохранённую схему.
+    assertNoNewMilkConflict(p.id != null ? Number(p.id) : null, {
+      milkSchemeId: p.milkSchemeId,
+      addonCategoryIds: p.addonCategoryIds,
+    })
     // Галки групп: только ключи из справочника addon_groups (+ зарезервированный milk).
     if (p.visibleAddonGroups !== undefined) {
       const check = validateVisibleGroups(db, p.visibleAddonGroups)
@@ -1482,6 +1520,13 @@ export const adminRoutes = new Hono()
     if (p.categoryId != null && !db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)) {
       throw bad('Category not found', 404)
     }
+    // Молоко двумя путями: схема на карточке и галка группы с теми же товарами — новый конфликт запрещаем.
+    // Опорный SKU — первый существующий размер (у новой карточки его нет: сравниваем с пустым состоянием).
+    const anchorSku = p.variants.find((v) => v.id != null)?.id ?? null
+    assertNoNewMilkConflict(anchorSku != null ? Number(anchorSku) : null, {
+      milkSchemeId: p.milkSchemeId,
+      addonCategoryIds: p.addonCategoryIds,
+    })
     const t = Date.now()
     let groupId = p.id ?? null
     if (groupId != null) {
@@ -1943,10 +1988,12 @@ export const adminRoutes = new Hono()
    */
   .get('/products/:id/addon-categories', (c) => {
     const productId = Number(c.req.param('id'))
-    const product = db.prepare('SELECT id, category_id AS categoryId FROM products WHERE id=?').get(productId) as
-      | { id: number; categoryId: number | null }
+    const product = db.prepare('SELECT id, category_id AS categoryId, milk_scheme_id AS milkSchemeId FROM products WHERE id=?').get(productId) as
+      | { id: number; categoryId: number | null; milkSchemeId: number | null }
       | undefined
     if (!product) throw bad('Товар не найден', 404)
+    // Категории, в которых лежат товары молочной схемы: их нельзя отмечать как допы.
+    const milkCats = milkSchemeCategoryIds(db, product.milkSchemeId != null ? Number(product.milkSchemeId) : null)
     const categories = (db.prepare('SELECT id, name, sort_order AS sortOrder FROM categories ORDER BY sort_order, id').all() as
       { id: number; name: string; sortOrder: number }[])
       .filter((cat) => Number(cat.id) !== Number(product.categoryId ?? -1))
@@ -1958,12 +2005,23 @@ export const adminRoutes = new Hono()
         goodsList: categoryGoodsList(db, Number(cat.id)),
         // Для выбора дефолтной опции: id + имя + цена (цена 0 = без доплаты).
         goods: categoryGoodsDetailed(db, Number(cat.id)),
+        /** В группе лежат товары молочной схемы — отмечать её как допы нельзя. */
+        milkConflict: milkCats.has(Number(cat.id)),
       }))
     return c.json({
       ownCategoryId: product.categoryId != null ? Number(product.categoryId) : null,
       selected: addonCategoryIdsForProduct(db, productId),
       /** Дефолты по группам: `categoryId → productId` (только отмеченные группы). */
       defaults: Object.fromEntries(addonCategoryDefaultsForProduct(db, productId)),
+      /** Текущее двойное молоко (исторические галки): показываем, но не блокируем сохранение. */
+      milkConflicts: categoryNames(
+        db,
+        conflictingMilkCategories(
+          db,
+          product.milkSchemeId != null ? Number(product.milkSchemeId) : null,
+          addonCategoryIdsForProduct(db, productId),
+        ),
+      ),
       categories,
     })
   })
@@ -2013,6 +2071,7 @@ export const adminRoutes = new Hono()
       }
       defaults.set(d.categoryId, d.productId)
     }
+    assertNoNewMilkConflict(productId, { addonCategoryIds: categories })
     const saved = setAddonCategoryIds(db, productId, categories, defaults)
     const counts = Object.fromEntries(saved.map((id) => [id, categoryGoodsCount(db, id)]))
     const warnings = saved
@@ -2021,6 +2080,16 @@ export const adminRoutes = new Hono()
         const name = (db.prepare('SELECT name FROM categories WHERE id=?').get(id) as { name: string } | undefined)?.name ?? String(id)
         return `В группе «${name}» нет товаров в продаже — секция будет пустой`
       })
+    const currentMilkSchemeId = (db.prepare('SELECT milk_scheme_id AS id FROM products WHERE id=?').get(productId) as
+      | { id: number | null }
+      | undefined)?.id ?? null
+    const milkConflicts = categoryNames(
+      db,
+      conflictingMilkCategories(db, currentMilkSchemeId != null ? Number(currentMilkSchemeId) : null, saved),
+    )
+    for (const name of milkConflicts) {
+      warnings.push(`Группа «${name}» дублирует молоко из схемы — снимите её из допов`)
+    }
     return c.json({ ok: true, categories: saved, counts, warnings })
   })
 
@@ -2074,6 +2143,8 @@ export const adminRoutes = new Hono()
   /** Молоко «из карточки товара»: варианты схемы, тоже с клонированием общей схемы. */
   .post('/products/:id/milk', zValidator('json', z.object({
     name: z.string().min(1).max(80).optional(),
+    /** Обязателен ли выбор молока в карточке. */
+    required: z.boolean().optional(),
     variants: z.array(z.object({
       productId: z.number().int().positive().nullable().optional(),
       label: z.string().min(1).max(60),
@@ -2095,6 +2166,7 @@ export const adminRoutes = new Hono()
         id: result.schemeId,
         name: p.name ?? `${name} — молоко`,
         active: true,
+        required: p.required,
         variants: p.variants.map((v, i) => ({
           productId: v.productId ?? null,
           label: v.label,
