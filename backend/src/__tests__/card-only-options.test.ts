@@ -235,6 +235,85 @@ describe('параметры группы: признак добавки, обя
   })
 })
 
+describe('товар ссылается на группу, а не копирует её', () => {
+  const mkMod = async (name: string, price: number, groupKey: string) => {
+    const r = await adm('POST', '/modifiers', { name: `${name}-${T}`, price, groupKey, available: true })
+    expect(r.s).toBe(200)
+    return r.j as { id: number; productId?: number | null }
+  }
+
+  it('новая позиция в группе сразу видна в товаре, без повторного сохранения карточки', async () => {
+    const vanilla = await mkMod('Сироп-динамика', 40, 'syrup')
+    if (vanilla.productId) link(Number(vanilla.productId), `u-dyn-${vanilla.id}`)
+
+    const drinkId = await mkProduct('Динамика-напиток')
+    link(drinkId, 'u-dyn-drink')
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup'] })
+
+    const before = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options as any[]
+    expect(before.map((o) => o.name)).toContain(`Сироп-динамика-${T}`)
+
+    // Добавили позицию в группу — карточку НЕ трогали
+    const honey = await mkMod('Сироп-мёд', 45, 'syrup')
+    if (honey.productId) link(Number(honey.productId), `u-dyn-${honey.id}`)
+    const after = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options as any[]
+    expect(after.map((o) => o.name)).toContain(`Сироп-мёд-${T}`)
+
+    // Убрали позицию из группы (выключили) — сразу исчезла из товара
+    await adm('POST', '/modifiers', { id: honey.id, name: `Сироп-мёд-${T}`, price: 45, groupKey: 'syrup', available: false })
+    const without = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options as any[]
+    expect(without.map((o) => o.name)).not.toContain(`Сироп-мёд-${T}`)
+  })
+
+  it('выключенная группа пропадает из товара, удалённая — не ломает карточку', async () => {
+    const mod = await mkMod('Сироп-выкл', 40, 'syrup')
+    if (mod.productId) link(Number(mod.productId), `u-off-${mod.id}`)
+    const drinkId = await mkProduct('Выкл-напиток')
+    link(drinkId, 'u-off-drink')
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup'] })
+
+    await adm('PATCH', '/addon-groups/syrup', { active: false })
+    const cfgOff = await configuration(drinkId)
+    expect(cfgOff.additions).toBeNull()
+
+    await adm('PATCH', '/addon-groups/syrup', { active: true })
+    const cfgOn = await configuration(drinkId)
+    expect(cfgOn.additions).not.toBeNull()
+
+    // Группа, удалённая из справочника (link остаётся) — секция просто не отдаётся, товар жив
+    const ghost = await adm('POST', '/addon-groups', { label: 'Временная', key: `ghost_${T}` })
+    expect(ghost.s).toBe(201)
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup', `ghost_${T}`] })
+    db.prepare('DELETE FROM addon_groups WHERE key=?').run(`ghost_${T}`)
+    const cfgGhost = await configuration(drinkId)
+    expect(cfgGhost.additions).not.toBeNull()
+    expect(
+      (cfgGhost.additions.byProductId[String(drinkId)].options as any[]).every((o) => o.groupKey === 'syrup'),
+    ).toBe(true)
+  })
+
+  it('заказ принимает опцию группы и считает её цену', async () => {
+    const mod = await mkMod('Сироп-цена', 55, 'syrup')
+    if (mod.productId) link(Number(mod.productId), `u-price-${mod.id}`)
+    const drinkId = await mkProduct('Цена-напиток', 200)
+    link(drinkId, 'u-price-drink')
+    await adm('POST', `/products/${drinkId}/option-groups`, { groups: ['syrup'] })
+
+    const opts = (await configuration(drinkId)).additions.byProductId[String(drinkId)].options as any[]
+    const syrup = opts.find((o) => o.name === `Сироп-цена-${T}`)
+    expect(syrup).toBeTruthy()
+
+    const { resolveItemModifiers } = await import('../modules/orders/pricing')
+    const res = resolveItemModifiers(
+      db as never,
+      drinkId,
+      200,
+      [{ modifierId: String(syrup.id), groupKey: 'syrup' }],
+    )
+    expect(res.unitPrice).toBe(255)
+  })
+})
+
 describe('группы добавок: создание и удаление владельцем', () => {
   it('создаёт группу с ключом из названия и принимает её в опциях', async () => {
     const created = await adm('POST', '/addon-groups', { label: `Топпинги-${T}` })

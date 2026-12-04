@@ -80,7 +80,8 @@ import {
   convertLegacyItemsToOptions,
   listAddonProductIds,
 } from '../catalog/addonScheme'
-import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf, setVisibleGroupsForCard } from '../catalog/privateScheme'
+import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
+import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { groupGoodsCount, optionsFromGroups } from '../catalog/groupOptions'
 import { getMilkScheme, saveMilkScheme as saveMilkSchemeInline } from '../catalog/milkScheme'
 import { db } from '../../db'
@@ -1270,6 +1271,11 @@ export const adminRoutes = new Hono()
         ? p.volumeSchemeId
         : ((db.prepare('SELECT volume_scheme_id AS id FROM products WHERE id=?').get(productId) as { id: number | null } | undefined)?.id ?? null)
     saveProductVolumePrices(db, productId, volumeSchemeId, p.volumePrices)
+    // Галки групп — это связи: JSON оставляем для старых сборок, но канон — product_addon_groups.
+    if (p.visibleAddonGroups !== undefined) {
+      const keys = (validateVisibleGroups(db, p.visibleAddonGroups).groups ?? []).filter((k) => k !== 'milk')
+      setAddonGroupKeys(db, productId, keys)
+    }
     enqueueProductSync([productId])
     return c.json({ ok: true, id: productId })
   })
@@ -1470,6 +1476,9 @@ export const adminRoutes = new Hono()
           v.id,
         )
         saveProductVolumePrices(db, Number(v.id), p.volumeSchemeId ?? null, p.volumePrices)
+        if (p.visibleAddonGroups !== undefined) {
+          setAddonGroupKeys(db, Number(v.id), (validateVisibleGroups(db, p.visibleAddonGroups).groups ?? []).filter((k) => k !== 'milk'))
+        }
         kept.push(v.id)
       } else {
         db.prepare(`
@@ -1804,6 +1813,23 @@ export const adminRoutes = new Hono()
     return c.json({ ok: true, schemeId: result!.schemeId, cloned: result!.cloned })
   })
 
+  /** Отмеченные группы товара — для восстановления галок в карточке. */
+  .get('/products/:id/addon-groups', (c) => {
+    const productId = Number(c.req.param('id'))
+    const product = db.prepare('SELECT id, visible_addon_groups AS raw FROM products WHERE id=?').get(productId) as
+      | { id: number; raw: string | null }
+      | undefined
+    if (!product) throw bad('Товар не найден', 404)
+    const linked = addonGroupKeysForProduct(db, productId)
+    // Легаси-карточки без связей: галки берём из JSON, чтобы владелец видел прежнюю настройку.
+    const legacy: string[] = []
+    try {
+      const parsed = product.raw ? (JSON.parse(product.raw) as unknown) : []
+      if (Array.isArray(parsed)) for (const k of parsed) if (String(k) !== 'milk') legacy.push(String(k))
+    } catch { /* битый JSON — считаем, что галок нет */ }
+    return c.json({ groups: linked.length ? linked : legacy })
+  })
+
   /**
    * Галки групп «в карточке»: состав схемы собирается из самих групп.
    * «Сиропы» → все сиропы справочника + zero-option («Без сиропа»), если он задан у группы.
@@ -1830,22 +1856,22 @@ export const adminRoutes = new Hono()
       if (meta && Number(meta.isAddon) === 0) throw bad(`Группа «${raw}» не используется как добавка`, 400)
       if (!groups.includes(key)) groups.push(key)
     }
-    let result: { schemeId: number; cloned: boolean } | null = null
+    // Группа не копируется в товар: храним только связи, состав читается из группы при запросе.
     let optionsCount = 0
-    db.transaction(() => {
-      result = privateAddonSchemeFor(db, productId, `${product.name} — добавки`)
-      const options = optionsFromGroups(db, groups)
-      optionsCount = options.length
-      replaceSchemeOptions(db, result.schemeId, options)
-      setVisibleGroupsForCard(db, productId, groups)
+    const saved = db.transaction(() => {
+      const keys = setAddonGroupKeys(db, productId, groups)
+      optionsCount = optionsFromGroups(db, keys).length
+      // JSON — для старых сборок кассы/админки: тот же список групп.
+      db.prepare('UPDATE products SET visible_addon_groups=?, updated_at=? WHERE id=?')
+        .run(JSON.stringify(keys), Date.now(), productId)
+      return keys
     })()
     return c.json({
       ok: true,
-      schemeId: result!.schemeId,
-      cloned: result!.cloned,
-      groups,
+      cloned: false,
+      groups: saved,
       options: optionsCount,
-      goods: Object.fromEntries(groups.map((g) => [g, groupGoodsCount(db, g)])),
+      goods: Object.fromEntries(saved.map((g) => [g, groupGoodsCount(db, g)])),
     })
   })
 

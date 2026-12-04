@@ -7,7 +7,7 @@
  * касса, PWA и валидация заказа продолжали работать по одному контракту.
  */
 import type Database from 'better-sqlite3'
-import { normalizeAddonGroupKey, syncModifierProduct } from './addonScheme'
+import { normalizeAddonGroupKey, syncModifierProduct, type CatalogTopping } from './addonScheme'
 
 export type GroupOptionRow = {
   kind: 'product' | 'zero'
@@ -96,6 +96,58 @@ export function optionsFromGroups(db: Database.Database, groupKeys: string[]): G
         required,
       })
     }
+  }
+  return out
+}
+
+/** Стабильные id опций группы: корзина и чек ссылаются на них, поэтому они детерминированы. */
+const GROUP_OPTION_ID_BASE = 1_000_000
+const GROUP_ZERO_ID_BASE = 2_000_000
+
+/**
+ * Опции групп в формате каталога (`CatalogTopping`). Группы не копируются в товар:
+ * список собирается из состава групп при каждом запросе, поэтому правка группы
+ * сразу видна во всех товарах.
+ */
+export function groupCatalogToppings(
+  db: Database.Database,
+  groupKeys: string[],
+  uuidByProduct: Map<number, string> = new Map(),
+  /** PWA: товары, реально продаваемые на выбранной точке (as-is подмена глобального флага). */
+  availableProductIds?: ReadonlySet<number>,
+): CatalogTopping[] {
+  const out: CatalogTopping[] = []
+  let zeroIndex = 0
+  for (const opt of optionsFromGroups(db, groupKeys)) {
+    const zero = opt.kind === 'zero'
+    const productId = zero ? null : opt.productId
+    const product = productId != null
+      ? (db.prepare('SELECT price, available FROM products WHERE id=?').get(productId) as
+          | { price: number; available: number }
+          | undefined)
+      : undefined
+    const price = Number(product?.price ?? 0) || 0
+    const globallyAvailable = availableProductIds
+      ? availableProductIds.has(Number(productId))
+      : Number(product?.available ?? 1) !== 0
+    const uuid = productId != null ? uuidByProduct.get(productId) ?? null : null
+    const paid = !zero && price > 0
+    const available = zero ? true : globallyAvailable && (paid ? uuid != null : true)
+    out.push({
+      id: zero ? -(GROUP_ZERO_ID_BASE + zeroIndex++) : -(GROUP_OPTION_ID_BASE + Number(productId ?? 0)),
+      productId,
+      name: String(opt.name ?? ''),
+      price,
+      priceRub: price,
+      groupKey: opt.groupKey,
+      evotorUuid: zero ? null : uuid,
+      required: !!opt.required,
+      maxCount: Math.max(1, Number(opt.maxCount) || 1),
+      isDefault: false,
+      zeroOption: zero,
+      available,
+      notReadyReason: zero || available ? null : paid && uuid == null ? 'no_evotor_uuid' : 'unavailable',
+    })
   }
   return out
 }

@@ -14,7 +14,8 @@
  *  • UUID берутся исключительно из `product_store_links` запрошенной точки.
  */
 import type Database from 'better-sqlite3'
-import { buildCatalogToppings, effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
+import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
+import { addonOptionsForProduct } from './productAddons'
 import { ensureMilkSchemeSchema, milkForProduct } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
@@ -302,11 +303,9 @@ export function buildProductConfiguration(
 
     // Добавки: схема SKU приоритетнее схемы группы (та же логика, что в каталоге).
     const schemeId = effectiveSchemeId(db, sku.modifierSchemeId, groupSchemeId)
-    if (schemeId == null) {
-      addonsBySku[String(sku.id)] = { schemeId: null, options: [] }
-    } else {
-      // Только группы в галках и только то, что продаётся на этой точке.
-      const toppings = filterToppings(buildCatalogToppings(db, schemeId, uuidByProduct), {
+    {
+      // Опции: отмеченные группы товара, иначе легаси-схема; только продаваемое на точке.
+      const toppings = filterToppings(addonOptionsForProduct(db, sku.id, schemeId, uuidByProduct), {
         channel: 'devices',
         visible,
         uuidByProduct,

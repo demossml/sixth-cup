@@ -89,6 +89,10 @@ async function seed() {
     ],
   })).j.scheme.id)
 
+  // Групповые опции = добавки справочника: связываем их с уже созданными товарами.
+  await adm('POST', '/modifiers', { name: `Сироп ваниль-${T}`, price: 50, groupKey: 'syrup', available: true, linkedProductId: syrupProductId })
+  await adm('POST', '/modifiers', { name: `Посыпка орех-${T}`, price: 30, groupKey: 'sprinkle', available: true, linkedProductId: sprinkleProductId })
+
   const scheme = await adm('POST', '/modifier-schemes', {
     name: `Добавки-${T}`,
     options: [

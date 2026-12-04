@@ -8,7 +8,8 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { allowRequest } from '../../lib/rateLimit'
-import { buildCatalogToppings, effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolveAddonsCategoryIds, type CatalogTopping } from '../catalog/addonScheme'
+import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolveAddonsCategoryIds, type CatalogTopping } from '../catalog/addonScheme'
+import { addonOptionsForProduct } from '../catalog/productAddons'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
@@ -770,8 +771,9 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           effectiveCache.set(effKey, schemeId)
         }
         // Только группы в галках и только продаваемые на этой точке опции (касса не рисует серое).
+        // Групповые опции товара (связи) главнее легаси-схемы добавок.
         const toppings = filterToppings(
-          buildCatalogToppings(db, schemeId, uuidByProduct, toppingsCache),
+          addonOptionsForProduct(db, id, schemeId, uuidByProduct),
           { channel: 'devices', visible, uuidByProduct },
         )
         // «Рекомендовать вместе с этим» + общий список: склеиваем, чтобы и старые APK

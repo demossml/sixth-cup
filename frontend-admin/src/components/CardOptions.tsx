@@ -60,11 +60,12 @@ export function GroupsEditor({
 
   return (
     <div className="mb-3 rounded-xl border border-line p-3">
-      <div className="text-[15px] font-semibold">Добавки: группы в карточке</div>
+      <div className="text-[15px] font-semibold">Дополнительные группы для этого товара</div>
       <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
-        Отметьте группу — в неё попадут <b>все</b> её добавки. Группы, их порядок и правила
-        («обязательно», «максимум разных», «без сиропа») настраиваются в «Каталог → Группы → Группы добавок».
-        В карточке появляются только группы с признаком «используется как добавка».
+        Товар <b>ссылается</b> на группы — их состав не копируется. Добавили или убрали позицию в группе —
+        это сразу видно во всех товарах, где группа отмечена, без повторного сохранения карточки.
+        Порядок, обязательность, «максимум разных» и «без …» задаются в «Каталог → Группы → Группы добавок».
+        Здесь показываются только группы с признаком «используется как добавка».
       </p>
       {err && <ErrorBox message={err} />}
       {!groups.length && (
@@ -100,7 +101,7 @@ export function GroupsEditor({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button type="button" onClick={save} loading={busy} disabled={!productId || !dirty}>
-          Сохранить добавки
+          Сохранить группы
         </Button>
         {!productId && <span className="text-[12px] text-ink-secondary">Сначала сохраните товар</span>}
         <span className="text-[12px] text-ink-secondary">

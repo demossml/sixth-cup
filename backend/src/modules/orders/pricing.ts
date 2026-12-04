@@ -8,7 +8,8 @@
  * а заказ получает другую (это и был дефект B-07 из аудита).
  */
 import type Database from 'better-sqlite3'
-import { buildCatalogToppings, type CatalogTopping } from '../catalog/addonScheme'
+import { type CatalogTopping } from '../catalog/addonScheme'
+import { addonOptionsForProduct } from '../catalog/productAddons'
 import { getMilkScheme } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
 
@@ -121,9 +122,10 @@ function allowedOptions(db: Db, productId: number): {
   choices: Map<number, { label: string }>
 } {
   const addons = new Map<number, CatalogTopping>()
+  // Тот же билдер, что у каталога/кассы: групповые опции и легаси-схема в одном списке.
   const schemeId = addonSchemeForProduct(db, productId)
-  if (schemeId != null) {
-    for (const t of buildCatalogToppings(db as Database.Database, schemeId, new Map())) addons.set(Number(t.id), t)
+  for (const t of addonOptionsForProduct(db as Database.Database, productId, schemeId, new Map())) {
+    addons.set(Number(t.id), t)
   }
 
   const milk = new Map<number, { label: string; priceRub: number; productId: number | null }>()

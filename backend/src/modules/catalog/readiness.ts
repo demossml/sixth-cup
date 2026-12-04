@@ -12,7 +12,8 @@
  *  • `unavailable` — позиция выключена.
  */
 import type Database from 'better-sqlite3'
-import { buildCatalogToppings, effectiveSchemeId, ensureAddonSchemeSchema, listAddonProductIds } from './addonScheme'
+import { effectiveSchemeId, ensureAddonSchemeSchema, listAddonProductIds } from './addonScheme'
+import { addonOptionsForProduct } from './productAddons'
 import { effectiveVisibleGroups, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
 import { ensureMilkSchemeSchema } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
@@ -241,7 +242,7 @@ export function cardReadiness(
     if (schemeId == null) continue
     addonSchemeId = addonSchemeId ?? schemeId
     const visible = effectiveVisibleGroups(db, s.id)
-    for (const t of buildCatalogToppings(db, schemeId, links.uuid)) {
+    for (const t of addonOptionsForProduct(db, s.id, schemeId, links.uuid)) {
       // Скрытые галкой группы не должны попадать в «не готово»: это осознанная настройка.
       if (!isGroupVisible(visible, t.groupKey)) continue
       const paid = !t.zeroOption && t.price > 0

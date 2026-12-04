@@ -11,7 +11,8 @@
  * `milk_schemes`, `modifier_schemes`, `choice_schemes`), поэтому «что в админке — то и в меню».
  */
 import type Database from 'better-sqlite3'
-import { buildCatalogToppings, effectiveSchemeId, type CatalogTopping } from './addonScheme'
+import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
+import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings } from './visibleAddonGroups'
@@ -350,19 +351,15 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
 /** Добавки: плоский список каталога → группы по `group_key`. */
 function buildAddons(
   db: Database.Database,
+  productId: number,
   schemeId: number | null,
   sellable: Set<number> | null | undefined,
   uuidByProduct: Map<number, string> = new Map(),
   visible: Set<string> | null = null,
 ): GuestAddonGroup[] | null {
-  if (schemeId == null) return null
-  const toppings: CatalogTopping[] = buildCatalogToppings(
-    db,
-    schemeId,
-    uuidByProduct,
-    undefined,
-    sellable ?? undefined,
-  )
+  const keys = addonGroupKeysForProduct(db, productId)
+  if (schemeId == null && !keys.length) return null
+  const toppings: CatalogTopping[] = addonOptionsForProduct(db, productId, schemeId, uuidByProduct, sellable ?? undefined)
   const meta = loadGroupMeta(db)
   // Скрытые галками группы и позиции, которых нет в продаже на точке, гостю не показываем.
   const usable = filterToppings(toppings, { channel: 'directory', visible, sellable: sellable ?? null })
@@ -473,6 +470,6 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
             options: choice.options.map((o) => ({ id: Number(o.id), label: o.label, isDefault: !!o.isDefault })),
           }
         : null,
-    addons: buildAddons(db, addonSchemeId, sellable, storeProducts?.uuids, visibleGroups),
+    addons: buildAddons(db, Number(p.id), addonSchemeId, sellable, storeProducts?.uuids, visibleGroups),
   }
 }
