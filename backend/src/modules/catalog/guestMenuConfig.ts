@@ -232,6 +232,7 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
     }))
   }
 
+  // Фолбэк только для карточек без размеров-SKU: объёмы задаются размерами (см. блок skus выше).
   const schemeVolumes = volumesForProduct(db, p.volume_scheme_id, p.id, Number(p.price) || 0)
   if (schemeVolumes.length > 1) {
     return schemeVolumes.map((v, i) => ({
