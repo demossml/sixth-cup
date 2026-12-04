@@ -319,6 +319,8 @@ type GroupMeta = {
   label: string
   sort: number
   selectionMode: 'single' | 'multiple'
+  minSelect: number
+  maxSelect: number
   iconKey: string
   active: boolean
 }
@@ -330,17 +332,30 @@ type GroupMeta = {
 function loadCategoryMeta(db: Database.Database): Map<string, GroupMeta> {
   try {
     const rows = db.prepare(
-      `SELECT id, name, sort_order AS sort FROM categories WHERE available=1`,
-    ).all() as { id: number; name: string; sort: number }[]
+      `SELECT id, name, sort_order AS sort, selection_mode AS selectionMode,
+              min_select AS minSelect, max_select AS maxSelect
+         FROM categories WHERE available=1`,
+    ).all() as { id: number; name: string; sort: number; selectionMode?: string | null; minSelect?: number | null; maxSelect?: number | null }[]
     return new Map(rows.map((r) => [String(r.id), {
       label: String(r.name),
       sort: Number(r.sort) || 0,
-      selectionMode: 'multiple' as const,
+      selectionMode: r.selectionMode === 'single' ? 'single' as const : 'multiple' as const,
+      minSelect: Math.max(0, Number(r.minSelect ?? 0) || 0),
+      maxSelect: Math.max(1, Number(r.maxSelect ?? 1) || 1),
       iconKey: 'Coffee',
       active: true,
     }]))
   } catch {
-    return new Map()
+    // Старая БД без колонок правил: работаем по умолчанию (ничего не выбрано обязательно).
+    try {
+      const rows = db.prepare(`SELECT id, name, sort_order AS sort FROM categories WHERE available=1`).all() as { id: number; name: string; sort: number }[]
+      return new Map(rows.map((r) => [String(r.id), {
+        label: String(r.name), sort: Number(r.sort) || 0, selectionMode: 'multiple' as const,
+        minSelect: 0, maxSelect: 1, iconKey: 'Coffee', active: true,
+      }]))
+    } catch {
+      return new Map()
+    }
   }
 }
 
@@ -349,6 +364,7 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
   try {
     const rows = db.prepare(
       `SELECT key, label, sort_order AS sort, selection_mode AS selectionMode,
+              min_select AS minSelect, max_select AS maxSelect,
               icon_key AS iconKey, active
          FROM addon_groups`,
     ).all() as {
@@ -356,6 +372,8 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
       label: string
       sort: number
       selectionMode: string
+      minSelect: number
+      maxSelect: number
       iconKey: string
       active: number
     }[]
@@ -363,6 +381,8 @@ function loadGroupMeta(db: Database.Database): Map<string, GroupMeta> {
       label: r.label,
       sort: Number(r.sort) || 0,
       selectionMode: r.selectionMode === 'single' ? 'single' : 'multiple',
+      minSelect: Math.max(0, Number(r.minSelect ?? 0) || 0),
+      maxSelect: Math.max(1, Number(r.maxSelect ?? 1) || 1),
       iconKey: r.iconKey || 'Coffee',
       active: Number(r.active) !== 0,
     }]))
@@ -428,6 +448,8 @@ function buildAddons(
       label: meta.get(key)?.label ?? groupLabel(key),
       sort: meta.get(key)?.sort ?? 100,
       selectionMode: meta.get(key)?.selectionMode ?? 'multiple',
+      minSelect: meta.get(key)?.minSelect ?? 0,
+      maxSelect: meta.get(key)?.maxSelect ?? 1,
       iconKey: meta.get(key)?.iconKey ?? 'Coffee',
       active: meta.get(key)?.active ?? true,
       required: options.some((o) => o.required),

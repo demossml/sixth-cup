@@ -32,6 +32,9 @@ function Groups({ products }: { products: Product[] }) {
     { key: 'n', header: 'Товаров', align: 'right', render: (c) => fmtNum(used(c.id)) },
     { key: 'av', header: 'Показывать', render: (c) => <span onClick={(e) => e.stopPropagation()}><Toggle checked={!!c.available} label={`Показывать: ${c.name}`} onChange={(v) => save(() => api(`/categories/${c.id}`, { method: 'PATCH', body: { available: v } }), 'Сохранено')} /></span> },
     { key: 'ord', header: 'Порядок', align: 'right', render: (c) => c.sortOrder },
+    { key: 'rules', header: 'Если допы', render: (c) => (c.selectionMode === 'single'
+      ? `один${Number(c.minSelect ?? 0) > 0 ? ', обязательный' : ''}`
+      : `до ${Number(c.maxSelect ?? 1) || 1}${Number(c.minSelect ?? 0) > 0 ? `, минимум ${Number(c.minSelect)}` : ''}`) },
     {
       key: 'x', header: '', align: 'right',
       render: (c) => (
@@ -43,7 +46,7 @@ function Groups({ products }: { products: Product[] }) {
   ]
   return (
     <>
-      <div className="mb-3"><Button icon={<Plus size={16} />} onClick={() => setEdit({ name: '', sortOrder: (data?.categories.length ?? 0) + 1, available: 1 })}>Новая группа</Button></div>
+      <div className="mb-3"><Button icon={<Plus size={16} />} onClick={() => setEdit({ name: '', sortOrder: (data?.categories.length ?? 0) + 1, available: 1, selectionMode: 'multiple', minSelect: 0, maxSelect: 1 })}>Новая группа</Button></div>
       <DataTable rows={data?.categories ?? []} columns={cols} rowKey={(c) => c.id} onRowClick={(c) => setEdit(c)} empty={<EmptyState title="Групп пока нет" />} />
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Группа' : 'Новая группа'}
         footer={<><Button variant="secondary" onClick={() => setEdit(null)}>Отмена</Button><Button disabled={!edit?.name?.trim()} onClick={async () => {
@@ -51,6 +54,10 @@ function Groups({ products }: { products: Product[] }) {
           const body = {
             name: edit.name!.trim(), sortOrder: Number(edit.sortOrder) || 0, available: !!edit.available,
             parentId: edit.parentId ?? null, decafFilter: !!edit.decafFilter,
+            selectionMode: edit.selectionMode === 'single' ? 'single' : 'multiple',
+            minSelect: Math.max(0, Number(edit.minSelect ?? 0) || 0),
+            maxSelect: Math.max(1, Number(edit.maxSelect ?? 1) || 1),
+            zeroLabel: edit.zeroLabel?.trim() || null,
           }
           if (await save(() => (edit.id ? api(`/categories/${edit.id}`, { method: 'PATCH', body }) : api('/categories', { method: 'POST', body })), 'Группа сохранена')) setEdit(null)
         }}>Сохранить</Button></>}>
@@ -64,6 +71,30 @@ function Groups({ products }: { products: Product[] }) {
             ))}
           </Select>
         </Field>
+        <div className="mt-3 rounded-xl border border-line p-3">
+          <p className="text-sm font-semibold text-ink">Если группа выбрана как допы</p>
+          <p className="mb-2 text-[13px] text-ink-secondary">Товары группы = опции; цена 0 ₽ — без доплаты.</p>
+          <Field label="Режим выбора">
+            <Select
+              value={edit?.selectionMode === 'single' ? 'single' : 'multiple'}
+              onChange={(e) => setEdit({ ...edit, selectionMode: e.target.value === 'single' ? 'single' : 'multiple', ...(e.target.value === 'single' ? { maxSelect: 1 } : {}) })}
+            >
+              <option value="multiple">Несколько вариантов</option>
+              <option value="single">Только один</option>
+            </Select>
+          </Field>
+          <div className="flex gap-2">
+            <Field label="Минимум" hint="1 — обязательный выбор">
+              <Input type="number" min={0} value={edit?.minSelect ?? 0} onChange={(e) => setEdit({ ...edit, minSelect: Number(e.target.value) })} />
+            </Field>
+            <Field label="Максимум">
+              <Input type="number" min={1} disabled={edit?.selectionMode === 'single'} value={edit?.maxSelect ?? 1} onChange={(e) => setEdit({ ...edit, maxSelect: Number(e.target.value) })} />
+            </Field>
+          </div>
+          <Field label="Подпись «без добавки» (необязательно)" hint="Например «Без сахара». Пусто — такой опции не будет.">
+            <Input value={edit?.zeroLabel ?? ''} maxLength={40} onChange={(e) => setEdit({ ...edit, zeroLabel: e.target.value })} />
+          </Field>
+        </div>
         <Check checked={!!edit?.decafFilter} onChange={(v) => setEdit({ ...edit, decafFilter: v ? 1 : 0 })} label="Показывать фильтр «без кофеина»" />
         <Check checked={!!edit?.available} onChange={(v) => setEdit({ ...edit, available: v ? 1 : 0 })} label="Показывать в приложении" />
       </Drawer>

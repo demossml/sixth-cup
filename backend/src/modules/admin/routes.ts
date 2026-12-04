@@ -169,6 +169,34 @@ function assertLegacySchemeWritable(): void {
   )
 }
 
+/**
+ * Правила выбора для группы допов (категории каталога):
+ * `single` — максимум один вариант, `multiple` — до `maxSelect` разных.
+ * Значения по умолчанию совпадают с текущей выдачей кассе (необязательно, 1 вариант).
+ */
+const categorySelectionModeSchema = z.enum(['single', 'multiple'])
+
+type CategoryRulesInput = {
+  selectionMode?: 'single' | 'multiple'
+  minSelect?: number
+  maxSelect?: number
+  zeroLabel?: string | null
+}
+
+/** Проверка и нормализация правил: single всегда 1, max ≥ min ≥ 0. */
+function categoryRulesOrThrow(p: CategoryRulesInput, cur?: { selectionMode: string; minSelect: number; maxSelect: number; zeroLabel: string | null }) {
+  const selectionMode = p.selectionMode ?? (cur?.selectionMode === 'single' ? 'single' : 'multiple')
+  const maxSelectRaw = p.maxSelect ?? cur?.maxSelect ?? 1
+  const minSelectRaw = p.minSelect ?? cur?.minSelect ?? 0
+  const zeroLabel = p.zeroLabel !== undefined ? (p.zeroLabel?.trim() || null) : (cur?.zeroLabel ?? null)
+  const maxSelect = selectionMode === 'single' ? 1 : Math.max(1, Math.trunc(Number(maxSelectRaw) || 1))
+  const minSelect = Math.max(0, Math.trunc(Number(minSelectRaw) || 0))
+  if (minSelect > maxSelect) {
+    throw bad(`Минимум (${minSelect}) не может быть больше максимума (${maxSelect})`, 400)
+  }
+  return { selectionMode, minSelect, maxSelect, zeroLabel }
+}
+
 /** Same table as auth/routes — failed admin token attempts per IP. */
 function hitRate(key: string, max: number, windowMs: number) {
   const now = Date.now()
@@ -764,7 +792,9 @@ export const adminRoutes = new Hono()
   .get('/categories', (c) => {
     const categories = db.prepare(`
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
-             decaf_filter AS decafFilter, created_at AS createdAt, updated_at AS updatedAt
+             decaf_filter AS decafFilter, selection_mode AS selectionMode,
+             min_select AS minSelect, max_select AS maxSelect, zero_label AS zeroLabel,
+             created_at AS createdAt, updated_at AS updatedAt
       FROM categories ORDER BY sort_order, id
     `).all()
     return c.json({ categories })
@@ -774,7 +804,9 @@ export const adminRoutes = new Hono()
     const id = Number(c.req.param('id'))
     const category = db.prepare(`
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
-             decaf_filter AS decafFilter, created_at AS createdAt, updated_at AS updatedAt
+             decaf_filter AS decafFilter, selection_mode AS selectionMode,
+             min_select AS minSelect, max_select AS maxSelect, zero_label AS zeroLabel,
+             created_at AS createdAt, updated_at AS updatedAt
       FROM categories WHERE id=?
     `).get(id)
     if (!category) throw bad('Category not found', 404)
@@ -789,15 +821,21 @@ export const adminRoutes = new Hono()
     parentId: z.number().int().positive().nullable().optional(),
     /** Показывать переключатель «без кофеина» на экране категории. */
     decafFilter: z.boolean().optional(),
+    selectionMode: categorySelectionModeSchema.optional(),
+    minSelect: z.number().int().min(0).max(99).optional(),
+    maxSelect: z.number().int().min(1).max(99).optional(),
+    zeroLabel: z.string().max(40).nullable().optional(),
   })), (c) => {
     const p = c.req.valid('json')
     const t = Date.now()
     if (p.parentId != null && !db.prepare('SELECT 1 FROM categories WHERE id=?').get(p.parentId)) {
       throw bad('Parent category not found', 404)
     }
+    const rules = categoryRulesOrThrow(p)
     const r = db.prepare(
-      'INSERT INTO categories(name, sort_order, available, parent_id, decaf_filter, created_at, updated_at) VALUES(?,?,?,?,?,?,?)'
-    ).run(p.name, p.sortOrder, p.available ? 1 : 0, p.parentId ?? null, p.decafFilter ? 1 : 0, t, t)
+      'INSERT INTO categories(name, sort_order, available, parent_id, decaf_filter, selection_mode, min_select, max_select, zero_label, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+    ).run(p.name, p.sortOrder, p.available ? 1 : 0, p.parentId ?? null, p.decafFilter ? 1 : 0,
+      rules.selectionMode, rules.minSelect, rules.maxSelect, rules.zeroLabel, t, t)
     return c.json({ id: Number(r.lastInsertRowid) })
   })
 
@@ -807,10 +845,17 @@ export const adminRoutes = new Hono()
     available: z.boolean().optional(),
     parentId: z.number().int().positive().nullable().optional(),
     decafFilter: z.boolean().optional(),
+    selectionMode: categorySelectionModeSchema.optional(),
+    minSelect: z.number().int().min(0).max(99).optional(),
+    maxSelect: z.number().int().min(1).max(99).optional(),
+    zeroLabel: z.string().max(40).nullable().optional(),
   })), (c) => {
     const id = Number(c.req.param('id'))
     const cur = db.prepare('SELECT * FROM categories WHERE id=?').get(id) as
-      | { name: string; sort_order: number; available: number; parent_id: number | null; decaf_filter: number }
+      | {
+          name: string; sort_order: number; available: number; parent_id: number | null; decaf_filter: number
+          selection_mode?: string; min_select?: number; max_select?: number; zero_label?: string | null
+        }
       | undefined
     if (!cur) throw bad('Category not found', 404)
     const p = c.req.valid('json')
@@ -818,12 +863,23 @@ export const adminRoutes = new Hono()
       if (p.parentId === id) throw bad('Категория не может быть родителем самой себе', 400)
       if (!db.prepare('SELECT 1 FROM categories WHERE id=?').get(p.parentId)) throw bad('Parent category not found', 404)
     }
-    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, parent_id=?, decaf_filter=?, updated_at=? WHERE id=?').run(
+    // Правила применяются всегда — иначе у single-группы мог бы остаться max>1.
+    const rules = categoryRulesOrThrow(p, {
+      selectionMode: cur.selection_mode === 'single' ? 'single' : 'multiple',
+      minSelect: Number(cur.min_select ?? 0),
+      maxSelect: Number(cur.max_select ?? 1),
+      zeroLabel: cur.zero_label ?? null,
+    })
+    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, parent_id=?, decaf_filter=?, selection_mode=?, min_select=?, max_select=?, zero_label=?, updated_at=? WHERE id=?').run(
       p.name ?? cur.name,
       p.sortOrder ?? cur.sort_order,
       p.available !== undefined ? (p.available ? 1 : 0) : cur.available,
       p.parentId !== undefined ? p.parentId : cur.parent_id,
       p.decafFilter !== undefined ? (p.decafFilter ? 1 : 0) : cur.decaf_filter,
+      rules.selectionMode,
+      rules.minSelect,
+      rules.maxSelect,
+      rules.zeroLabel,
       Date.now(),
       id
     )

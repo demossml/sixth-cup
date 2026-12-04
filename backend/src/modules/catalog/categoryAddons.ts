@@ -26,6 +26,58 @@ export function addonCategoryIdsForProduct(db: Database.Database, productId: num
   }
 }
 
+/** Правила выбора группы допов: хранятся на категории каталога. */
+export type CategoryOptionRules = {
+  categoryId: number
+  label: string
+  selectionMode: 'single' | 'multiple'
+  minSelect: number
+  maxSelect: number
+  zeroLabel: string | null
+  /** Сколько разных опций можно взять: у single всегда 1. */
+  maxCount: number
+  required: boolean
+}
+
+/** Правила отмеченных групп в порядке галок. Таблица может отсутствовать в старой БД. */
+export function categoryOptionRules(db: Database.Database, categoryIds: number[]): CategoryOptionRules[] {
+  const ids = [...new Set(categoryIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+  if (!ids.length) return []
+  let rows: { id: number; name: string; selectionMode: string | null; minSelect: number | null; maxSelect: number | null; zeroLabel: string | null }[]
+  try {
+    rows = db
+      .prepare(
+        `SELECT id, name, selection_mode AS selectionMode, min_select AS minSelect,
+                max_select AS maxSelect, zero_label AS zeroLabel
+           FROM categories WHERE id IN (${ids.map(() => '?').join(',')})`,
+      )
+      .all(...ids) as typeof rows
+  } catch {
+    rows = db
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as typeof rows
+  }
+  const byId = new Map(rows.map((r) => [Number(r.id), r]))
+  return ids
+    .map((id) => byId.get(id))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    .map((r) => {
+      const single = r.selectionMode === 'single'
+      const maxSelect = Math.max(1, Number(r.maxSelect ?? (single ? 1 : 1)) || 1)
+      const minSelect = Math.max(0, Number(r.minSelect ?? 0) || 0)
+      return {
+        categoryId: Number(r.id),
+        label: String(r.name),
+        selectionMode: single ? 'single' : 'multiple',
+        minSelect,
+        maxSelect: single ? 1 : maxSelect,
+        zeroLabel: (r.zeroLabel ?? '').trim() || null,
+        maxCount: single ? 1 : maxSelect,
+        required: minSelect > 0,
+      }
+    })
+}
+
 /** Сохранить галки групп карточки: связи пишутся на все размеры (SKU) этой карточки. */
 export function setAddonCategoryIds(db: Database.Database, productId: number, ids: number[]): number[] {
   const row = db.prepare('SELECT group_id AS groupId FROM products WHERE id=?').get(productId) as
@@ -80,6 +132,7 @@ export function categoryAddonToppings(
   availableProductIds?: ReadonlySet<number>,
 ): CatalogTopping[] {
   if (!categoryIds.length) return []
+  const rulesById = new Map(categoryOptionRules(db, categoryIds).map((r) => [r.categoryId, r]))
   const placeholders = categoryIds.map(() => '?').join(',')
   const rows = db
     .prepare(
@@ -101,6 +154,7 @@ export function categoryAddonToppings(
     const uuid = uuidByProduct.get(id) ?? null
     const paid = price > 0
     const available = paid ? uuid != null : true
+    const rules = rulesById.get(Number(p.categoryId))
     out.push({
       id: -(3_000_000 + id),
       productId: id,
@@ -109,8 +163,8 @@ export function categoryAddonToppings(
       priceRub: price,
       groupKey: String(p.categoryId),
       evotorUuid: uuid,
-      required: false,
-      maxCount: 1,
+      required: rules?.required ?? false,
+      maxCount: rules?.maxCount ?? 1,
       isDefault: false,
       zeroOption: false,
       available,

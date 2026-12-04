@@ -10,6 +10,7 @@ import { bad } from '../../lib/errors'
 import { allowRequest } from '../../lib/rateLimit'
 import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolveAddonsCategoryIds, type CatalogTopping } from '../catalog/addonScheme'
 import { addonOptionsForProduct } from '../catalog/productAddons'
+import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
@@ -749,6 +750,8 @@ export const deviceRoutes = new Hono<DeviceEnv>()
 
       // One DB read per scheme instead of one per product (was N+1: full products/modifiers scans).
       const toppingsCache = new Map<number, CatalogTopping[]>()
+      /** Правила секций допов по набору галок: один и тот же набор — один запрос. */
+      const addonGroupsCache = new Map<string, { key: string; label: string; selectionMode: 'single' | 'multiple'; minSelect: number; maxSelect: number; required: boolean }[]>()
       const effectiveCache = new Map<string, number | null>()
       // Схема молока — отдельная сущность: свой набор вариантов, свой резолв UUID по точке.
       ensureMilkSchemeSchema(db)
@@ -776,6 +779,21 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           addonOptionsForProduct(db, id, schemeId, uuidByProduct),
           { channel: 'devices', visible, uuidByProduct },
         )
+        // Правила секций (аддитивный ключ): старые APK его игнорируют.
+        const categoryIds = addonCategoryIdsForProduct(db, id)
+        const addonGroupsKey = categoryIds.join(',')
+        let addonGroups = addonGroupsCache.get(addonGroupsKey)
+        if (!addonGroups) {
+          addonGroups = categoryOptionRules(db, categoryIds).map((r) => ({
+            key: String(r.categoryId),
+            label: r.label,
+            selectionMode: r.selectionMode,
+            minSelect: r.minSelect,
+            maxSelect: r.maxSelect,
+            required: r.required,
+          }))
+          addonGroupsCache.set(addonGroupsKey, addonGroups)
+        }
         // «Рекомендовать вместе с этим» + общий список: склеиваем, чтобы и старые APK
         // (читают только product.upsell) видели рекомендации. Выключено — пусто.
         const upsell = upsellCfg.enabled
@@ -884,6 +902,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           sizeValue: p.sizeValue != null ? Number(p.sizeValue) : null,
           sizeUnit: (p.sizeUnit as string | null) ?? null,
           toppings,
+          addonGroups,
           upsell,
           isModifier: modifierProductIds.has(id),
           isGroup: Number(p.isGroup) === 1,

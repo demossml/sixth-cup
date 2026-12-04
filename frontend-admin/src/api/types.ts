@@ -169,7 +169,14 @@ export type ProductGroup = {
     evotorUuid: string | null
   }[]
 }
-export type Category = { id: number; name: string; sortOrder: number; available: number; parentId?: number | null; decafFilter?: number }
+export type Category = {
+  id: number; name: string; sortOrder: number; available: number; parentId?: number | null; decafFilter?: number
+  /** Правила группы допов: сколько вариантов можно выбрать. */
+  selectionMode?: 'single' | 'multiple'
+  minSelect?: number
+  maxSelect?: number
+  zeroLabel?: string | null
+}
 export type Modifier = { id: number; name: string; price: number; groupKey: string; available: number; sortOrder: number; imageUrl?: string | null; linkedProductId?: number | null }
 export type SchemeItem = {
   id?: number

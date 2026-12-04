@@ -16,6 +16,7 @@
 import type Database from 'better-sqlite3'
 import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { addonOptionsForProduct } from './productAddons'
+import { addonCategoryIdsForProduct, categoryOptionRules } from './categoryAddons'
 import { ensureMilkSchemeSchema, milkForProduct } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
@@ -95,6 +96,18 @@ export type ConfigAddonsBlock = {
 /** Коды `configErrors`; см. `docs/DEVICES-PRODUCT-CONFIGURATION.md`. */
 export type ProductConfigErrorCode = 'links' | 'milk_scheme_empty' | 'choice_scheme_invalid'
 
+/** Правила секции допов (аддитивный блок для следующей версии кассы и админки). */
+export type ConfigAdditionGroup = {
+  /** `groupKey`, которым помечены опции этой секции. */
+  key: string
+  label: string
+  selectionMode: 'single' | 'multiple'
+  minSelect: number
+  maxSelect: number
+  /** `minSelect > 0` — секцию обязательно закрыть выбором. */
+  required: boolean
+}
+
 export type ProductConfiguration = {
   ok: true
   schemaVersion: number
@@ -106,6 +119,11 @@ export type ProductConfiguration = {
   /** Обязательный выбор без цены; `null` — ни у одного объёма схема не назначена. Ключ добавлен аддитивно. */
   choices: { required: true; byProductId: Record<string, ConfigChoiceBlock> } | null
   additions: { required: false; byProductId: Record<string, ConfigAddonsBlock | null> } | null
+  /**
+   * Правила секций допов (`key` = `groupKey` опций). Ключ добавлен аддитивно:
+   * старые сборки APK его не читают и продолжают работать по `required`/`maxCount` опций.
+   */
+  additionGroups: ConfigAdditionGroup[]
   /**
    * Коды проблем контракта — массив строк, как парсит APK 151 (`List<String>`):
    *  • `links` — есть объём или платная опция без `product_store_links.evotor_uuid` на этой точке;
@@ -244,6 +262,9 @@ export function buildProductConfiguration(
   let hasChoices = false
   let milkRequired = false
   let hasAddons = false
+  /** Правила секций допов: собираются по SKU, порядок — как галки на карточке. */
+  const additionGroups: ConfigAdditionGroup[] = []
+  const seenAdditionGroup = new Set<string>()
 
   for (const sku of skus) {
     // Группы, отмеченные галками на карточке: null — все группы (легаси).
@@ -304,6 +325,22 @@ export function buildProductConfiguration(
     // Добавки: схема SKU приоритетнее схемы группы (та же логика, что в каталоге).
     const schemeId = effectiveSchemeId(db, sku.modifierSchemeId, groupSchemeId)
     {
+      const categoryIds = addonCategoryIdsForProduct(db, sku.id)
+      if (categoryIds.length) {
+        for (const r of categoryOptionRules(db, categoryIds)) {
+          const key = String(r.categoryId)
+          if (seenAdditionGroup.has(key)) continue
+          seenAdditionGroup.add(key)
+          additionGroups.push({
+            key,
+            label: r.label,
+            selectionMode: r.selectionMode,
+            minSelect: r.minSelect,
+            maxSelect: r.maxSelect,
+            required: r.required,
+          })
+        }
+      }
       // Опции: отмеченные группы товара, иначе легаси-схема; только продаваемое на точке.
       const toppings = filterToppings(addonOptionsForProduct(db, sku.id, schemeId, uuidByProduct), {
         channel: 'devices',
@@ -362,6 +399,7 @@ export function buildProductConfiguration(
     milk: milkRequired ? { required: true, byProductId: milkBySku } : null,
     choices: hasChoices ? { required: true, byProductId: choicesBySku } : null,
     additions: hasAddons ? { required: false, byProductId: addonsBySku } : null,
+    additionGroups,
     configErrors: [...errorCodes],
   }
 }

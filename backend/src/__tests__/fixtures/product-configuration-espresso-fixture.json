@@ -19,5 +19,6 @@
   "milk": null,
   "choices": null,
   "additions": null,
+  "additionGroups": [],
   "configErrors": []
 }
