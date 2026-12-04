@@ -10,6 +10,7 @@
 import type Database from 'better-sqlite3'
 import { type CatalogTopping } from '../catalog/addonScheme'
 import { addonOptionsForProduct } from '../catalog/productAddons'
+import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
 import { getMilkScheme } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
 
@@ -120,8 +121,14 @@ function allowedOptions(db: Db, productId: number): {
   addons: Map<number, CatalogTopping>
   milk: Map<number, { label: string; priceRub: number; productId: number | null }>
   choices: Map<number, { label: string }>
+  /** Лимиты секций допов из групп каталога: `groupKey → { maxSelect, minSelect }`. */
+  sections: Map<string, { maxSelect: number; minSelect: number }>
 } {
   const addons = new Map<number, CatalogTopping>()
+  const sections = new Map<string, { maxSelect: number; minSelect: number }>()
+  for (const r of categoryOptionRules(db as Database.Database, addonCategoryIdsForProduct(db as Database.Database, productId))) {
+    sections.set(String(r.categoryId), { maxSelect: r.maxSelect, minSelect: r.minSelect })
+  }
   // Тот же билдер, что у каталога/кассы: групповые опции и легаси-схема в одном списке.
   const schemeId = addonSchemeForProduct(db, productId)
   for (const t of addonOptionsForProduct(db as Database.Database, productId, schemeId, new Map())) {
@@ -141,13 +148,13 @@ function allowedOptions(db: Db, productId: number): {
   } catch {
     /* старая БД без схем выбора — блока просто нет */
   }
-  if (scheme && !scheme.active) return { addons, milk, choices }
+  if (scheme && !scheme.active) return { addons, milk, choices, sections }
   for (const v of scheme?.variants ?? []) {
     if (!v.active) continue
     const price = v.isFree ? 0 : productPrice(db, v.productId)
     milk.set(Number(v.id), { label: String(v.label), priceRub: price, productId: v.productId })
   }
-  return { addons, milk, choices }
+  return { addons, milk, choices, sections }
 }
 
 function productPrice(db: Db, productId: number | null): number {
@@ -178,10 +185,12 @@ export function resolveItemModifiers(
   basePrice: number,
   modifiers: ModifierInLike[] = [],
 ): ResolvedItem {
-  const { addons, milk, choices } = allowedOptions(db, skuProductId)
+  const { addons, milk, choices, sections } = allowedOptions(db, skuProductId)
   const out: ResolvedModifier[] = []
   const warnings: string[] = []
   const counts = new Map<string, number>()
+  /** Выбранные опции по секциям групп каталога (для лимита max_select). */
+  const sectionPicks = new Map<string, Set<string>>()
   const selectedSingleGroups = new Set<string>()
   const singleGroups = singleSelectAddonGroups(db)
   let unitPrice = Number(basePrice) || 0
@@ -248,6 +257,16 @@ export function resolveItemModifiers(
       throw new ModifierError('modifier_limit', `«${t.name}» можно добавить не больше ${t.maxCount} раз`)
     }
     const addonGroupKey = String(t.groupKey || group || 'extra')
+    // Категорийные секции: «сиропов не больше 2» — лимит на разные опции секции, а не на повтор.
+    const section = sections.get(addonGroupKey)
+    if (section) {
+      const picked = sectionPicks.get(addonGroupKey) ?? new Set<string>()
+      if (!picked.has(id) && picked.size >= section.maxSelect) {
+        throw new ModifierError('modifier_limit', `В этой группе можно выбрать не больше ${section.maxSelect}`)
+      }
+      picked.add(id)
+      sectionPicks.set(addonGroupKey, picked)
+    }
     if (singleGroups.has(addonGroupKey)) {
       if (selectedSingleGroups.has(addonGroupKey)) {
         throw new ModifierError('modifier_limit', `В группе «${addonGroupKey}» можно выбрать только один вариант`)
@@ -268,6 +287,14 @@ export function resolveItemModifiers(
       productId: t.productId ?? null,
       zeroOption: !!t.zeroOption,
     })
+  }
+
+  // Минимум по секции пока только предупреждаем: старый APK может не присылать обязательный выбор,
+  // и жёсткий отказ сломал бы продажи на точке. Жёсткая проверка — после релиза APK.
+  for (const [key, rule] of sections) {
+    if (rule.minSelect <= 0) continue
+    const picked = sectionPicks.get(key)?.size ?? 0
+    if (picked < rule.minSelect) warnings.push(`group_min_not_met:${key}`)
   }
 
   return { modifiers: out, unitPrice, warnings }

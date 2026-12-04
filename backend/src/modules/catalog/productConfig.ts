@@ -118,7 +118,8 @@ export type ProductConfiguration = {
   milk: { required: boolean; byProductId: Record<string, ConfigMilkBlock | null> } | null
   /** Обязательный выбор без цены; `null` — ни у одного объёма схема не назначена. Ключ добавлен аддитивно. */
   choices: { required: true; byProductId: Record<string, ConfigChoiceBlock> } | null
-  additions: { required: false; byProductId: Record<string, ConfigAddonsBlock | null> } | null
+  /** `required` = есть секция с `min_select > 0` (касса не пропустит без выбора). */
+  additions: { required: boolean; byProductId: Record<string, ConfigAddonsBlock | null> } | null
   /**
    * Правила секций допов (`key` = `groupKey` опций). Ключ добавлен аддитивно:
    * старые сборки APK его не читают и продолжают работать по `required`/`maxCount` опций.
@@ -398,7 +399,7 @@ export function buildProductConfiguration(
     }),
     milk: milkRequired ? { required: true, byProductId: milkBySku } : null,
     choices: hasChoices ? { required: true, byProductId: choicesBySku } : null,
-    additions: hasAddons ? { required: false, byProductId: addonsBySku } : null,
+    additions: hasAddons ? { required: additionGroups.some((g) => g.required), byProductId: addonsBySku } : null,
     additionGroups,
     configErrors: [...errorCodes],
   }
