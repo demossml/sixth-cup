@@ -20,7 +20,7 @@ type AddonProduct = { id: number; name: string; price: number }
  * Своя группа товара в списке не показывается.
  */
 type CategoryGood = { id: number; name: string; price: number }
-type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[]; milkConflict?: boolean }
+type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[]; milkConflict?: boolean; isMilkGroup?: boolean }
 
 export function CategoryPicker({
   productId, selected, onChange, onSaved,
@@ -149,6 +149,11 @@ export function CategoryPicker({
                   </Select>
                 </div>
               ) : null}
+              {picked.includes(c.id) && c.isMilkGroup ? (
+                <div className="mt-1 w-56 shrink-0">
+                  <BaseProposalHint productId={productId} categoryId={c.id} />
+                </div>
+              ) : null}
             </div>
           ))}
       </div>
@@ -163,6 +168,35 @@ export function CategoryPicker({
         <span className="text-[12px] text-ink-secondary">Отмечено групп: {picked.length}</span>
       </div>
     </div>
+  )
+}
+
+type BaseProposal = {
+  kind: 'included' | 'extra' | 'ambiguous' | 'no_data'
+  baseProductId: number | null
+  baseProductName: string | null
+  baseQty: number | null
+  reason: string
+}
+
+/**
+ * Предложение по техкарте (только чтение, фаза 5): «молоко входит / за доплату».
+ * Решение фиксирует владелец — здесь только показываем, что говорит состав.
+ */
+export function BaseProposalHint({ productId, categoryId }: { productId: number | undefined; categoryId: number }) {
+  const { data, error, loading } = useApi<{ proposal: BaseProposal | null }>(
+    productId ? `/products/${productId}/base-proposal?categoryId=${categoryId}` : null,
+  )
+  if (!productId) return null
+  if (loading && !data) return <p className="mt-1 text-[11px] text-ink-secondary">Сверяем с техкартой…</p>
+  if (error) return <p className="mt-1 text-[11px] text-warn">Техкарта не проверена: {error}</p>
+  const p = data?.proposal
+  if (!p) return null
+  const tone = p.kind === 'included' ? 'text-ok' : p.kind === 'no_data' ? 'text-ink-secondary' : 'text-warn'
+  return (
+    <p className={`mt-1 text-[11px] ${tone}`}>
+      По техкарте: {p.kind === 'included' ? p.reason : p.kind === 'extra' ? p.reason : p.reason}
+    </p>
   )
 }
 

@@ -82,9 +82,10 @@ import {
 } from '../catalog/addonScheme'
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
-import { techcardCoverage } from './techcardCoverage'
+import { milkCategoryIds, techcardCoverage } from './techcardCoverage'
 import { sizeTechcards } from './sizeTechcards'
 import { milkResolverDiff } from './milkResolverDiff'
+import { allBaseProposals, proposeBasePricing } from './milkBaseProposal'
 import {
   categoryNames,
   conflictingMilkCategories,
@@ -948,6 +949,21 @@ export const adminRoutes = new Hono()
    * Ничего не меняет — владелец по отчёту правит данные сам.
    */
   .get('/reports/techcard-coverage', (c) => c.json(techcardCoverage(db)))
+
+  /**
+   * Предложение «молоко входит / за доплату» по техкарте (только чтение).
+   * Ничего не фиксирует: решение принимает владелец в фазе 6.
+   */
+  .get('/reports/milk-base-proposals', (c) => c.json(allBaseProposals(db)))
+
+  /** Предложение для одной пары «размер × молочная группа» (строка в карточке товара). */
+  .get('/products/:id/base-proposal', (c) => {
+    const productId = Number(c.req.param('id'))
+    const categoryId = Number(c.req.query('categoryId'))
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('Некорректный товар', 400)
+    if (!Number.isInteger(categoryId) || categoryId <= 0) throw bad('Укажите categoryId молочной группы', 400)
+    return c.json({ proposal: proposeBasePricing(db, productId, categoryId) })
+  })
 
   /**
    * Сверка «единый резолвер молока ↔ configuration» по точке (только чтение).
@@ -2038,6 +2054,8 @@ export const adminRoutes = new Hono()
     if (!product) throw bad('Товар не найден', 404)
     // Категории, в которых лежат товары молочной схемы: их нельзя отмечать как допы.
     const milkCats = milkSchemeCategoryIds(db, product.milkSchemeId != null ? Number(product.milkSchemeId) : null)
+    // Все молочные группы (по любым активным схемам): для подсказки «входит / за доплату».
+    const milkGroupsAll = milkCategoryIds(db)
     const categories = (db.prepare('SELECT id, name, sort_order AS sortOrder FROM categories ORDER BY sort_order, id').all() as
       { id: number; name: string; sortOrder: number }[])
       .filter((cat) => Number(cat.id) !== Number(product.categoryId ?? -1))
@@ -2051,6 +2069,8 @@ export const adminRoutes = new Hono()
         goods: categoryGoodsDetailed(db, Number(cat.id)),
         /** В группе лежат товары молочной схемы — отмечать её как допы нельзя. */
         milkConflict: milkCats.has(Number(cat.id)),
+        /** Молочная группа: для неё показываем предложение по техкарте «входит / за доплату». */
+        isMilkGroup: milkGroupsAll.has(Number(cat.id)),
       }))
     return c.json({
       ownCategoryId: product.categoryId != null ? Number(product.categoryId) : null,

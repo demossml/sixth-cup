@@ -72,7 +72,10 @@ export default function TechcardCoverage() {
       <PageHeader
         title="Покрытие техкарт"
         subtitle="Только чтение: где состав не описан, где размер без своей техкарты, где молочная группа без молока в рецепте."
-        actions={<Button variant="secondary" onClick={reload}>Обновить</Button>}
+        actions={<>
+          <Button variant="secondary" onClick={() => nav('/milk-proposals')}>Молоко: предложения</Button>
+          <Button variant="secondary" onClick={reload}>Обновить</Button>
+        </>}
       />
       <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4">
         {tiles.map((tile) => (
