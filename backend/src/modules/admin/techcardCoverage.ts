@@ -86,6 +86,7 @@ export function activeCard(db: Database.Database, productId: number) {
 /** Категории, в которых лежат товары активных вариантов молочных схем. */
 export function milkCategoryIds(db: Database.Database): Map<number, string> {
   const out = new Map<number, string>()
+  // 1) Категории товаров активных молочных схем.
   try {
     const rows = db
       .prepare(
@@ -99,6 +100,20 @@ export function milkCategoryIds(db: Database.Database): Map<number, string> {
     for (const r of rows) out.set(Number(r.id), String(r.name))
   } catch {
     /* старые БД без схем молока */
+  }
+  // 2) Группы, у которых владелец зафиксировал решение «входит / за доплату» (групповой путь).
+  try {
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT l.category_id AS id, c.name AS name
+           FROM product_addon_categories l
+           JOIN categories c ON c.id = l.category_id
+          WHERE l.base_pricing IS NOT NULL`,
+      )
+      .all() as { id: number; name: string }[]
+    for (const r of rows) out.set(Number(r.id), String(r.name))
+  } catch {
+    /* колонки ещё нет */
   }
   return out
 }

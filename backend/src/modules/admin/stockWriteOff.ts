@@ -8,6 +8,8 @@
  * D-06: идемпотентность по `doc_type='evotor_sell' AND doc_id=<uuid чека>`.
  */
 import type Database from 'better-sqlite3'
+import { milkCategoryIds } from './techcardCoverage'
+import { milkNettingMode, planMilkNetting } from './milkNetting'
 import { consumeFefo } from './stockFefo'
 
 export type WriteOffResult = {
@@ -46,6 +48,7 @@ export function writeOffSellByNorms(
 ): WriteOffResult {
   const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0 }
   if (!positions.length) return res
+  const netMode = milkNettingMode()
   // P11: режим читается только при флаге; без флага — прежнее поведение байт-в-байт.
   const respectMode = respectsWriteOffMode()
 
@@ -74,6 +77,31 @@ export function writeOffSellByNorms(
       return
     }
 
+    // Нетто-списание молока: сначала сопоставляем позиции с нашими товарами.
+    const matched: { productId: number; qty: number }[] = []
+    for (const pos of positions) {
+      if (!pos.productUuid || !(pos.qty > 0)) continue
+      const prod = (findProduct.get(pos.productUuid) ?? findProductByAny.get(pos.productUuid)) as { id: number } | undefined
+      if (prod) matched.push({ productId: Number(prod.id), qty: Number(pos.qty) })
+    }
+    let reduce: Map<number, number> = new Map()
+    if (netMode !== 'off' && matched.length) {
+      const plan = planMilkNetting(db, matched, new Set(milkCategoryIds(db).keys()))
+      if (plan.replacements) {
+        if (netMode === 'shadow') {
+          // Теневой режим: только наблюдаем, списание не меняем.
+          console.log('[stock] milk-netting shadow', JSON.stringify({
+            docId,
+            replacements: plan.replacements,
+            ambiguous: plan.ambiguous,
+            wouldReduce: [...plan.reduce.entries()],
+          }))
+        } else {
+          reduce = plan.reduce
+        }
+      }
+    }
+
     const now = Date.now()
     for (const pos of positions) {
       if (!pos.productUuid || !(pos.qty > 0)) continue
@@ -98,7 +126,14 @@ export function writeOffSellByNorms(
         continue
       }
       for (const n of norms) {
-        const need = n.qty * pos.qty
+        let need = n.qty * pos.qty
+        // Уменьшаем ровно на посчитанное базовое молоко этого документа.
+        const cut = reduce.get(Number(n.stockItemId)) ?? 0
+        if (cut > 0) {
+          const used = Math.min(cut, need)
+          reduce.set(Number(n.stockItemId), cut - used)
+          need -= used
+        }
         if (!(need > 0)) continue
         consumeFefo(db, {
           stockItemId: n.stockItemId,
