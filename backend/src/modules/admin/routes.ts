@@ -83,6 +83,7 @@ import {
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { techcardCoverage } from './techcardCoverage'
+import { sizeTechcards } from './sizeTechcards'
 import {
   categoryNames,
   conflictingMilkCategories,
@@ -946,6 +947,18 @@ export const adminRoutes = new Hono()
    * Ничего не меняет — владелец по отчёту правит данные сам.
    */
   .get('/reports/techcard-coverage', (c) => c.json(techcardCoverage(db)))
+
+  /**
+   * Размеры карточки и их техкарты (только чтение): видно, где нет техкарты,
+   * сколько в ней молока и сколько размер стоит по себестоимости.
+   */
+  .get('/products/:id/size-techcards', (c) => {
+    const productId = Number(c.req.param('id'))
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('Некорректный товар', 400)
+    const report = sizeTechcards(db, productId)
+    if (!report) throw bad('Товар не найден', 404)
+    return c.json(report)
+  })
 
   .post(
     '/milk-schemes',

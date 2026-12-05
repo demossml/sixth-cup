@@ -10,7 +10,7 @@ import type { MenuTab, SortKey } from '../lib/menu'
 import { fmtNum } from '../lib/format'
 import { newProductDefaults } from '../lib/productDefaults'
 import { schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
-import { CategoryPicker, MilkEditor, RolesEditor } from '../components/CardOptions'
+import { CategoryPicker, MilkEditor, RolesEditor, SizeTechcardsBlock } from '../components/CardOptions'
 import { parseVisibleGroups, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
@@ -438,6 +438,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         onChange={setAddonCategories}
         onSaved={onSaved}
       />
+      <SizeTechcardsBlock productId={d.id} />
       <RolesEditor
         productId={d.id}
         isMono={d.isMono ?? null}

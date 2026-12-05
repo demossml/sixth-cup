@@ -166,6 +166,65 @@ export function CategoryPicker({
   )
 }
 
+type SizeTechcardRow = {
+  productId: number
+  label: string
+  price: number
+  techCardId: number | null
+  techCardStatus: string | null
+  lines: number
+  baseMilkQty: number | null
+  baseMilkItem: string | null
+  costRub: number | null
+}
+
+/**
+ * «Размеры и техкарты» — только чтение (фаза 3a): видно, где нет техкарты,
+ * сколько в ней молока и сколько размер стоит по себестоимости.
+ */
+export function SizeTechcardsBlock({ productId }: { productId: number | undefined }) {
+  const { data, error, loading, reload } = useApi<{ rows: SizeTechcardRow[]; notes: string[] }>(
+    productId ? `/products/${productId}/size-techcards` : null,
+  )
+  if (!productId) return null
+  if (loading && !data) return <div className="mb-3 rounded-xl border border-line p-3 text-[13px] text-ink-secondary">Считаем техкарты размеров…</div>
+  if (error) return <div className="mb-3"><ErrorBox message={error} /></div>
+  const rows = data?.rows ?? []
+  return (
+    <div className="mb-3 rounded-xl border border-line p-3">
+      <div className="mb-1 flex items-center justify-between">
+        <div className="text-[15px] font-semibold">Размеры и техкарты</div>
+        <button type="button" className="text-[11px] underline text-ink-secondary" onClick={reload}>обновить</button>
+      </div>
+      {(data?.notes ?? []).map((n) => <p key={n} className="mb-1 text-[12px] text-warn">{n}</p>)}
+      <table className="w-full text-[12px]">
+        <thead className="text-left text-ink-secondary">
+          <tr>
+            <th className="py-1">Размер</th>
+            <th className="py-1">Техкарта</th>
+            <th className="py-1 text-right">Молоко</th>
+            <th className="py-1 text-right">Себестоимость</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.productId} className="border-t border-line">
+              <td className="py-1">{r.label} · {r.price} ₽</td>
+              <td className="py-1">
+                {r.techCardId ? (r.lines ? `есть, ${r.lines} стр.` : 'есть, строк нет') : <span className="text-warn">нет</span>}
+              </td>
+              <td className="py-1 text-right">
+                {r.baseMilkQty == null ? '—' : `${Math.round(r.baseMilkQty)}${r.baseMilkItem ? ` (${r.baseMilkItem})` : ''}`}
+              </td>
+              <td className="py-1 text-right">{r.costRub == null ? '—' : `${r.costRub} ₽`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 type StockItemOption = { id: number; name: string; unit?: string | null }
 
 /**

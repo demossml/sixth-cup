@@ -65,7 +65,7 @@ const REASONS: CoverageReason[] = [
 ]
 
 /** Активная техкарта товара (последняя по id) и число строк в её активной версии. */
-function activeCard(db: Database.Database, productId: number) {
+export function activeCard(db: Database.Database, productId: number) {
   const card = db
     .prepare(
       `SELECT id, status FROM tech_cards
@@ -84,7 +84,7 @@ function activeCard(db: Database.Database, productId: number) {
 }
 
 /** Категории, в которых лежат товары активных вариантов молочных схем. */
-function milkCategoryIds(db: Database.Database): Map<number, string> {
+export function milkCategoryIds(db: Database.Database): Map<number, string> {
   const out = new Map<number, string>()
   try {
     const rows = db
@@ -107,7 +107,7 @@ function milkCategoryIds(db: Database.Database): Map<number, string> {
  * Идентичность товара как ингредиента: явное поле `products.stock_item_id` (фаза 2),
  * иначе консервативный вывод «ровно одна норма → её ингредиент».
  */
-function identityStockItem(
+export function identityStockItem(
   db: Database.Database,
   productId: number,
   explicit?: number | null,
