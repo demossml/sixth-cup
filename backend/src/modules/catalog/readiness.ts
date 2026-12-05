@@ -16,6 +16,7 @@ import { effectiveSchemeId, ensureAddonSchemeSchema, listAddonProductIds } from 
 import { addonOptionsForProduct } from './productAddons'
 import { effectiveVisibleGroups, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
 import { ensureMilkSchemeSchema } from './milkScheme'
+import { milkSchemeVariants } from './milkResolver'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
 import { ensureVolumeSchemeSchema } from './volumeScheme'
 
@@ -197,29 +198,23 @@ export function cardReadiness(
     // Галка «Молоко» снята — это не проблема готовности, секции просто нет.
     if (!isGroupVisible(effectiveVisibleGroups(db, s.id), MILK_GROUP_KEY)) continue
     milkSchemeId = milkSchemeId ?? Number(s.milkSchemeId)
-    const rows = db
-      .prepare(
-        `SELECT v.label, v.is_free, v.send_to_receipt, v.product_id,
-                (SELECT COUNT(*) FROM milk_schemes ms WHERE ms.id=v.scheme_id AND ms.active=1) AS schemeActive
-         FROM milk_scheme_variants v WHERE v.scheme_id=? AND v.active=1 ORDER BY v.sort_order, v.id`,
-      )
-      .all(Number(s.milkSchemeId)) as { label: string; is_free: number; send_to_receipt: number; product_id: number | null; schemeActive: number }[]
-    if (!rows.length || rows[0].schemeActive === 0) {
+    // Варианты — из единого резолвера, чтобы готовность считалась по тем же данным, что и выдача.
+    const rows = milkSchemeVariants(db, Number(s.milkSchemeId)).filter((v) => v.active)
+    if (!rows.length || !rows[0].schemeActive) {
       milkRequired = true
       add({ kind: 'milk', productId: s.id, name: `${main.name}: молоко`, reason: 'milk_scheme_empty' })
       continue
     }
     milkRequired = true
     for (const r of rows) {
-      const uuid = r.product_id != null ? links.uuid.get(Number(r.product_id)) ?? null : null
-      const needsUuid = r.send_to_receipt === 1
-      const ready = !needsUuid || uuid != null
-      if (!ready) add({ kind: 'milk', productId: r.product_id, name: `${main.name}: ${r.label}`, reason: links.linked.has(Number(r.product_id)) ? 'no_evotor_uuid' : 'no_store_link' })
+      const uuid = r.productId != null ? links.uuid.get(Number(r.productId)) ?? null : null
+      const ready = !r.sendToReceipt || uuid != null
+      if (!ready) add({ kind: 'milk', productId: r.productId, name: `${main.name}: ${r.label}`, reason: links.linked.has(Number(r.productId)) ? 'no_evotor_uuid' : 'no_store_link' })
       // У объёмов карточки обычно одна схема: в предпросмотре её показываем один раз.
-      const key = `${r.label}:${r.is_free}:${uuid ?? ''}`
+      const key = `${r.label}:${r.isFree}:${uuid ?? ''}`
       if (!milkSeen.has(key)) {
         milkSeen.add(key)
-        milkOptions.push({ name: r.label, isFree: r.is_free === 1, evotorUuid: uuid, ready, reason: ready ? null : uuid ? null : 'no_evotor_uuid' })
+        milkOptions.push({ name: r.label, isFree: r.isFree, evotorUuid: uuid, ready, reason: ready ? null : uuid ? null : 'no_evotor_uuid' })
       }
     }
   }

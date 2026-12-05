@@ -18,9 +18,10 @@ import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from './categoryAddons'
 import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
-import { ensureMilkSchemeSchema, milkForProduct, milkSchemeRequired } from './milkScheme'
+import { resolveMilkForSku } from './milkResolver'
+import { ensureMilkSchemeSchema } from './milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from './choiceScheme'
-import { effectiveVisibleGroups, filterMilkOptions, filterToppings, isGroupVisible, MILK_GROUP_KEY } from './visibleAddonGroups'
+import { effectiveVisibleGroups, filterToppings } from './visibleAddonGroups'
 
 export const PRODUCT_CONFIG_SCHEMA_VERSION = 1
 
@@ -160,7 +161,7 @@ const SKU_COLUMNS = `
 `
 
 /** UUID только этой точки, только включённые связи. */
-function uuidMapForStore(db: Database.Database, storeUuid: string) {
+export function uuidMapForStore(db: Database.Database, storeUuid: string) {
   const map = new Map<number, string>()
   const rows = db
     .prepare(
@@ -276,27 +277,32 @@ export function buildProductConfiguration(
     let milkProductIds = new Set<number>()
     // Группы, отмеченные галками на карточке: null — все группы (легаси).
     const visible = effectiveVisibleGroups(db, sku.id)
-    const milkEnabled = isGroupVisible(visible, MILK_GROUP_KEY)
 
+    // Молоко: единый резолвер (схема → группа → ничего). Пока работает только схема.
+    const milk = resolveMilkForSku(db, sku.id, {
+      schemeId: sku.milkSchemeId != null ? Number(sku.milkSchemeId) : null,
+      visible,
+      channel: 'devices',
+      uuidByProduct,
+    })
     // Молоко: только собственное назначение SKU (наследования от группы нет по модели БД).
-    if (sku.milkSchemeId == null || !milkEnabled) {
+    if (milk.source === 'none' || milk.schemeId == null) {
       // Ключ присутствует у каждого объёма: пустые options = схемы нет (касса блок не рисует).
       // Галка «Молоко» снята — секции нет и выбор не обязателен.
       milkBySku[String(sku.id)] = { schemeId: null, options: [] }
     } else {
       milkAssigned = true
-      milkSelectionRequired = milkSchemeRequired(db, Number(sku.milkSchemeId))
-      // Варианты без uuid на точке касса пробить не сможет — их не отдаём.
-      const options = filterMilkOptions(milkForProduct(db, Number(sku.milkSchemeId), uuidByProduct), { visible })
+      milkSelectionRequired = milk.required
+      const options = milk.options
       if (!options.length) {
-        milkBySku[String(sku.id)] = { schemeId: Number(sku.milkSchemeId), options: [], error: 'empty_scheme' }
+        milkBySku[String(sku.id)] = { schemeId: milk.schemeId, options: [], error: 'empty_scheme' }
         errorCodes.add('milk_scheme_empty')
       } else {
         // Платное молоко без UUID этой точки касса пробить не сможет.
         if (options.some((o) => o.sendToReceipt && !o.evotorUuid)) errorCodes.add('links')
         milkProductIds = milkProductIdsOf(options)
         milkBySku[String(sku.id)] = {
-          schemeId: Number(sku.milkSchemeId),
+          schemeId: milk.schemeId,
           options: options.map((o) => ({
             id: o.id,
             productId: o.productId,

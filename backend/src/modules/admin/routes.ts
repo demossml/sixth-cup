@@ -84,6 +84,7 @@ import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { techcardCoverage } from './techcardCoverage'
 import { sizeTechcards } from './sizeTechcards'
+import { milkResolverDiff } from './milkResolverDiff'
 import {
   categoryNames,
   conflictingMilkCategories,
@@ -947,6 +948,16 @@ export const adminRoutes = new Hono()
    * Ничего не меняет — владелец по отчёту правит данные сам.
    */
   .get('/reports/techcard-coverage', (c) => c.json(techcardCoverage(db)))
+
+  /**
+   * Сверка «единый резолвер молока ↔ configuration» по точке (только чтение).
+   * Нужна после рефакторинга: расхождение = разные пути считают молоко по-разному.
+   */
+  .get('/reports/milk-resolver-diff', (c) => {
+    const storeUuid = (c.req.query('storeUuid') || '').slice(0, 80).trim()
+    if (!storeUuid) throw bad('Укажите storeUuid точки', 400)
+    return c.json(milkResolverDiff(db, storeUuid))
+  })
 
   /**
    * Размеры карточки и их техкарты (только чтение): видно, где нет техкарты,

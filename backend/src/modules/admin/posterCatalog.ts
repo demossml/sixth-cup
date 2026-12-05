@@ -8,6 +8,7 @@
 import type Database from 'better-sqlite3'
 import type { Catalog, CatalogMilk, CatalogProduct, CatalogSize } from '@sixth-cup/menu-core/catalog'
 import { resolveAddonsCategoryIds } from '../catalog/addonScheme'
+import { activeMilkVariants } from '../catalog/milkResolver'
 
 type ProductRow = {
   id: number
@@ -70,20 +71,11 @@ export function buildPosterCatalog(db: Database.Database): Catalog {
   }
 
   // Молоко: доплата = цена привязанного товара варианта, 0 — если вариант бесплатный (как в buildMilk).
-  const milkRows = db
-    .prepare(
-      `SELECT v.id, v.scheme_id AS schemeId, v.label, v.is_free AS isFree, COALESCE(p.price, 0) AS productPrice
-         FROM milk_scheme_variants v
-         JOIN milk_schemes s ON s.id = v.scheme_id AND s.active = 1
-         LEFT JOIN products p ON p.id = v.product_id
-        WHERE v.active = 1
-        ORDER BY v.sort_order, v.id`,
-    )
-    .all() as { id: number; schemeId: number; label: string; isFree: number; productPrice: number }[]
+  const milkRows = activeMilkVariants(db)
   const milk = new Map<number, CatalogMilk[]>()
   for (const r of milkRows) {
     const list = milk.get(r.schemeId) ?? []
-    list.push({ id: Number(r.id), label: r.label, surcharge: r.isFree === 1 ? 0 : Number(r.productPrice) || 0 })
+    list.push({ id: Number(r.id), label: r.label, surcharge: r.isFree ? 0 : r.productPrice })
     milk.set(r.schemeId, list)
   }
 

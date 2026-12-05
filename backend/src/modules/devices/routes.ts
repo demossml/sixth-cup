@@ -12,7 +12,7 @@ import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolv
 import { addonOptionsForProduct } from '../catalog/productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
 import { milkProductIdsOf, withoutMilkProducts } from '../catalog/milkDedup'
-import { milkSchemeRequired } from '../catalog/milkScheme'
+import { resolveMilkForSku, type ResolvedMilkOption } from '../catalog/milkResolver'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
@@ -760,7 +760,9 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       ensureChoiceSchemeSchema(db)
       const choiceCache = new Map<number | null, ReturnType<typeof choiceForProduct>>()
       // Ключ включает галки: одна схема молока может быть у карточек с разными группами.
-      const milkCache = new Map<string, ReturnType<typeof milkForProduct>>()
+      const milkCache = new Map<string, ResolvedMilkOption[]>()
+      /** Обязательность выбора по тому же ключу (схема + видимость): считается вместе с опциями. */
+      const milkRequiredCache = new Map<string, boolean>()
       // Схема объёмов — третий независимый тип конфигурации: шаблон объёмов, цены — на товаре.
       ensureVolumeSchemeSchema(db)
       const out = products.map((p) => {
@@ -809,9 +811,21 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         const milkSchemeId = p.milkSchemeId != null ? Number(p.milkSchemeId) : null
         const milkKey = `${milkSchemeId}:${visible ? [...visible].sort().join(',') : '*'}`
         let milk = milkCache.get(milkKey)
+        let milkRequired = false
         if (milk === undefined) {
-          milk = filterMilkOptions(milkForProduct(db, milkSchemeId, uuidByProduct), { visible })
+          // Единый резолвер: какое молоко предлагать и обязательно ли его выбирать.
+          const resolved = resolveMilkForSku(db, id, {
+            schemeId: milkSchemeId,
+            visible,
+            channel: 'devices',
+            uuidByProduct,
+          })
+          milk = resolved.options
+          milkRequired = resolved.required
           milkCache.set(milkKey, milk)
+          milkRequiredCache.set(milkKey, milkRequired)
+        } else {
+          milkRequired = milkRequiredCache.get(milkKey) ?? false
         }
         // Молоко показывается блоком `milk`: те же товары в допах не дублируем.
         const toppings = withoutMilkProducts(rawToppings, milkProductIdsOf(milk))
@@ -843,7 +857,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
               : null,
           milk:
             milkSchemeId != null && milk.length
-              ? { schemeId: milkSchemeId, selectionRequired: milkSchemeRequired(db, milkSchemeId), options: milk }
+              ? { schemeId: milkSchemeId, selectionRequired: milkRequired, options: milk }
               : null,
           addons:
             schemeId != null && toppings.length

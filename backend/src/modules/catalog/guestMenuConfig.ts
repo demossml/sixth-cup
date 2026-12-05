@@ -14,7 +14,7 @@ import type Database from 'better-sqlite3'
 import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
 import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct } from './categoryAddons'
-import { milkSchemeRequired } from './milkScheme'
+import { resolveMilkForSku } from './milkResolver'
 import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
@@ -267,7 +267,10 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
   ]
 }
 
-/** Молоко: варианты схемы + доплата из цены привязанного товара. */
+/**
+ * Молоко для витрины: варианты берём из единого резолвера (`milkResolver`),
+ * здесь только раскладываем в формат PWA (цена и «продаётся на точке»).
+ */
 function buildMilk(
   db: Database.Database,
   schemeId: number | null,
@@ -275,49 +278,33 @@ function buildMilk(
   visible: Set<string> | null,
 ): { required: boolean; options: GuestMilkOption[] } | null {
   if (schemeId == null) return null
-  const rows = db
-    .prepare(
-      `SELECT v.id, v.label, v.product_id AS productId, v.is_default AS isDefault, v.is_free AS isFree,
-              v.active AS active, COALESCE(p.price, 0) AS productPrice, COALESCE(p.available, 1) AS productAvailable
-         FROM milk_scheme_variants v
-         JOIN milk_schemes s ON s.id = v.scheme_id
-         LEFT JOIN products p ON p.id = v.product_id
-        WHERE v.scheme_id=? AND s.active=1
-        ORDER BY v.sort_order, v.id`,
-    )
-    .all(schemeId) as Array<{
-    id: number
-    label: string
-    productId: number | null
-    isDefault: number
-    isFree: number
-    active: number
-    productPrice: number
-    productAvailable: number
-  }>
-  const options = filterMilkOptions(rows
-    .filter((r) => r.active === 1)
-    .map((r) => ({
-      id: Number(r.id),
-      productId: r.productId != null ? Number(r.productId) : null,
-      label: r.label,
-      priceRub: r.isFree === 1 ? 0 : Number(r.productPrice) || 0,
-      isDefault: r.isDefault === 1,
-      // Бесплатное молоко доступно всегда; при выбранной точке проверяем кассовую связку.
-      available:
-        r.isFree === 1
-          ? true
-          : r.productId == null
-            ? true
-            : sellable
-              ? sellable.has(Number(r.productId))
-              : Number(r.productAvailable) !== 0,
-    })), { visible })
+  const resolved = resolveMilkForSku(db, 0, {
+    schemeId: Number(schemeId),
+    visible,
+    channel: 'directory',
+    sellable: sellable ?? null,
+  })
+  if (resolved.source === 'none' || resolved.schemeId == null) return null
+  const options: GuestMilkOption[] = resolved.options.map((o) => ({
+    id: o.id,
+    productId: o.productId,
+    label: o.label,
+    priceRub: o.isFree ? 0 : priceOfMilkProduct(db, o.productId),
+    isDefault: o.isDefault,
+    available: o.available,
+  }))
   // Всё, что нельзя продать на точке, не отдаём вовсе (а не серым): остаётся только выбор.
   if (!options.length) return null
   // Первый вариант — дефолт, если админка не отметила ни одного.
   if (!options.some((o) => o.isDefault)) options[0].isDefault = true
-  return { required: milkSchemeRequired(db, schemeId), options }
+  return { required: resolved.required, options }
+}
+
+/** Цена товара-молока, ₽ (0 — если товар не привязан). */
+function priceOfMilkProduct(db: Database.Database, productId: number | null): number {
+  if (productId == null) return 0
+  const row = db.prepare('SELECT price FROM products WHERE id=?').get(Number(productId)) as { price: number } | undefined
+  return Number(row?.price) || 0
 }
 
 type GroupMeta = {
