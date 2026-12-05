@@ -97,6 +97,12 @@ export type Product = {
   modifierSchemeId: number | null
   /** Схема молока — отдельное назначение (null = без схемы). */
   milkSchemeId?: number | null
+  /** Монопродукт (техкарта не нужна): 1/0, null — «как у группы». */
+  isMono?: number | null
+  groupIsMono?: number | null
+  /** Ингредиент склада для товара-монопродукта. */
+  stockItemId?: number | null
+  stockItemName?: string | null
   /** Схема обязательного выбора без цены (например, корица) — отдельное назначение. */
   choiceSchemeId?: number | null
   /** Схема объёмов — отдельное назначение (null = без схемы). */
@@ -176,6 +182,8 @@ export type Category = {
   minSelect?: number
   maxSelect?: number
   zeroLabel?: string | null
+  /** Группа из ингредиентов: техкарта товарам не нужна (переопределяется на товаре). */
+  defaultIsMono?: number | null
 }
 export type Modifier = { id: number; name: string; price: number; groupKey: string; available: number; sortOrder: number; imageUrl?: string | null; linkedProductId?: number | null }
 export type SchemeItem = {

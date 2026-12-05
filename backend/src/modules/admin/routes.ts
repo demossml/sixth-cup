@@ -827,6 +827,7 @@ export const adminRoutes = new Hono()
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
              decaf_filter AS decafFilter, selection_mode AS selectionMode,
              min_select AS minSelect, max_select AS maxSelect, zero_label AS zeroLabel,
+             default_is_mono AS defaultIsMono,
              created_at AS createdAt, updated_at AS updatedAt
       FROM categories ORDER BY sort_order, id
     `).all()
@@ -839,6 +840,7 @@ export const adminRoutes = new Hono()
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
              decaf_filter AS decafFilter, selection_mode AS selectionMode,
              min_select AS minSelect, max_select AS maxSelect, zero_label AS zeroLabel,
+             default_is_mono AS defaultIsMono,
              created_at AS createdAt, updated_at AS updatedAt
       FROM categories WHERE id=?
     `).get(id)
@@ -858,6 +860,8 @@ export const adminRoutes = new Hono()
     minSelect: z.number().int().min(0).max(99).optional(),
     maxSelect: z.number().int().min(1).max(99).optional(),
     zeroLabel: z.string().max(40).nullable().optional(),
+    /** Группа из ингредиентов: техкарта товарам не нужна (можно переопределить на товаре). */
+    defaultIsMono: z.boolean().nullable().optional(),
   })), (c) => {
     const p = c.req.valid('json')
     const t = Date.now()
@@ -866,9 +870,10 @@ export const adminRoutes = new Hono()
     }
     const rules = categoryRulesOrThrow(p)
     const r = db.prepare(
-      'INSERT INTO categories(name, sort_order, available, parent_id, decaf_filter, selection_mode, min_select, max_select, zero_label, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO categories(name, sort_order, available, parent_id, decaf_filter, selection_mode, min_select, max_select, zero_label, default_is_mono, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(p.name, p.sortOrder, p.available ? 1 : 0, p.parentId ?? null, p.decafFilter ? 1 : 0,
-      rules.selectionMode, rules.minSelect, rules.maxSelect, rules.zeroLabel, t, t)
+      rules.selectionMode, rules.minSelect, rules.maxSelect, rules.zeroLabel,
+      p.defaultIsMono == null ? null : (p.defaultIsMono ? 1 : 0), t, t)
     return c.json({ id: Number(r.lastInsertRowid) })
   })
 
@@ -882,12 +887,14 @@ export const adminRoutes = new Hono()
     minSelect: z.number().int().min(0).max(99).optional(),
     maxSelect: z.number().int().min(1).max(99).optional(),
     zeroLabel: z.string().max(40).nullable().optional(),
+    defaultIsMono: z.boolean().nullable().optional(),
   })), (c) => {
     const id = Number(c.req.param('id'))
     const cur = db.prepare('SELECT * FROM categories WHERE id=?').get(id) as
       | {
           name: string; sort_order: number; available: number; parent_id: number | null; decaf_filter: number
           selection_mode?: string; min_select?: number; max_select?: number; zero_label?: string | null
+          default_is_mono?: number | null
         }
       | undefined
     if (!cur) throw bad('Category not found', 404)
@@ -903,7 +910,7 @@ export const adminRoutes = new Hono()
       maxSelect: Number(cur.max_select ?? 1),
       zeroLabel: cur.zero_label ?? null,
     })
-    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, parent_id=?, decaf_filter=?, selection_mode=?, min_select=?, max_select=?, zero_label=?, updated_at=? WHERE id=?').run(
+    db.prepare('UPDATE categories SET name=?, sort_order=?, available=?, parent_id=?, decaf_filter=?, selection_mode=?, min_select=?, max_select=?, zero_label=?, default_is_mono=?, updated_at=? WHERE id=?').run(
       p.name ?? cur.name,
       p.sortOrder ?? cur.sort_order,
       p.available !== undefined ? (p.available ? 1 : 0) : cur.available,
@@ -913,6 +920,9 @@ export const adminRoutes = new Hono()
       rules.minSelect,
       rules.maxSelect,
       rules.zeroLabel,
+      p.defaultIsMono !== undefined
+        ? (p.defaultIsMono == null ? null : (p.defaultIsMono ? 1 : 0))
+        : (cur.default_is_mono ?? null),
       Date.now(),
       id
     )
@@ -1177,10 +1187,13 @@ export const adminRoutes = new Hono()
              p.choice_scheme_id AS choiceSchemeId,
              p.volume_scheme_id AS volumeSchemeId,
              p.visible_addon_groups AS visibleAddonGroups,
-             g.visible_addon_groups AS groupVisibleAddonGroups
+             g.visible_addon_groups AS groupVisibleAddonGroups,
+             p.is_mono AS isMono, c.default_is_mono AS groupIsMono,
+             p.stock_item_id AS stockItemId, si.name AS stockItemName
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
       LEFT JOIN product_groups g ON g.id = p.group_id
+      LEFT JOIN stock_items si ON si.id = p.stock_item_id
       ORDER BY p.sort_order, p.id
     `).all() as Record<string, unknown>[]
     const links = db.prepare(`

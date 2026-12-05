@@ -58,6 +58,7 @@ function Groups({ products }: { products: Product[] }) {
             minSelect: Math.max(0, Number(edit.minSelect ?? 0) || 0),
             maxSelect: Math.max(1, Number(edit.maxSelect ?? 1) || 1),
             zeroLabel: edit.zeroLabel?.trim() || null,
+            defaultIsMono: edit.defaultIsMono == null ? null : !!edit.defaultIsMono,
           }
           if (await save(() => (edit.id ? api(`/categories/${edit.id}`, { method: 'PATCH', body }) : api('/categories', { method: 'POST', body })), 'Группа сохранена')) setEdit(null)
         }}>Сохранить</Button></>}>
@@ -95,6 +96,14 @@ function Groups({ products }: { products: Product[] }) {
             <Input value={edit?.zeroLabel ?? ''} maxLength={40} onChange={(e) => setEdit({ ...edit, zeroLabel: e.target.value })} />
           </Field>
         </div>
+        <Check
+          checked={edit?.defaultIsMono === 1}
+          onChange={(v) => setEdit({ ...edit, defaultIsMono: v ? 1 : 0 })}
+          label="Группа из ингредиентов: техкарта товарам не нужна"
+        />
+        <p className="mb-2 text-[12px] text-ink-secondary">
+          Для «молока», упаковки и прочих монопродуктов. У отдельного товара можно переопределить.
+        </p>
         <Check checked={!!edit?.decafFilter} onChange={(v) => setEdit({ ...edit, decafFilter: v ? 1 : 0 })} label="Показывать фильтр «без кофеина»" />
         <Check checked={!!edit?.available} onChange={(v) => setEdit({ ...edit, available: v ? 1 : 0 })} label="Показывать в приложении" />
       </Drawer>

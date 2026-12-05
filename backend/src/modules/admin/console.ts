@@ -162,17 +162,21 @@ const patchFields = z.object({
   videoUrl: z.string().max(500).nullable().optional(),
   posterUrl: z.string().max(500).nullable().optional(),
   mediaType: z.enum(['image', 'video']).optional(),
+  /** Монопродукт: true/false явно, null — «как у группы». */
+  isMono: z.boolean().nullable().optional(),
+  /** Ингредиент склада (для монопродукта). */
+  stockItemId: z.number().int().positive().nullable().optional(),
 })
 const priceModes = (p: z.infer<typeof patchFields>) => [p.price, p.priceDelta, p.pricePercent].filter((x) => x !== undefined).length
 
-type ProductRow = { id: number; name: string; price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; updated_at: number | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null }
-const PRODUCT_COLS = `id, name, price, available, category_id, counts_as_cup, free_eligible, updated_at, image_url, video_url, poster_url, media_type`
+type ProductRow = { id: number; name: string; price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; updated_at: number | null; image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null; is_mono?: number | null; stock_item_id?: number | null }
+const PRODUCT_COLS = `id, name, price, available, category_id, counts_as_cup, free_eligible, updated_at, image_url, video_url, poster_url, media_type, is_mono, stock_item_id`
 
 function setProductFields(id: number, changes: FieldChange[], now: number) {
   const col: Record<string, string> = {
     price: 'price', available: 'available', categoryId: 'category_id', countsAsCup: 'counts_as_cup',
     freeEligible: 'free_eligible', imageUrl: 'image_url', videoUrl: 'video_url', posterUrl: 'poster_url',
-    mediaType: 'media_type',
+    mediaType: 'media_type', isMono: 'is_mono', stockItemId: 'stock_item_id',
   }
   const sets: string[] = []
   const vals: unknown[] = []

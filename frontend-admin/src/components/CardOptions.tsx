@@ -166,6 +166,79 @@ export function CategoryPicker({
   )
 }
 
+type StockItemOption = { id: number; name: string; unit?: string | null }
+
+/**
+ * Роли товара для BOM: монопродукт (техкарта не нужна) и связь с ингредиентом склада.
+ * Касса эти поля не читает — они нужны админке, отчёту покрытия и будущей базе молока.
+ */
+export function RolesEditor({
+  productId, isMono, groupIsMono, stockItemId, onSaved,
+}: {
+  productId: number | undefined
+  isMono?: number | null
+  groupIsMono?: number | null
+  stockItemId?: number | null
+  onSaved: () => void
+}) {
+  const toast = useToast()
+  const items = useApi<{ items: StockItemOption[] }>('/stock/items?active=1')
+  const [mono, setMono] = useState<string>(isMono == null ? 'group' : isMono ? 'yes' : 'no')
+  const [item, setItem] = useState<number | null>(stockItemId ?? null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    setMono(isMono == null ? 'group' : isMono ? 'yes' : 'no')
+    setItem(stockItemId ?? null)
+  }, [isMono, stockItemId, productId])
+
+  const save = async () => {
+    if (!productId) { setErr('Сначала сохраните товар'); return }
+    setBusy(true); setErr('')
+    try {
+      await api(`/products/${productId}`, {
+        method: 'PATCH',
+        body: {
+          isMono: mono === 'group' ? null : mono === 'yes',
+          stockItemId: item,
+        },
+      })
+      toast.push('Роли сохранены')
+      onSaved()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось сохранить роли') } finally { setBusy(false) }
+  }
+
+  const groupLabel = groupIsMono == null ? 'не настроено' : groupIsMono ? 'да' : 'нет'
+
+  return (
+    <div className="mb-3 rounded-xl border border-line p-3">
+      <div className="text-[15px] font-semibold">Роль и ингредиент</div>
+      <p className="mt-0.5 mb-2 text-xs text-ink-secondary">
+        Монопродукт — товар, которому техкарта не нужна (молоко, упаковка). Ингредиент связывает товар
+        с сырьём склада: из него берётся название базового молока и списание.
+      </p>
+      {err && <ErrorBox message={err} />}
+      <Field label={`Монопродукт (по группе: ${groupLabel})`}>
+        <Select value={mono} onChange={(e) => setMono(e.target.value)}>
+          <option value="group">Как у группы</option>
+          <option value="yes">Да — техкарта не нужна</option>
+          <option value="no">Нет — техкарта обязательна</option>
+        </Select>
+      </Field>
+      <Field label="Ингредиент склада" hint="Для монопродукта: из этого названия касса возьмёт подпись базы">
+        <Select value={item ?? ''} onChange={(e) => setItem(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">— не выбран —</option>
+          {(items.data?.items ?? []).map((it) => (
+            <option key={it.id} value={it.id}>{it.name}{it.unit ? `, ${it.unit}` : ''}</option>
+          ))}
+        </Select>
+      </Field>
+      <Button type="button" onClick={save} loading={busy} disabled={!productId}>Сохранить роли</Button>
+    </div>
+  )
+}
+
 type MilkRow = Pick<MilkVariant, 'productId' | 'label' | 'isDefault' | 'isFree' | 'sendToReceipt'> & { active?: boolean }
 
 export function MilkEditor({

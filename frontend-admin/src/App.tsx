@@ -26,6 +26,7 @@ const Staff = lazy(() => import('./pages/Staff'))
 const AppUsers = lazy(() => import('./pages/AppUsers'))
 const Stock = lazy(() => import('./pages/Stock'))
 const Cost = lazy(() => import('./pages/Cost'))
+const TechcardCoverage = lazy(() => import('./pages/TechcardCoverage'))
 // F13: печатная ТТК — вне оболочки, чтобы в PDF не попали меню и кнопки.
 const CostCardPrint = lazy(() => import('./pages/CostCardPrint'))
 const MenuLayouts = lazy(() => import('./pages/MenuLayouts'))
@@ -217,6 +218,7 @@ export default function App() {
             <Route path="app-users" element={<AppUsers />} />
             <Route path="stock" element={<Stock />} />
             <Route path="cost" element={<Cost />} />
+            <Route path="techcard-coverage" element={<TechcardCoverage />} />
             <Route path="menu-layouts" element={<MenuLayouts />} />
             <Route path="menu-layouts/:id" element={<MenuLayoutEditor />} />
             <Route path="purchases" element={<Purchases />} />

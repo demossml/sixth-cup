@@ -116,6 +116,10 @@ export type ProductPatch = {
   videoUrl?: string | null
   posterUrl?: string | null
   mediaType?: 'image' | 'video'
+  /** Монопродукт: true/false — явно, null — «как у группы». */
+  isMono?: boolean | null
+  /** Ингредиент склада: товар-монопродукт ссылается на сырьё. */
+  stockItemId?: number | null
 }
 
 /** New price for a bulk price action. Rounds to whole units and never goes below zero. */
@@ -130,7 +134,11 @@ export type FieldChange = { field: string; from: unknown; to: unknown }
 
 /** Compare a product row with the patch and list what would really change ("было → стало"). */
 export function diffProduct(
-  row: { price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number; image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null },
+  row: {
+    price: number; available: number; category_id: number | null; counts_as_cup: number; free_eligible: number
+    image_url?: string | null; video_url?: string | null; poster_url?: string | null; media_type?: string | null
+    is_mono?: number | null; stock_item_id?: number | null
+  },
   p: ProductPatch,
 ): FieldChange[] {
   const out: FieldChange[] = []
@@ -145,5 +153,15 @@ export function diffProduct(
   if (p.videoUrl !== undefined && (p.videoUrl ?? null) !== (row.video_url ?? null)) out.push({ field: 'videoUrl', from: row.video_url ?? null, to: p.videoUrl })
   if (p.posterUrl !== undefined && (p.posterUrl ?? null) !== (row.poster_url ?? null)) out.push({ field: 'posterUrl', from: row.poster_url ?? null, to: p.posterUrl })
   if (p.mediaType !== undefined && p.mediaType !== (row.media_type ?? 'image')) out.push({ field: 'mediaType', from: row.media_type ?? 'image', to: p.mediaType })
+  // Роли BOM: undefined — «не трогать», null — «как у группы» / «снять ингредиент».
+  if (p.isMono !== undefined) {
+    const from = row.is_mono ?? null
+    const to = p.isMono === null ? null : (p.isMono ? 1 : 0)
+    if (to !== from) out.push({ field: 'isMono', from, to: p.isMono === null ? null : p.isMono })
+  }
+  if (p.stockItemId !== undefined) {
+    const from = row.stock_item_id ?? null
+    if ((p.stockItemId ?? null) !== from) out.push({ field: 'stockItemId', from, to: p.stockItemId ?? null })
+  }
   return out
 }

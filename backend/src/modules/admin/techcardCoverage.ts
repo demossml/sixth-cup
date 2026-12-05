@@ -23,6 +23,8 @@ export type CoverageReason =
 
 export type CoverageRow = {
   productId: number
+  /** Монопродукт (техкарта не нужна): собственный флаг или флаг группы. */
+  isMono: boolean
   name: string
   categoryId: number | null
   categoryName: string | null
@@ -42,6 +44,8 @@ export type CoverageReport = {
     products: number
     withTechCard: number
     withoutTechCard: number
+    /** Монопродукты: техкарта не требуется по правилу. */
+    mono: number
     withManualNorms: number
     withEmptyCard: number
     withMilkGroupGap: number
@@ -99,8 +103,16 @@ function milkCategoryIds(db: Database.Database): Map<number, string> {
   return out
 }
 
-/** Идентичность товара как ингредиента: ровно одна норма → её stock_item_id. */
-function identityStockItem(db: Database.Database, productId: number): { id: number | null; ambiguous: boolean } {
+/**
+ * Идентичность товара как ингредиента: явное поле `products.stock_item_id` (фаза 2),
+ * иначе консервативный вывод «ровно одна норма → её ингредиент».
+ */
+function identityStockItem(
+  db: Database.Database,
+  productId: number,
+  explicit?: number | null,
+): { id: number | null; ambiguous: boolean } {
+  if (explicit != null && Number(explicit) > 0) return { id: Number(explicit), ambiguous: false }
   const rows = db
     .prepare('SELECT stock_item_id AS id FROM product_stock_norms WHERE product_id=?')
     .all(productId) as { id: number }[]
@@ -112,7 +124,8 @@ export function techcardCoverage(db: Database.Database): CoverageReport {
   const products = db
     .prepare(
       `SELECT p.id, p.name, p.category_id AS categoryId, c.name AS categoryName,
-              p.group_id AS groupId, COALESCE(p.available,1) AS available
+              p.group_id AS groupId, COALESCE(p.available,1) AS available,
+              p.is_mono AS isMono, c.default_is_mono AS groupIsMono, p.stock_item_id AS stockItemId
          FROM products p
          LEFT JOIN categories c ON c.id = p.category_id
         WHERE COALESCE(p.is_group,0)=0 AND COALESCE(p.available,1)=1
@@ -121,6 +134,7 @@ export function techcardCoverage(db: Database.Database): CoverageReport {
     .all() as {
       id: number; name: string; categoryId: number | null; categoryName: string | null
       groupId: number | null; available: number
+      isMono: number | null; groupIsMono: number | null; stockItemId: number | null
     }[]
 
   const milkCats = milkCategoryIds(db)
@@ -131,9 +145,12 @@ export function techcardCoverage(db: Database.Database): CoverageReport {
     const productId = Number(p.id)
     const { card, lines } = activeCard(db, productId)
     const rowReasons: CoverageReason[] = []
+    // Правило D10: монопродукт — явный флаг товара, иначе флаг группы. NULL = «не настроено» = не монопродукт.
+    const monoRaw = p.isMono != null ? Number(p.isMono) : (p.groupIsMono != null ? Number(p.groupIsMono) : 0)
+    const isMono = monoRaw === 1
 
-    if (!card) rowReasons.push('no_tech_card')
-    else if (lines === 0) rowReasons.push('tech_card_empty')
+    if (!card && !isMono) rowReasons.push('no_tech_card')
+    else if (card && lines === 0 && !isMono) rowReasons.push('tech_card_empty')
 
     const manual = db
       .prepare(
@@ -186,13 +203,14 @@ export function techcardCoverage(db: Database.Database): CoverageReport {
 
     // Ингредиент-товар без однозначной связи (нужно для будущего group-пути молока).
     if (milkCats.has(Number(p.categoryId))) {
-      const identity = identityStockItem(db, productId)
+      const identity = identityStockItem(db, productId, p.stockItemId)
       if (identity.id == null) rowReasons.push('ingredient_identity_ambiguous')
     }
 
     for (const r of rowReasons) reasons[r] += 1
     items.push({
       productId,
+      isMono,
       name: String(p.name),
       categoryId: p.categoryId != null ? Number(p.categoryId) : null,
       categoryName: p.categoryName != null ? String(p.categoryName) : null,
@@ -211,6 +229,7 @@ export function techcardCoverage(db: Database.Database): CoverageReport {
       products: items.length,
       withTechCard: items.filter((i) => i.techCardId != null).length,
       withoutTechCard: items.filter((i) => i.techCardId == null).length,
+      mono: items.filter((i) => i.isMono).length,
       withManualNorms: items.filter((i) => i.reasons.includes('manual_norms')).length,
       withEmptyCard: items.filter((i) => i.reasons.includes('tech_card_empty')).length,
       withMilkGroupGap: items.filter((i) => i.reasons.includes('milk_group_without_milk')).length,
