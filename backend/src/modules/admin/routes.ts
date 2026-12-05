@@ -82,6 +82,7 @@ import {
 } from '../catalog/addonScheme'
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
+import { techcardCoverage } from './techcardCoverage'
 import {
   categoryNames,
   conflictingMilkCategories,
@@ -929,6 +930,12 @@ export const adminRoutes = new Hono()
   // —— Схемы молока: отдельная сущность, независимая от схем добавок ——
   .get('/milk-schemes', (c) => c.json({ schemes: listMilkSchemes(db, { includeInactive: true }) }))
   .get('/milk-schemes/audit', (c) => c.json({ warnings: milkLabelWarnings(db) }))
+
+  /**
+   * Покрытие техкарт (только чтение): где состав не описан и что это ломает дальше.
+   * Ничего не меняет — владелец по отчёту правит данные сам.
+   */
+  .get('/reports/techcard-coverage', (c) => c.json(techcardCoverage(db)))
 
   .post(
     '/milk-schemes',
