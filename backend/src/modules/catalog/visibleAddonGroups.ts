@@ -117,15 +117,20 @@ export function isGroupVisible(visible: Set<string> | null, key: string | null |
  * Обе пустые → `null` (все группы).
  */
 export function effectiveVisibleGroups(db: Database.Database, productId: number): Set<string> | null {
-  const row = db
-    .prepare(
-      `SELECT p.visible_addon_groups AS skuGroups, g.visible_addon_groups AS groupGroups
-         FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
-        WHERE p.id=?`,
-    )
-    .get(productId) as { skuGroups: string | null; groupGroups: string | null } | undefined
-  if (!row) return null
-  return parseStoredVisibleGroups(row.skuGroups) ?? parseStoredVisibleGroups(row.groupGroups)
+  try {
+    const row = db
+      .prepare(
+        `SELECT p.visible_addon_groups AS skuGroups, g.visible_addon_groups AS groupGroups
+           FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
+          WHERE p.id=?`,
+      )
+      .get(productId) as { skuGroups: string | null; groupGroups: string | null } | undefined
+    if (!row) return null
+    return parseStoredVisibleGroups(row.skuGroups) ?? parseStoredVisibleGroups(row.groupGroups)
+  } catch {
+    // Урезанная схема (тесты, старые БД без product_groups): галок нет — «все группы».
+    return null
+  }
 }
 
 /**

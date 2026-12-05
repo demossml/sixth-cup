@@ -20,7 +20,10 @@ type AddonProduct = { id: number; name: string; price: number }
  * Своя группа товара в списке не показывается.
  */
 type CategoryGood = { id: number; name: string; price: number }
-type CategoryChoice = { id: number; name: string; sortOrder: number; count: number; goodsList: string[]; goods?: CategoryGood[]; milkConflict?: boolean; isMilkGroup?: boolean }
+type CategoryChoice = {
+  id: number; name: string; sortOrder: number; count: number; goodsList: string[]
+  goods?: CategoryGood[]; milkConflict?: boolean; isMilkGroup?: boolean
+}
 
 export function CategoryPicker({
   productId, selected, onChange, onSaved,
@@ -35,6 +38,9 @@ export function CategoryPicker({
     ownCategoryId: number | null
     selected: number[]
     defaults?: Record<string, number>
+    /** Зафиксированное решение «входит / за доплату» по молочным группам. */
+    basePricing?: Record<string, 'included' | 'extra'>
+    groupPathEnabled?: boolean
     milkConflicts?: string[]
     categories: CategoryChoice[]
   }>(productId ? `/products/${productId}/addon-categories` : null)
@@ -46,12 +52,15 @@ export function CategoryPicker({
   const [openPreview, setOpenPreview] = useState<number | null>(null)
   /** Дефолтная опция по группам: `categoryId → productId`. */
   const [defaults, setDefaults] = useState<Record<number, number | null>>({})
+  /** Решение по молочной группе: `categoryId → included | extra`. */
+  const [pricing, setPricing] = useState<Record<number, 'included' | 'extra' | null>>({})
 
   useEffect(() => { setPicked(selected); setDirty(false) }, [selected])
   useEffect(() => {
     if (!data) return
     setPicked(data.selected ?? [])
     setDefaults(Object.fromEntries(Object.entries(data.defaults ?? {}).map(([k, v]) => [Number(k), Number(v)])))
+    setPricing(Object.fromEntries(Object.entries(data.basePricing ?? {}).map(([k, v]) => [Number(k), v])))
   }, [data])
 
   const toggle = (id: number) => {
@@ -73,6 +82,9 @@ export function CategoryPicker({
         body: {
           categories: picked,
           defaults: picked.map((cid) => ({ categoryId: cid, productId: defaults[cid] ?? null })),
+          basePricing: picked
+            .filter((cid) => pricing[cid] !== undefined)
+            .map((cid) => ({ categoryId: cid, basePricing: pricing[cid] ?? null })),
         },
       })
       setWarnings(res.warnings ?? [])
@@ -103,6 +115,11 @@ export function CategoryPicker({
         </p>
       ))}
       {!productId ? <p className="py-2 text-[13px] text-ink-secondary">Сначала сохраните товар.</p> : null}
+      {data && data.groupPathEnabled === false && Object.keys(data.basePricing ?? {}).length ? (
+        <p className="mb-2 rounded-lg bg-warn/10 px-2 py-1 text-[12px] text-warn">
+          Решение сохранено, но групповой путь молока выключен на сервере (MILK_GROUP_PATH) — касса пока работает по схеме.
+        </p>
+      ) : null}
       {!loading && data && !categories.length ? (
         <p className="py-2 text-[13px] text-ink-secondary">Групп нет — создайте их в «Каталог → Группы».</p>
       ) : null}
@@ -151,6 +168,19 @@ export function CategoryPicker({
               ) : null}
               {picked.includes(c.id) && c.isMilkGroup ? (
                 <div className="mt-1 w-56 shrink-0">
+                  <Select
+                    aria-label={`Как молоко входит в цену: ${c.name}`}
+                    value={pricing[c.id] ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value === 'included' || e.target.value === 'extra' ? e.target.value : null
+                      setPricing((m) => ({ ...m, [c.id]: v }))
+                      setDirty(true)
+                    }}
+                  >
+                    <option value="">не решено (как сейчас)</option>
+                    <option value="included">Входит в цену</option>
+                    <option value="extra">За доплату</option>
+                  </Select>
                   <BaseProposalHint productId={productId} categoryId={c.id} />
                 </div>
               ) : null}

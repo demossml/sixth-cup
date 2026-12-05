@@ -83,6 +83,7 @@ import {
 import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../catalog/privateScheme'
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { milkCategoryIds, techcardCoverage } from './techcardCoverage'
+import { milkGroupPathEnabled } from '../catalog/milkGroupPath'
 import { sizeTechcards } from './sizeTechcards'
 import { milkResolverDiff } from './milkResolverDiff'
 import { allBaseProposals, proposeBasePricing } from './milkBaseProposal'
@@ -92,6 +93,7 @@ import {
   milkSchemeCategoryIds,
 } from '../catalog/milkConflicts'
 import {
+  addonCategoryBasePricing,
   addonCategoryDefaultsForProduct,
   addonCategoryIdsForProduct,
   categoryGoodsCount,
@@ -2077,6 +2079,10 @@ export const adminRoutes = new Hono()
       selected: addonCategoryIdsForProduct(db, productId),
       /** Дефолты по группам: `categoryId → productId` (только отмеченные группы). */
       defaults: Object.fromEntries(addonCategoryDefaultsForProduct(db, productId)),
+      /** Зафиксированное решение «входит / за доплату»: `categoryId → included | extra`. */
+      basePricing: Object.fromEntries(addonCategoryBasePricing(db, productId)),
+      /** Включён ли групповой путь молока на сервере (флаг MILK_GROUP_PATH). */
+      groupPathEnabled: milkGroupPathEnabled(),
       /** Текущее двойное молоко (исторические галки): показываем, но не блокируем сохранение. */
       milkConflicts: categoryNames(
         db,
@@ -2100,6 +2106,11 @@ export const adminRoutes = new Hono()
     defaults: z.array(z.object({
       categoryId: z.number().int().positive(),
       productId: z.number().int().positive().nullable(),
+    })).max(50).optional(),
+    /** Решение по молочной группе: `included` — база бесплатна, `extra` — всё платное. */
+    basePricing: z.array(z.object({
+      categoryId: z.number().int().positive(),
+      basePricing: z.enum(['included', 'extra']).nullable(),
     })).max(50).optional(),
   })), (c) => {
     const productId = Number(c.req.param('id'))
@@ -2136,7 +2147,12 @@ export const adminRoutes = new Hono()
       defaults.set(d.categoryId, d.productId)
     }
     assertNoNewMilkConflict(productId, { addonCategoryIds: categories })
-    const saved = setAddonCategoryIds(db, productId, categories, defaults)
+    const pricing = new Map<number, 'included' | 'extra' | null>()
+    for (const p of body.basePricing ?? []) {
+      if (!categories.includes(p.categoryId)) continue
+      pricing.set(p.categoryId, p.basePricing ?? null)
+    }
+    const saved = setAddonCategoryIds(db, productId, categories, defaults, pricing)
     const counts = Object.fromEntries(saved.map((id) => [id, categoryGoodsCount(db, id)]))
     const warnings = saved
       .filter((id) => Number(counts[id]) === 0)

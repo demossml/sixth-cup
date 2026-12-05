@@ -78,6 +78,25 @@ export function categoryOptionRules(db: Database.Database, categoryIds: number[]
     })
 }
 
+/** Зафиксированное решение «входит / за доплату» по молочной группе: `categoryId → base_pricing`. */
+export function addonCategoryBasePricing(db: Database.Database, productId: number): Map<number, 'included' | 'extra'> {
+  const out = new Map<number, 'included' | 'extra'>()
+  try {
+    const rows = db
+      .prepare(
+        `SELECT category_id AS categoryId, base_pricing AS basePricing
+           FROM product_addon_categories WHERE product_id=? AND base_pricing IS NOT NULL`,
+      )
+      .all(productId) as { categoryId: number; basePricing: string }[]
+    for (const r of rows) {
+      if (r.basePricing === 'included' || r.basePricing === 'extra') out.set(Number(r.categoryId), r.basePricing)
+    }
+  } catch {
+    /* колонки ещё нет — решения не зафиксированы */
+  }
+  return out
+}
+
 /** Дефолтная опция каждой отмеченной группы: `categoryId → productId`. */
 export function addonCategoryDefaultsForProduct(db: Database.Database, productId: number): Map<number, number> {
   try {
@@ -105,6 +124,8 @@ export function setAddonCategoryIds(
    * отсутствие ключа = «оставить как было» (иначе обычное сохранение карточки стирало дефолты).
    */
   defaults: Map<number, number | null> = new Map(),
+  /** Решение «входит / за доплату»; ключ в мапе = «задано этим вызовом». */
+  basePricing: Map<number, 'included' | 'extra' | null> = new Map(),
 ): number[] {
   const row = db.prepare('SELECT group_id AS groupId FROM products WHERE id=?').get(productId) as
     | { groupId: number | null }
@@ -121,20 +142,37 @@ export function setAddonCategoryIds(
   }
   // Существующие дефолты карточки — сохраняем у групп, про которые этот вызов ничего не сказал.
   const previous = hasDefault ? addonCategoryDefaultsForProduct(db, productId) : new Map<number, number>()
+  let hasBasePricing = false
+  try {
+    db.prepare('SELECT base_pricing FROM product_addon_categories LIMIT 1').get()
+    hasBasePricing = true
+  } catch {
+    hasBasePricing = false
+  }
+  const previousPricing = hasBasePricing ? addonCategoryBasePricing(db, productId) : new Map<number, 'included' | 'extra'>()
   const del = db.prepare('DELETE FROM product_addon_categories WHERE product_id=?')
-  const ins = db.prepare(
-    hasDefault
-      ? `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at, default_product_id)
-         VALUES(?,?,?,?,?)`
-      : `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at)
-         VALUES(?,?,?,?)`,
-  )
+  const ins = hasDefault && hasBasePricing
+    ? db.prepare(
+        `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at, default_product_id, base_pricing)
+         VALUES(?,?,?,?,?,?)`,
+      )
+    : hasDefault
+      ? db.prepare(
+          `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at, default_product_id)
+           VALUES(?,?,?,?,?)`,
+        )
+      : db.prepare(
+          `INSERT INTO product_addon_categories(product_id, category_id, sort_order, created_at)
+           VALUES(?,?,?,?)`,
+        )
   db.transaction(() => {
     for (const id of targets) {
       del.run(id)
       unique.forEach((catId, idx) => {
         const def = defaults.has(catId) ? (defaults.get(catId) ?? null) : (previous.get(catId) ?? null)
-        if (hasDefault) ins.run(id, catId, idx, now, def)
+        const pricing = basePricing.has(catId) ? (basePricing.get(catId) ?? null) : (previousPricing.get(catId) ?? null)
+        if (hasDefault && hasBasePricing) ins.run(id, catId, idx, now, def, pricing)
+        else if (hasDefault) ins.run(id, catId, idx, now, def)
         else ins.run(id, catId, idx, now)
       })
     }

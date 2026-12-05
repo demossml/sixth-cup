@@ -15,6 +15,7 @@ import { effectiveSchemeId, type CatalogTopping } from './addonScheme'
 import { addonGroupKeysForProduct, addonOptionsForProduct } from './productAddons'
 import { addonCategoryIdsForProduct } from './categoryAddons'
 import { resolveMilkForSku } from './milkResolver'
+import { milkGroupPathEnabled } from './milkGroupPath'
 import { milkProductIdsOf, withoutMilkProducts } from './milkDedup'
 import { choiceForProduct } from './choiceScheme'
 import { volumesForProduct } from './volumeScheme'
@@ -273,13 +274,14 @@ function buildVolumes(db: Database.Database, p: ProductRow, sellable?: Set<numbe
  */
 function buildMilk(
   db: Database.Database,
+  productId: number,
   schemeId: number | null,
   sellable: Set<number> | null | undefined,
   visible: Set<string> | null,
 ): { required: boolean; options: GuestMilkOption[] } | null {
-  if (schemeId == null) return null
-  const resolved = resolveMilkForSku(db, 0, {
-    schemeId: Number(schemeId),
+  if (schemeId == null && !milkGroupPathEnabled()) return null
+  const resolved = resolveMilkForSku(db, productId, {
+    schemeId: schemeId != null ? Number(schemeId) : null,
     visible,
     channel: 'directory',
     sellable: sellable ?? null,
@@ -482,7 +484,13 @@ export function guestMenuConfig(db: Database.Database, productId: number, storeU
   const visibleGroups = effectiveVisibleGroups(db, Number(p.id))
   const choice = choiceForProduct(db, p.choice_scheme_id != null ? Number(p.choice_scheme_id) : null)
 
-  const milkBlock = buildMilk(db, p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null, sellable, visibleGroups)
+  const milkBlock = buildMilk(
+    db,
+    Number(p.id),
+    p.milk_scheme_id != null ? Number(p.milk_scheme_id) : null,
+    sellable,
+    visibleGroups,
+  )
   return {
     ok: true,
     productId: Number(p.id),

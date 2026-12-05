@@ -285,8 +285,8 @@ export function buildProductConfiguration(
       channel: 'devices',
       uuidByProduct,
     })
-    // Молоко: только собственное назначение SKU (наследования от группы нет по модели БД).
-    if (milk.source === 'none' || milk.schemeId == null) {
+    // Молоко: схема SKU или молочная группа (group-путь, только при включённом флаге).
+    if (milk.source === 'none') {
       // Ключ присутствует у каждого объёма: пустые options = схемы нет (касса блок не рисует).
       // Галка «Молоко» снята — секции нет и выбор не обязателен.
       milkBySku[String(sku.id)] = { schemeId: null, options: [] }
@@ -296,6 +296,7 @@ export function buildProductConfiguration(
       const options = milk.options
       if (!options.length) {
         milkBySku[String(sku.id)] = { schemeId: milk.schemeId, options: [], error: 'empty_scheme' }
+        // Пустая схема — проблема данных. Пустая молочная группа — тоже (нет товаров в продаже).
         errorCodes.add('milk_scheme_empty')
       } else {
         // Платное молоко без UUID этой точки касса пробить не сможет.

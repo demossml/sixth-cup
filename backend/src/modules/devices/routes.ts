@@ -856,7 +856,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
               ? { schemeId: volumeSchemeId, selectionRequired: true, options: volumes }
               : null,
           milk:
-            milkSchemeId != null && milk.length
+            milk.length
               ? { schemeId: milkSchemeId, selectionRequired: milkRequired, options: milk }
               : null,
           addons:

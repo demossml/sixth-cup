@@ -11,7 +11,8 @@ import type Database from 'better-sqlite3'
 import { type CatalogTopping } from '../catalog/addonScheme'
 import { addonOptionsForProduct } from '../catalog/productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
-import { milkSchemeVariants } from '../catalog/milkResolver'
+import { effectiveVisibleGroups } from '../catalog/visibleAddonGroups'
+import { resolveMilkForSku } from '../catalog/milkResolver'
 import { getMilkScheme } from '../catalog/milkScheme'
 import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceScheme'
 
@@ -138,10 +139,15 @@ function allowedOptions(db: Db, productId: number): {
 
   const milk = new Map<number, { label: string; priceRub: number; productId: number | null }>()
   const milkSchemeId = milkSchemeForProduct(db, productId)
-  // Варианты — из единого резолвера (тот же SQL, что у каталога и витрины).
-  const milkVariants = milkSchemeId != null
-    ? milkSchemeVariants(db as Database.Database, Number(milkSchemeId))
-    : []
+  /**
+   * Молоко — из единого резолвера в режиме `order`: он не требует uuid (заказ проверяем по данным,
+   * а не по готовности точки) и понимает оба пути — схему и молочную группу.
+   */
+  const resolvedMilk = resolveMilkForSku(db as Database.Database, productId, {
+    schemeId: milkSchemeId != null ? Number(milkSchemeId) : null,
+    visible: effectiveVisibleGroups(db as Database.Database, productId),
+    channel: 'order',
+  })
   // Обязательный выбор (корица) — отдельная схема без цен. Его id НЕЛЬЗЯ путать с id добавок:
   // именно эта путаница накручивала 40–50 ₽ за «С корицей» (аудит PWA 15.11.2026).
   const choices = new Map<number, { label: string }>()
@@ -152,8 +158,7 @@ function allowedOptions(db: Db, productId: number): {
   } catch {
     /* старая БД без схем выбора — блока просто нет */
   }
-  for (const v of milkVariants) {
-    if (!v.active || !v.schemeActive) continue
+  for (const v of resolvedMilk.options) {
     const price = v.isFree ? 0 : productPrice(db, v.productId)
     milk.set(Number(v.id), { label: String(v.label), priceRub: price, productId: v.productId })
   }
