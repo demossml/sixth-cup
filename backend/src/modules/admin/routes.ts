@@ -84,6 +84,7 @@ import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { milkCategoryIds, techcardCoverage } from './techcardCoverage'
 import { milkGroupPathEnabled } from '../catalog/milkGroupPath'
+import { doubleMilkReport } from './doubleMilkReport'
 import { sizeTechcards } from './sizeTechcards'
 import { milkResolverDiff } from './milkResolverDiff'
 import { allBaseProposals, proposeBasePricing } from './milkBaseProposal'
@@ -217,7 +218,12 @@ function categoryRulesOrThrow(p: CategoryRulesInput, cur?: { selectionMode: stri
  */
 function assertNoNewMilkConflict(
   productId: number | null,
-  next: { milkSchemeId?: number | null; addonCategoryIds?: number[] },
+  next: {
+    milkSchemeId?: number | null
+    addonCategoryIds?: number[]
+    /** Решение по молочной группе: `categoryId → included | extra` (undefined — не трогаем). */
+    basePricing?: Map<number, 'included' | 'extra' | null>
+  },
 ): void {
   const cur = productId != null
     ? (db.prepare('SELECT milk_scheme_id AS milkSchemeId FROM products WHERE id=?').get(productId) as
@@ -228,8 +234,28 @@ function assertNoNewMilkConflict(
   const catsBefore = productId != null ? addonCategoryIdsForProduct(db, productId) : []
   const schemeAfter = next.milkSchemeId !== undefined ? next.milkSchemeId : schemeBefore
   const catsAfter = next.addonCategoryIds !== undefined ? next.addonCategoryIds : catsBefore
+
+  // 1) Галка группы, в которой лежат товары схемы молока.
   const before = new Set(conflictingMilkCategories(db, schemeBefore, catsBefore))
   const added = conflictingMilkCategories(db, schemeAfter, catsAfter).filter((id) => !before.has(id))
+
+  // 2) Зафиксированное решение «входит/за доплату» вместе с назначенной схемой — два пути молока.
+  const pricingBefore = productId != null ? addonCategoryBasePricing(db, productId) : new Map()
+  const pricingAfter = new Map(pricingBefore)
+  for (const [catId, value] of next.basePricing ?? []) {
+    if (catsAfter.includes(catId) && value != null) pricingAfter.set(catId, value)
+  }
+  const groupActiveBefore = schemeBefore != null && pricingBefore.size > 0
+  const groupActiveAfter = schemeAfter != null && pricingAfter.size > 0
+  if (groupActiveAfter && !groupActiveBefore) {
+    const catId = [...pricingAfter.keys()][0]
+    const name = categoryNames(db, [catId])[0] ?? String(catId)
+    throw bad(
+      `Молоко уже из схемы — уберите группу «${name}» из допов или снимите схему молока с карточки`,
+      400,
+    )
+  }
+
   if (!added.length) return
   const names = categoryNames(db, added).map((n) => `«${n}»`).join(', ')
   throw bad(`Молоко уже из схемы — уберите группу ${names} из допов`, 400)
@@ -951,6 +977,9 @@ export const adminRoutes = new Hono()
    * Ничего не меняет — владелец по отчёту правит данные сам.
    */
   .get('/reports/techcard-coverage', (c) => c.json(techcardCoverage(db)))
+
+  /** Карточки, где молоко настроено двумя путями (схема + решение по группе) — только чтение. */
+  .get('/reports/double-milk', (c) => c.json(doubleMilkReport(db)))
 
   /**
    * Предложение «молоко входит / за доплату» по техкарте (только чтение).
@@ -2146,12 +2175,12 @@ export const adminRoutes = new Hono()
       }
       defaults.set(d.categoryId, d.productId)
     }
-    assertNoNewMilkConflict(productId, { addonCategoryIds: categories })
     const pricing = new Map<number, 'included' | 'extra' | null>()
     for (const p of body.basePricing ?? []) {
       if (!categories.includes(p.categoryId)) continue
       pricing.set(p.categoryId, p.basePricing ?? null)
     }
+    assertNoNewMilkConflict(productId, { addonCategoryIds: categories, basePricing: pricing })
     const saved = setAddonCategoryIds(db, productId, categories, defaults, pricing)
     const counts = Object.fromEntries(saved.map((id) => [id, categoryGoodsCount(db, id)]))
     const warnings = saved
