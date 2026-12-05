@@ -34,17 +34,28 @@ export default function Cost() {
   const toast = useToast()
   const [tab, setTab] = useState<CostTabKey>(initialCostTab(params.get('focus')))
   const [importOpen, setImportOpen] = useState(false)
-  const [openCardId, setOpenCardId] = useState<number | null>(null)
+  const [openCardId, setOpenCardId] = useState<number | null>(() => {
+    const n = Number(params.get('card') || '')
+    return Number.isInteger(n) && n > 0 ? n : null
+  })
   /** Перезагрузка вкладок после импорта: ключ вместо событийной шины. */
   const [reloadKey, setReloadKey] = useState(0)
   const [importSummary, setImportSummary] = useState<string | null>(null)
 
   // Ссылку можно открыть в уже работающей вкладке: слушаем `focus` и переключаемся.
   const focus = params.get('focus')
+  const cardParam = params.get('card')
   useEffect(() => {
     const want = initialCostTab(focus)
     setTab((cur) => (cur === want ? cur : want))
   }, [focus])
+  useEffect(() => {
+    const n = Number(cardParam || '')
+    if (Number.isInteger(n) && n > 0) {
+      setOpenCardId(n)
+      setTab('tech')
+    }
+  }, [cardParam])
 
   const selectTab = (k: CostTabKey) => {
     setTab(k)
@@ -59,7 +70,7 @@ export default function Cost() {
     <div>
       <PageHeader
         title="Себестоимость"
-        subtitle="Техкарты, заготовки, цены из накладных, постоянные расходы и прибыльность меню."
+        subtitle="Себестоимость и состав. Техкарту к товару создавайте и привязывайте в «Каталог и касса» → карточка."
         actions={
           <>
             <Button variant="secondary" onClick={() => setReloadKey((n) => n + 1)} aria-label="Обновить">

@@ -26,19 +26,14 @@ const SHIFT: NavItem[] = [
   { to: '/menu', label: 'Каталог и касса', icon: <Coffee size={17} /> },
 ]
 
-/** Три независимые системы конфигурации товара — отдельные разделы, не вкладки «Меню». */
-const CONFIG: NavItem[] = [
-  { to: '/milk-schemes', label: 'Схемы молока', icon: <Milk size={17} /> },
-  { to: '/choice-schemes', label: 'Обязательный выбор', icon: <ListChecks size={17} /> },
-]
+/** Конфигурация молока/выбора — только в карточке товара («Каталог и касса»), не отдельные пункты меню. */
+const CONFIG: NavItem[] = []
 
 const MANAGE: NavItem[] = [
   { to: '/preorders', label: 'Предзаказы', icon: <ClipboardCheck size={17} /> },
   { to: '/cash', label: 'Касса', icon: <Store size={17} /> },
   { to: '/stock', label: 'Склад', icon: <Box size={17} /> },
   { to: '/cost', label: 'Себестоимость', icon: <Calculator size={17} /> },
-  { to: '/techcard-coverage', label: 'Покрытие техкарт', icon: <ClipboardCheck size={17} /> },
-  { to: '/milk-proposals', label: 'Молоко: предложения', icon: <Milk size={17} /> },
   { to: '/menu-layouts', label: 'Лист меню (печать)', icon: <LayoutTemplate size={17} /> },
   { to: MENU_POSTER_URL, label: 'Меню и Ценники', icon: <Tags size={17} />, external: true },
   { to: '/purchases', label: 'Закупки', icon: <Package size={17} /> },
@@ -81,7 +76,6 @@ const MOBILE_PRIMARY_PATHS = ['/', '/cash', '/purchases']
 
 const MOBILE_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Смена', items: SHIFT.filter((i) => !MOBILE_PRIMARY_PATHS.includes(i.to)) },
-  { title: 'Конфигурация', items: CONFIG },
   { title: 'Управление', items: MANAGE.filter((i) => !MOBILE_PRIMARY_PATHS.includes(i.to)) },
   { title: 'Аналитика', items: ANALYTICS },
   { title: 'Система', items: SYSTEM },
@@ -117,9 +111,10 @@ const TITLES: Record<string, string> = {
 }
 
 function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate?: () => void }) {
+  if (!items.length) return null
   return (
     <>
-      <div className="nav-cap">{title}</div>
+      {title ? <div className="nav-cap">{title}</div> : null}
       {items.map((item) => item.external ? (
         <a
           key={item.to}
@@ -235,7 +230,6 @@ export default function Shell({ onLogout }: { onLogout?: () => void }) {
 
         <nav className="nav" aria-label="Разделы">
           <NavGroup title="Смена" items={SHIFT} onNavigate={closeSide} />
-          <NavGroup title="Конфигурация" items={CONFIG} onNavigate={closeSide} />
           <NavGroup title="Управление" items={MANAGE} onNavigate={closeSide} />
           <NavGroup title="Аналитика" items={ANALYTICS} onNavigate={closeSide} />
         </nav>

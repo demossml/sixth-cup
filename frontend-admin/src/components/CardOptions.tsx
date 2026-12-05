@@ -243,48 +243,179 @@ type SizeTechcardRow = {
 }
 
 /**
- * «Размеры и техкарты» — только чтение (фаза 3a): видно, где нет техкарты,
- * сколько в ней молока и сколько размер стоит по себестоимости.
+ * «Размеры и техкарты» — основное место работы с техкартой.
+ * Не отдельный раздел меню: привязка и создание только к SKU карточки, без дублей.
  */
 export function SizeTechcardsBlock({ productId }: { productId: number | undefined }) {
+  const toast = useToast()
   const { data, error, loading, reload } = useApi<{ rows: SizeTechcardRow[]; notes: string[] }>(
     productId ? `/products/${productId}/size-techcards` : null,
   )
+  const unlinked = useApi<{ cards: { id: number; name: string; productId: number | null }[] }>(
+    productId ? '/cost/tech-cards?unlinked=1' : null,
+  )
+  const [busy, setBusy] = useState<string | null>(null)
+  const [linkFor, setLinkFor] = useState<number | null>(null)
+  const [pickId, setPickId] = useState<string>('')
+
   if (!productId) return null
-  if (loading && !data) return <div className="mb-3 rounded-xl border border-line p-3 text-[13px] text-ink-secondary">Считаем техкарты размеров…</div>
+  if (loading && !data) {
+    return <div className="mb-3 rounded-xl border border-line p-3 text-[13px] text-ink-secondary">Считаем техкарты размеров…</div>
+  }
   if (error) return <div className="mb-3"><ErrorBox message={error} /></div>
+
   const rows = data?.rows ?? []
+  const freeCards = (unlinked.data?.cards ?? []).filter((c) => !c.productId)
+
+  const createFor = async (skuId: number, label: string) => {
+    setBusy(`create-${skuId}`)
+    try {
+      await api(`/products/${skuId}/tech-card`, {
+        method: 'POST',
+        body: { action: 'create', name: label },
+      })
+      toast.push('Техкарта создана и привязана к этому размеру')
+      reload()
+      unlinked.reload()
+    } catch (e: unknown) {
+      toast.push(String((e as Error)?.message ?? e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const linkTo = async (skuId: number, techCardId: number) => {
+    setBusy(`link-${skuId}`)
+    try {
+      await api(`/products/${skuId}/tech-card`, {
+        method: 'POST',
+        body: { action: 'link', techCardId },
+      })
+      toast.push('Техкарта привязана к размеру')
+      setLinkFor(null)
+      setPickId('')
+      reload()
+      unlinked.reload()
+    } catch (e: unknown) {
+      toast.push(String((e as Error)?.message ?? e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <div className="mb-3 rounded-xl border border-line p-3">
-      <div className="mb-1 flex items-center justify-between">
-        <div className="text-[15px] font-semibold">Размеры и техкарты</div>
-        <button type="button" className="text-[11px] underline text-ink-secondary" onClick={reload}>обновить</button>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div>
+          <div className="text-[15px] font-semibold">Техкарта состава</div>
+          <p className="text-[12px] text-ink-secondary">
+            Состав и списание живут здесь, на размере карточки. Отдельной закладки «Техкарты» в меню нет.
+          </p>
+        </div>
+        <button type="button" className="text-[11px] underline text-ink-secondary shrink-0" onClick={() => { reload(); unlinked.reload() }}>
+          обновить
+        </button>
       </div>
-      {(data?.notes ?? []).map((n) => <p key={n} className="mb-1 text-[12px] text-warn">{n}</p>)}
+      {(data?.notes ?? []).map((n) => (
+        <p key={n} className="mb-1 text-[12px] text-warn">{n}</p>
+      ))}
       <table className="w-full text-[12px]">
         <thead className="text-left text-ink-secondary">
           <tr>
             <th className="py-1">Размер</th>
             <th className="py-1">Техкарта</th>
             <th className="py-1 text-right">Молоко</th>
-            <th className="py-1 text-right">Себестоимость</th>
+            <th className="py-1 text-right">Себест.</th>
+            <th className="py-1 text-right">Действия</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.productId} className="border-t border-line">
-              <td className="py-1">{r.label} · {r.price} ₽</td>
-              <td className="py-1">
-                {r.techCardId ? (r.lines ? `есть, ${r.lines} стр.` : 'есть, строк нет') : <span className="text-warn">нет</span>}
+            <tr key={r.productId} className="border-t border-line align-top">
+              <td className="py-2">{r.label} · {r.price} ₽</td>
+              <td className="py-2">
+                {r.techCardId ? (
+                  <span>
+                    #{r.techCardId}
+                    {r.lines ? `, ${r.lines} стр.` : ', строк нет'}
+                    {r.techCardStatus ? ` · ${r.techCardStatus}` : ''}
+                  </span>
+                ) : (
+                  <span className="text-warn">нет</span>
+                )}
               </td>
-              <td className="py-1 text-right">
+              <td className="py-2 text-right">
                 {r.baseMilkQty == null ? '—' : `${Math.round(r.baseMilkQty)}${r.baseMilkItem ? ` (${r.baseMilkItem})` : ''}`}
               </td>
-              <td className="py-1 text-right">{r.costRub == null ? '—' : `${r.costRub} ₽`}</td>
+              <td className="py-2 text-right">{r.costRub == null ? '—' : `${r.costRub} ₽`}</td>
+              <td className="py-2 text-right">
+                <div className="flex flex-col items-end gap-1">
+                  {r.techCardId ? (
+                    <a
+                      className="text-[11px] font-semibold text-brand underline"
+                      href={`/cost?card=${r.techCardId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Состав / правка
+                    </a>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="text-[11px] font-semibold text-brand underline disabled:opacity-50"
+                        disabled={busy === `create-${r.productId}`}
+                        onClick={() => void createFor(r.productId, r.label)}
+                      >
+                        {busy === `create-${r.productId}` ? '…' : 'Создать техкарту'}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-[11px] underline text-ink-secondary"
+                        onClick={() => { setLinkFor(r.productId); setPickId('') }}
+                      >
+                        Привязать существующую
+                      </button>
+                    </>
+                  )}
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+
+      {linkFor != null && (
+        <div className="mt-3 rounded-lg border border-line bg-surface p-3">
+          <div className="mb-2 text-[13px] font-semibold">Привязать техкарту к размеру #{linkFor}</div>
+          <p className="mb-2 text-[12px] text-ink-secondary">
+            Только карты без товара — чтобы не перепривязать чужую карточку и не создать дубль.
+          </p>
+          {freeCards.length === 0 ? (
+            <p className="text-[12px] text-ink-secondary">Свободных техкарт нет. Создайте новую на размере.</p>
+          ) : (
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Свободная техкарта">
+                <Select value={pickId} onChange={(e) => setPickId(e.target.value)}>
+                  <option value="">— выберите —</option>
+                  {freeCards.map((c) => (
+                    <option key={c.id} value={String(c.id)}>{c.name} (#{c.id})</option>
+                  ))}
+                </Select>
+              </Field>
+              <Button
+                type="button"
+                disabled={!pickId || busy === `link-${linkFor}`}
+                loading={busy === `link-${linkFor}`}
+                onClick={() => void linkTo(linkFor, Number(pickId))}
+              >
+                Привязать
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => setLinkFor(null)}>Отмена</Button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

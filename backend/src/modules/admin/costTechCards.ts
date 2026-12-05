@@ -882,12 +882,18 @@ export const adminCostTechCards = new Hono()
     const q = (c.req.query('q') || '').trim().toLowerCase()
     const kind = c.req.query('kind')
     const onlyProblems = c.req.query('problems') === '1'
+    const unlinkedOnly = c.req.query('unlinked') === '1'
+    const where: string[] = []
+    const args: unknown[] = []
+    if (kind) { where.push('kind = ?'); args.push(kind) }
+    if (unlinkedOnly) where.push('product_id IS NULL')
+    const sqlWhere = where.length ? `WHERE ${where.join(' AND ')}` : ''
     const rows = db
       .prepare(
         `SELECT id, name, kind, status, product_id AS productId FROM tech_cards
-          ${kind ? 'WHERE kind = ?' : ''} ORDER BY name COLLATE NOCASE`,
+          ${sqlWhere} ORDER BY name COLLATE NOCASE`,
       )
-      .all(...(kind ? [kind] : [])) as { id: number; name: string; kind: string; status: string; productId: number | null }[]
+      .all(...args) as { id: number; name: string; kind: string; status: string; productId: number | null }[]
 
     const cards = rows
       .filter((r) => !q || r.name.toLowerCase().includes(q))

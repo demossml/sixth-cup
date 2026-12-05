@@ -1018,6 +1018,81 @@ export const adminRoutes = new Hono()
     return c.json(report)
   })
 
+  /**
+   * Создать техкарту на SKU или привязать свободную (product_id IS NULL).
+   * Не создаёт второй товар каталога — только связь tech_cards.product_id.
+   */
+  .post(
+    '/products/:id/tech-card',
+    zValidator(
+      'json',
+      z.object({
+        action: z.enum(['create', 'link']),
+        techCardId: z.number().int().positive().optional(),
+        name: z.string().min(1).max(120).optional(),
+      }),
+    ),
+    (c) => {
+      const productId = Number(c.req.param('id'))
+      if (!Number.isInteger(productId) || productId <= 0) throw bad('Некорректный товар', 400)
+      const body = c.req.valid('json')
+      const prod = db
+        .prepare(`SELECT id, name FROM products WHERE id=?`)
+        .get(productId) as { id: number; name: string } | undefined
+      if (!prod) throw bad('Товар не найден', 404)
+
+      if (body.action === 'link') {
+        const tid = body.techCardId
+        if (!tid) throw bad('Укажите techCardId', 400)
+        const card = db
+          .prepare(`SELECT id, name, product_id AS productId FROM tech_cards WHERE id=?`)
+          .get(tid) as { id: number; name: string; productId: number | null } | undefined
+        if (!card) throw bad('Техкарта не найдена', 404)
+        if (card.productId != null && card.productId !== productId) {
+          throw bad(`Техкарта уже привязана к товару #${card.productId}`, 409)
+        }
+        db.prepare(`UPDATE tech_cards SET product_id=?, updated_at=? WHERE id=?`).run(productId, Date.now(), tid)
+        c.set('audit', {
+          entity: 'tech-cards',
+          entityId: String(tid),
+          summary: `Привязка техкарты «${card.name}» → товар #${productId}`,
+        })
+        return c.json({ ok: true, techCardId: tid, productId, action: 'link' })
+      }
+
+      // create
+      const existing = db
+        .prepare(`SELECT id FROM tech_cards WHERE product_id=? ORDER BY id LIMIT 1`)
+        .get(productId) as { id: number } | undefined
+      if (existing) {
+        return c.json({ ok: true, techCardId: existing.id, productId, action: 'exists' })
+      }
+      const name = (body.name || prod.name).trim().slice(0, 120)
+      const t = Date.now()
+      const techCardId = db.transaction(() => {
+        const info = db
+          .prepare(
+            `INSERT INTO tech_cards(name, kind, output_qty, output_unit, portion_mode, product_id, category_id, method_text,
+                                    status, write_off_mode, retail_price_kop, markup_pct, retail_mode, created_at, updated_at)
+             VALUES(?,?,?,?,?,?,?,?, 'draft',?,?,?,?,?,?)`,
+          )
+          .run(name, 'dish', 1, 'pcs', 'proportional', productId, null, null, 'ingredients', null, 300, 'catalog', t, t)
+        const cardId = Number(info.lastInsertRowid)
+        db.prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`).run(
+          cardId, t, 'создание из карточки товара', t,
+        )
+        return cardId
+      })()
+      c.set('audit', {
+        entity: 'tech-cards',
+        entityId: String(techCardId),
+        summary: `Техкарта «${name}» создана для товара #${productId}`,
+      })
+      return c.json({ ok: true, techCardId, productId, action: 'create' })
+    },
+  )
+
+
   .post(
     '/milk-schemes',
     zValidator(
