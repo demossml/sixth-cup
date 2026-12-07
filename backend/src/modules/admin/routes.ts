@@ -1603,6 +1603,15 @@ export const adminRoutes = new Hono()
     evotorExtraJson: z.string().max(20000).nullable().optional(),
     /** Optional optimistic lock (same meaning as in PATCH /products/:id); omitted by old clients. */
     expectedUpdatedAt: z.number().int().nullable().optional(),
+    /** Комбо: одна позиция кассы, состав — из существующих товаров. */
+    isCombo: z.boolean().optional(),
+    /** Применять комбо автоматически, когда все компоненты в корзине (по умолчанию да). */
+    comboAutoApply: z.boolean().optional(),
+    comboComponents: z.array(z.object({
+      productId: z.number().int().positive(),
+      qty: z.number().int().min(1).max(99),
+      sortOrder: z.number().int().optional(),
+    })).max(50).optional(),
   }).refine((v) => (v.sizeValue == null) === (v.sizeUnit == null), { message: 'Укажите и число, и единицу (г/мл) для веса/объёма', path: ['sizeUnit'] })), (c) => {
     const p = c.req.valid('json')
     // Молоко двумя путями: схема и галка группы с теми же товарами — проверяем до записи,
@@ -1623,6 +1632,17 @@ export const adminRoutes = new Hono()
       const cat = db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)
       if (!cat) throw bad('Category not found', 404)
       if (p.categoryId === resolveAddonsCategoryId(db)) { p.countsAsCup = false; p.freeEligible = false }
+    }
+    // Комбо: проверяем состав до записи, чтобы не сохранить половину.
+    if (p.isCombo === true) {
+      try {
+        assertComponentsValid(db, p.id != null ? Number(p.id) : null, p.comboComponents ?? [])
+      } catch (e) {
+        if (e instanceof ComboError) throw bad(e.message, 400)
+        throw e
+      }
+      // Комбо не считается «чашкой» для бонусов и не является добавкой-модификатором.
+      p.countsAsCup = false
     }
     const t = Date.now()
     if (p.id) {
@@ -1732,6 +1752,22 @@ export const adminRoutes = new Hono()
     if (p.visibleAddonGroups !== undefined) {
       const keys = (validateVisibleGroups(db, p.visibleAddonGroups).groups ?? []).filter((k) => k !== 'milk')
       setAddonGroupKeys(db, productId, keys)
+    }
+    // Комбо: флаг, автосборка и состав. Снятие флага чистит состав — иначе останется «мусор».
+    if (p.isCombo !== undefined || p.comboAutoApply !== undefined || p.comboComponents !== undefined) {
+      const isCombo = p.isCombo === undefined
+        ? Number((db.prepare('SELECT is_combo AS v FROM products WHERE id=?').get(productId) as { v: number }).v) === 1
+        : p.isCombo
+      db.prepare('UPDATE products SET is_combo=?, combo_auto_apply=COALESCE(?, combo_auto_apply) WHERE id=?').run(
+        isCombo ? 1 : 0,
+        p.comboAutoApply === undefined ? null : (p.comboAutoApply ? 1 : 0),
+        productId,
+      )
+      if (isCombo && p.comboComponents !== undefined) {
+        replaceComponents(db, productId, p.comboComponents)
+      } else if (!isCombo) {
+        db.prepare('DELETE FROM combo_components WHERE combo_product_id=?').run(productId)
+      }
     }
     enqueueProductSync([productId])
     return c.json({ ok: true, id: productId })
