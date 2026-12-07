@@ -103,6 +103,11 @@ export type Product = {
   /** Ингредиент склада для товара-монопродукта. */
   stockItemId?: number | null
   stockItemName?: string | null
+  /** Комбо: одна позиция кассы, состав — отдельные строки. */
+  isCombo?: number | null
+  comboAutoApply?: number | null
+  /** Служебный товар (добавка/модификатор): в состав комбо не годится. */
+  isModifier?: boolean
   /** Схема обязательного выбора без цены (например, корица) — отдельное назначение. */
   choiceSchemeId?: number | null
   /** Схема объёмов — отдельное назначение (null = без схемы). */

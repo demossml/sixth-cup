@@ -84,6 +84,13 @@ import { privateAddonSchemeFor, privateMilkSchemeFor, milkVariantsOf } from '../
 import { addonGroupKeysForProduct, setAddonGroupKeys } from '../catalog/productAddons'
 import { milkCategoryIds, techcardCoverage } from './techcardCoverage'
 import { milkGroupPathEnabled } from '../catalog/milkGroupPath'
+import {
+  ComboError,
+  assertComponentsValid,
+  getCombo,
+  listCombos,
+  replaceComponents,
+} from '../catalog/combo'
 import { doubleMilkReport } from './doubleMilkReport'
 import { sizeTechcards } from './sizeTechcards'
 import { milkResolverDiff } from './milkResolverDiff'
@@ -1307,6 +1314,126 @@ export const adminRoutes = new Hono()
     }
   })
 
+  // —— Комбо: одна позиция Эвотор, состав — строки combo_components ——
+  .get('/combos', (c) => {
+    const storeUuid = (c.req.query('storeUuid') || '').slice(0, 80).trim() || null
+    return c.json({ ok: true, combos: listCombos(db, storeUuid) })
+  })
+
+  .get('/combos/:productId', (c) => {
+    const productId = Number(c.req.param('productId'))
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('Некорректный товар', 400)
+    const storeUuid = (c.req.query('storeUuid') || '').slice(0, 80).trim() || null
+    const combo = getCombo(db, productId, storeUuid)
+    if (!combo) throw bad('Комбо не найдено', 404)
+    return c.json({ ok: true, combo })
+  })
+
+  .post('/combos', zValidator('json', z.object({
+    name: z.string().min(1).max(60),
+    priceRub: z.number().int().min(0),
+    categoryId: z.number().int().positive().nullable().optional(),
+    imageUrl: z.string().max(500).nullable().optional(),
+    autoApply: z.boolean().optional(),
+    items: z.array(z.object({
+      productId: z.number().int().positive(),
+      qty: z.number().int().min(1).max(99),
+      sortOrder: z.number().int().optional(),
+    })).max(50),
+  })), (c) => {
+    const p = c.req.valid('json')
+    if (p.categoryId != null && !db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)) {
+      throw bad('Группа не найдена', 404)
+    }
+    try {
+      assertComponentsValid(db, null, p.items)
+    } catch (e) {
+      if (e instanceof ComboError) throw bad(e.message, 400)
+      throw e
+    }
+    const now = Date.now()
+    let productId = 0
+    db.transaction(() => {
+      const r = db.prepare(
+        `INSERT INTO products(name, price, icon, available, description, category_id, image_url,
+                              sort_order, counts_as_cup, free_eligible, is_combo, combo_auto_apply,
+                              created_at, updated_at)
+         VALUES(?,?,?,1,NULL,?,?,0,0,0,1,?,?,?)`,
+      ).run(
+        p.name.trim(), p.priceRub, 'Coffee', p.categoryId ?? null, p.imageUrl ?? null,
+        p.autoApply === false ? 0 : 1, now, now,
+      )
+      productId = Number(r.lastInsertRowid)
+      replaceComponents(db, productId, p.items)
+    })()
+    enqueueProductSync([productId])
+    return c.json({ ok: true, combo: getCombo(db, productId) })
+  })
+
+  .put('/combos/:productId', zValidator('json', z.object({
+    name: z.string().min(1).max(60).optional(),
+    priceRub: z.number().int().min(0).optional(),
+    categoryId: z.number().int().positive().nullable().optional(),
+    imageUrl: z.string().max(500).nullable().optional(),
+    autoApply: z.boolean().optional(),
+    available: z.boolean().optional(),
+  })), (c) => {
+    const productId = Number(c.req.param('productId'))
+    const p = c.req.valid('json')
+    const cur = db.prepare('SELECT id, name, price, category_id AS categoryId, image_url AS imageUrl, available, COALESCE(combo_auto_apply,1) AS autoApply FROM products WHERE id=? AND is_combo=1').get(productId) as
+      | { id: number; name: string; price: number; categoryId: number | null; imageUrl: string | null; available: number; autoApply: number }
+      | undefined
+    if (!cur) throw bad('Комбо не найдено', 404)
+    if (p.categoryId != null && !db.prepare('SELECT id FROM categories WHERE id=?').get(p.categoryId)) {
+      throw bad('Группа не найдена', 404)
+    }
+    db.prepare(
+      `UPDATE products SET name=?, price=?, category_id=?, image_url=?, combo_auto_apply=?, available=?, updated_at=?
+        WHERE id=? AND is_combo=1`,
+    ).run(
+      p.name?.trim() || cur.name,
+      p.priceRub ?? cur.price,
+      p.categoryId !== undefined ? p.categoryId : cur.categoryId,
+      p.imageUrl !== undefined ? p.imageUrl : cur.imageUrl,
+      p.autoApply === undefined ? cur.autoApply : (p.autoApply ? 1 : 0),
+      p.available === undefined ? cur.available : (p.available ? 1 : 0),
+      Date.now(),
+      productId,
+    )
+    enqueueProductSync([productId])
+    return c.json({ ok: true, combo: getCombo(db, productId) })
+  })
+
+  .put('/combos/:productId/components', zValidator('json', z.object({
+    items: z.array(z.object({
+      productId: z.number().int().positive(),
+      qty: z.number().int().min(1).max(99),
+      sortOrder: z.number().int().optional(),
+    })).max(50),
+  })), (c) => {
+    const productId = Number(c.req.param('productId'))
+    const exists = db.prepare('SELECT id FROM products WHERE id=? AND is_combo=1').get(productId)
+    if (!exists) throw bad('Комбо не найдено', 404)
+    const p = c.req.valid('json')
+    try {
+      replaceComponents(db, productId, p.items)
+    } catch (e) {
+      if (e instanceof ComboError) throw bad(e.message, 400)
+      throw e
+    }
+    return c.json({ ok: true, combo: getCombo(db, productId) })
+  })
+
+  .delete('/combos/:productId', (c) => {
+    const productId = Number(c.req.param('productId'))
+    const exists = db.prepare('SELECT id FROM products WHERE id=? AND is_combo=1').get(productId)
+    if (!exists) throw bad('Комбо не найдено', 404)
+    // v1 — мягкое удаление: комбо перестаёт продаваться, история и uuid сохраняются.
+    db.prepare('UPDATE products SET available=0, updated_at=? WHERE id=? AND is_combo=1').run(Date.now(), productId)
+    enqueueProductSync([productId])
+    return c.json({ ok: true })
+  })
+
   // —— Products (extended, backward compatible) ——
   .get('/products', (c) => {
     const products = db.prepare(`
@@ -1335,6 +1462,7 @@ export const adminRoutes = new Hono()
              p.visible_addon_groups AS visibleAddonGroups,
              g.visible_addon_groups AS groupVisibleAddonGroups,
              p.is_mono AS isMono, c.default_is_mono AS groupIsMono,
+             p.is_combo AS isCombo, COALESCE(p.combo_auto_apply,1) AS comboAutoApply,
              p.stock_item_id AS stockItemId, si.name AS stockItemName
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
@@ -1355,21 +1483,56 @@ export const adminRoutes = new Hono()
       byProduct.set(id, list)
     }
     // Готовность к выгрузке в Эвотор (только API, UI — фаза 2): есть ли uuid хотя бы на одной включённой точке.
-    const readyOf = (links: Record<string, unknown>[]) => {
+    const readyOf = (links: Record<string, unknown>[]): { ready: boolean; reason: string | null } => {
       const live = links.filter((l) => Number(l.enabled ?? 1) === 1)
-      if (!live.length) return { ready: false, reason: 'no_store_link' as const }
+      if (!live.length) return { ready: false, reason: 'no_store_link' }
       const withUuid = live.filter((l) => String(l.evotorUuid ?? '').trim() !== '')
-      if (!withUuid.length) return { ready: false, reason: 'no_evotor_uuid' as const }
-      if (live.some((l) => String(l.lastError ?? '').trim() !== '')) return { ready: false, reason: 'last_push_failed' as const }
+      if (!withUuid.length) return { ready: false, reason: 'no_evotor_uuid' }
+      if (live.some((l) => String(l.lastError ?? '').trim() !== '')) return { ready: false, reason: 'last_push_failed' }
       return { ready: true, reason: null }
     }
+    // Служебные товары (добавки/модификаторы) не годятся в состав комбо — флаг нужен админке.
+    const addonProductIds = listAddonProductIds(db)
+
+    // Готовность комбо = своя выгрузка + все компоненты выгружаемы (иначе на кассе не собрать).
+    const comboIds = products.filter((p) => Number(p.isCombo ?? 0) === 1).map((p) => Number(p.id))
+    const componentsByCombo = new Map<number, number[]>()
+    if (comboIds.length) {
+      const rows = db
+        .prepare(
+          `SELECT combo_product_id AS comboId, component_product_id AS componentId
+             FROM combo_components
+            WHERE combo_product_id IN (${comboIds.map(() => '?').join(',')})`,
+        )
+        .all(...comboIds) as { comboId: number; componentId: number }[]
+      for (const r of rows) {
+        const list = componentsByCombo.get(Number(r.comboId)) ?? []
+        list.push(Number(r.componentId))
+        componentsByCombo.set(Number(r.comboId), list)
+      }
+    }
+    const linksOf = (id: number) => byProduct.get(id) ?? []
+
     return c.json({
       products: products.map((p) => {
-        const links = byProduct.get(Number(p.id)) ?? []
-        const r = readyOf(links)
+        const id = Number(p.id)
+        const links = byProduct.get(id) ?? []
+        let r = readyOf(links)
+        const components = componentsByCombo.get(id)
+        if (r.ready && components) {
+          if (!components.length) r = { ready: false, reason: 'combo_no_components' }
+          else if (components.some((cid) => !readyOf(linksOf(cid)).ready)) {
+            r = { ready: false, reason: 'combo_component_not_ready' }
+          }
+        }
         // Цены объёмов из карточки товара: схема объёмов — шаблон, цена — на товаре.
-        const volumePrices = p.volumeSchemeId != null ? productVolumePrices(db, Number(p.id)) : []
-        return { ...p, volumePrices, evotorLinks: links, evotorReady: r.ready, evotorReadyReason: r.reason }
+        const volumePrices = p.volumeSchemeId != null ? productVolumePrices(db, id) : []
+        return {
+          ...p,
+          isModifier: addonProductIds.has(id),
+          comboComponentIds: components ?? undefined,
+          volumePrices, evotorLinks: links, evotorReady: r.ready, evotorReadyReason: r.reason,
+        }
       }),
     })
   })

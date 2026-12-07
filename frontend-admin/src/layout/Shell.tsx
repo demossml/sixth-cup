@@ -24,6 +24,7 @@ const SHIFT: NavItem[] = [
   { to: '/customers', label: 'Клиенты', icon: <Users size={17} /> },
   // «Каталог и касса» — чтобы не путать с печатным листом (аудит 14.11.2026).
   { to: '/menu', label: 'Каталог и касса', icon: <Coffee size={17} /> },
+  { to: '/combos', label: 'Комбо', icon: <Layers size={17} /> },
 ]
 
 /** Конфигурация молока/выбора — только в карточке товара («Каталог и касса»), не отдельные пункты меню. */
@@ -86,6 +87,7 @@ const TITLES: Record<string, string> = {
   '/operations': 'Операции',
   '/customers': 'Клиенты',
   '/menu': 'Каталог и касса',
+  '/combos': 'Комбо',
   '/milk-schemes': 'Схемы молока',
   '/choice-schemes': 'Обязательный выбор',
   '/preorders': 'Предзаказы',

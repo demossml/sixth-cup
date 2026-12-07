@@ -98,7 +98,8 @@ describe('STEP-B1: sellable и notReadyReason в products[]', () => {
 
 describe('STEP-B1: features.serverCatalog', () => {
   it('по умолчанию false', async () => {
-    expect((await catalog(STORE_A)).features).toEqual({ serverCatalog: false })
+    // STEP B4 добавил аддитивный ключ features.combos — проверяем именно serverCatalog.
+    expect((await catalog(STORE_A)).features).toMatchObject({ serverCatalog: false })
   })
 
   it('включается query-параметром', async () => {

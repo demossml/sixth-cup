@@ -12,6 +12,7 @@ import { effectiveSchemeId, listAddonProductIds, ensureAddonSchemeSchema, resolv
 import { addonOptionsForProduct } from '../catalog/productAddons'
 import { addonCategoryIdsForProduct, categoryOptionRules } from '../catalog/categoryAddons'
 import { milkProductIdsOf, withoutMilkProducts } from '../catalog/milkDedup'
+import { listCombos } from '../catalog/combo'
 import { resolveMilkForSku, type ResolvedMilkOption } from '../catalog/milkResolver'
 import { filterMilkOptions, filterToppings, visibleGroupsFromRow } from '../catalog/visibleAddonGroups'
 import { ensureMilkSchemeSchema, milkForProduct } from '../catalog/milkScheme'
@@ -1004,11 +1005,33 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         .slice(0, 50)
         .map((p) => ({ productId: p.id, name: p.name, reason: p.notReadyReason }))
 
+      /**
+       * Комбо: в чек уходит ОДНА позиция (uuid комбо), состав не разбирается.
+       * Отдаём только активные комбо; uuid — по запрошенной точке, как у toppings.
+       */
+      const combos = listCombos(db, storeUuid || null)
+        .filter((combo) => combo.active)
+        .map((combo) => ({
+          id: combo.productId,
+          name: combo.name,
+          priceRub: combo.priceRub,
+          imageUrl: deviceImageUrl(combo.imageUrl),
+          autoApply: combo.autoApply,
+          evotorUuid: combo.evotorUuid,
+          sellAs: 'single_product' as const,
+          components: combo.components.map((c) => ({
+            productId: c.productId,
+            qty: c.qty,
+            name: c.name ?? null,
+            evotorUuid: c.evotorUuid ?? null,
+          })),
+        }))
+
       return c.json({
         ok: true,
         generatedAt: Math.floor(Date.now() / 1000),
         storeUuid: storeUuid || null,
-        features: { serverCatalog },
+        features: { serverCatalog, combos: combos.length > 0 },
         // Рекомендации на кассе: рубильник точки и общий список. При false списки пустые.
         upsell: { enabled: upsellCfg.enabled, defaults: upsellDefaults },
         upsellEnabled: upsellCfg.enabled,
@@ -1020,6 +1043,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         addonCategoryIds: resolveAddonsCategoryIds(db),
         products: out,
         groups,
+        combos,
       })
     })
 
