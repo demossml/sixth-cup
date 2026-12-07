@@ -24,6 +24,9 @@ export type ComboCard = {
   productId: number
   name: string
   priceRub: number
+  /** Группа каталога: без неё касса не покажет плитку (чипы строятся по группам). */
+  categoryId: number | null
+  categoryName: string | null
   imageUrl: string | null
   active: boolean
   autoApply: boolean
@@ -41,6 +44,8 @@ type ComboRow = {
   id: number
   name: string
   price: number
+  categoryId: number | null
+  categoryName: string | null
   imageUrl: string | null
   available: number
   autoApply: number
@@ -53,8 +58,10 @@ type ComponentRow = {
   sortOrder: number
 }
 
-const COMBO_COLS = `id, name, price, image_url AS imageUrl, COALESCE(available,1) AS available,
-                    COALESCE(combo_auto_apply,1) AS autoApply`
+const COMBO_SELECT = `SELECT p.id, p.name, p.price, p.category_id AS categoryId, c.name AS categoryName,
+                    p.image_url AS imageUrl, COALESCE(p.available,1) AS available,
+                    COALESCE(p.combo_auto_apply,1) AS autoApply
+               FROM products p LEFT JOIN categories c ON c.id = p.category_id`
 
 /** uuid товаров на точке: `productId → evotorUuid`. */
 function uuidMapForStore(db: Database.Database, storeUuid: string): Map<number, string> {
@@ -113,6 +120,8 @@ function toCard(db: Database.Database, row: ComboRow, uuidByProduct?: Map<number
     productId: Number(row.id),
     name: String(row.name),
     priceRub: Number(row.price) || 0,
+    categoryId: row.categoryId != null ? Number(row.categoryId) : null,
+    categoryName: row.categoryName != null ? String(row.categoryName) : null,
     imageUrl: row.imageUrl != null ? String(row.imageUrl) : null,
     active: Number(row.available) !== 0,
     autoApply: Number(row.autoApply) !== 0,
@@ -126,7 +135,7 @@ function toCard(db: Database.Database, row: ComboRow, uuidByProduct?: Map<number
 /** Все комбо. Без `storeUuid` — без uuid и без оценки готовности по точке. */
 export function listCombos(db: Database.Database, storeUuid?: string | null): ComboCard[] {
   const rows = db
-    .prepare(`SELECT ${COMBO_COLS} FROM products WHERE is_combo=1 ORDER BY name, id`)
+    .prepare(`${COMBO_SELECT} WHERE p.is_combo=1 ORDER BY p.name, p.id`)
     .all() as ComboRow[]
   const uuidByProduct = storeUuid ? uuidMapForStore(db, storeUuid) : undefined
   return rows.map((r) => toCard(db, r, uuidByProduct))
@@ -135,7 +144,7 @@ export function listCombos(db: Database.Database, storeUuid?: string | null): Co
 /** Одно комбо или `null`. */
 export function getCombo(db: Database.Database, productId: number, storeUuid?: string | null): ComboCard | null {
   const row = db
-    .prepare(`SELECT ${COMBO_COLS} FROM products WHERE id=? AND is_combo=1`)
+    .prepare(`${COMBO_SELECT} WHERE p.id=? AND p.is_combo=1`)
     .get(Number(productId)) as ComboRow | undefined
   if (!row) return null
   const uuidByProduct = storeUuid ? uuidMapForStore(db, storeUuid) : undefined

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import { useApi } from '../api/useApi'
-import type { Product } from '../api/types'
+import type { Category, Product } from '../api/types'
 import { fmtNum } from '../lib/format'
 import {
   Badge, Button, Card, Check, ConfirmDialog, DataTable, Drawer, EmptyState, ErrorBox,
@@ -19,6 +19,8 @@ type Combo = {
   productId: number
   name: string
   priceRub: number
+  categoryId: number | null
+  categoryName: string | null
   imageUrl: string | null
   active: boolean
   autoApply: boolean
@@ -33,6 +35,7 @@ type Draft = {
   productId?: number
   name: string
   priceRub: number
+  categoryId: number | null
   autoApply: boolean
   lines: Line[]
 }
@@ -47,6 +50,7 @@ const REASON: Record<string, string> = {
 export default function Combos() {
   const { data, error, loading, reload } = useApi<{ combos: Combo[] }>('/combos')
   const products = useApi<{ products: Product[] }>('/products')
+  const categories = useApi<{ categories: Category[] }>('/categories')
   const toast = useToast()
   const [edit, setEdit] = useState<Draft | null>(null)
   const [del, setDel] = useState<Combo | null>(null)
@@ -61,11 +65,15 @@ export default function Combos() {
   )
   const nameOf = (id: number | null) => (id == null ? '—' : candidates.find((p) => p.id === id)?.name ?? `#${id}`)
 
-  const openNew = () => setEdit({ name: '', priceRub: 0, autoApply: true, lines: [{ productId: null, qty: 1 }, { productId: null, qty: 1 }] })
+  const openNew = () => setEdit({
+    name: '', priceRub: 0, categoryId: null, autoApply: true,
+    lines: [{ productId: null, qty: 1 }, { productId: null, qty: 1 }],
+  })
   const openEdit = (c: Combo) => setEdit({
     productId: c.productId,
     name: c.name,
     priceRub: c.priceRub,
+    categoryId: c.categoryId,
     autoApply: c.autoApply,
     lines: c.components.map((x) => ({ productId: x.productId, qty: x.qty })),
   })
@@ -85,13 +93,13 @@ export default function Combos() {
       if (edit.productId) {
         await api(`/combos/${edit.productId}`, {
           method: 'PUT',
-          body: { name: edit.name.trim(), priceRub: edit.priceRub, autoApply: edit.autoApply },
+          body: { name: edit.name.trim(), priceRub: edit.priceRub, categoryId: edit.categoryId, autoApply: edit.autoApply },
         })
         await api(`/combos/${edit.productId}/components`, { method: 'PUT', body: { items } })
       } else {
         await api('/combos', {
           method: 'POST',
-          body: { name: edit.name.trim(), priceRub: edit.priceRub, autoApply: edit.autoApply, items },
+          body: { name: edit.name.trim(), priceRub: edit.priceRub, categoryId: edit.categoryId, autoApply: edit.autoApply, items },
         })
       }
       toast.push('Комбо сохранено')
@@ -106,6 +114,7 @@ export default function Combos() {
   const cols: Column<Combo>[] = [
     { key: 'name', header: 'Комбо', primary: true, render: (c) => c.name },
     { key: 'price', header: 'Цена', align: 'right', render: (c) => `${fmtNum(c.priceRub)} ₽` },
+    { key: 'group', header: 'Группа', render: (c) => c.categoryName ?? <span className="text-warn">не задана</span> },
     { key: 'items', header: 'Состав', render: (c) => c.components.map((x) => `${x.name ?? `#${x.productId}`}${x.qty > 1 ? ` ×${x.qty}` : ''}`).join(', ') || '—' },
     { key: 'auto', header: 'Автосборка', render: (c) => (c.autoApply ? 'да' : 'нет') },
     {
@@ -153,6 +162,17 @@ export default function Combos() {
         {err ? <ErrorBox message={err} /> : null}
         <Field label="Название"><Input value={edit?.name ?? ''} maxLength={60} onChange={(e) => setEdit({ ...edit!, name: e.target.value })} /></Field>
         <Field label="Цена, ₽"><Input type="number" min={0} value={edit?.priceRub ?? 0} onChange={(e) => setEdit({ ...edit!, priceRub: Number(e.target.value) })} /></Field>
+        <Field label="Группа" hint="Без группы касса не покажет плитку: чипы кассы строятся по группам">
+          <Select
+            value={edit?.categoryId ?? ''}
+            onChange={(e) => setEdit({ ...edit!, categoryId: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">— не задана —</option>
+            {(categories.data?.categories ?? []).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </Select>
+        </Field>
         <Check checked={!!edit?.autoApply} onChange={(v) => setEdit({ ...edit!, autoApply: v })} label="Автосборка: предлагать комбо, когда все товары в корзине" />
 
         <div className="mt-3">

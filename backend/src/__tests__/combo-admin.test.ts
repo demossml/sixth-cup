@@ -99,3 +99,37 @@ describe('админ-API комбо', () => {
     expect(got.j.combo.components).toHaveLength(2)
   })
 })
+
+describe('группа комбо', () => {
+  it('POST с categoryId сохраняет группу и отдаёт её в карточке', async () => {
+    const a = mkProduct('Категория A')
+    const b = mkProduct('Категория B')
+    const catId = Number((await adm('POST', '/categories', { name: `Комбо-группа-${T}`, sortOrder: 1 })).j.id)
+    const created = await adm('POST', '/combos', {
+      name: `Комбо с группой ${T}`, priceRub: 300, categoryId: catId,
+      items: [{ productId: a, qty: 1 }, { productId: b, qty: 1 }],
+    })
+    expect(created.s).toBe(200)
+    expect(created.j.combo.categoryId).toBe(catId)
+    expect(created.j.combo.categoryName).toContain('Комбо-группа')
+
+    const id = Number(created.j.combo.productId)
+    const list = await adm('GET', '/combos')
+    expect((list.j.combos as any[]).find((c) => c.productId === id).categoryId).toBe(catId)
+
+    const other = Number((await adm('POST', '/categories', { name: `Другая-группа-${T}`, sortOrder: 2 })).j.id)
+    const put = await adm('PUT', `/combos/${id}`, { categoryId: other })
+    expect(put.s).toBe(200)
+    expect(put.j.combo.categoryId).toBe(other)
+  })
+
+  it('POST с несуществующей группой → 404', async () => {
+    const a = mkProduct('Группа 404 A')
+    const b = mkProduct('Группа 404 B')
+    const r = await adm('POST', '/combos', {
+      name: `Комбо 404 ${T}`, priceRub: 100, categoryId: 999_888,
+      items: [{ productId: a, qty: 1 }, { productId: b, qty: 1 }],
+    })
+    expect(r.s).toBe(404)
+  })
+})
