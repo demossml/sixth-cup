@@ -53,6 +53,25 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
   // Fallback-список здесь запрещён: галка существует только для группы владельца.
   const optionGroupsApi = useApi<{ groups: AddonGroup[] }>(draft ? '/addon-groups/all' : null)
   const optionGroups: AddonGroup[] = optionGroupsApi.data?.groups ?? []
+  /** Флаг «Комбо»: карточка схлопывается до полей комбо. */
+  const [isCombo, setIsCombo] = useState(!!draft?.isCombo)
+  /** Автосборка комбо (по умолчанию включена). */
+  const [comboAuto, setComboAuto] = useState(draft?.comboAutoApply !== 0)
+  /** Состав комбо: только существующие товары, минимум два. */
+  const [comboLines, setComboLines] = useState<{ productId: number | null; qty: number }[]>([])
+  const [comboLoading, setComboLoading] = useState(false)
+  /** Состав комбо подгружаем только для существующего комбо. */
+  useEffect(() => {
+    if (!isCombo || !d?.id) { setComboLines([]); return }
+    let alive = true
+    setComboLoading(true)
+    api<{ combo: { components: { productId: number; qty: number }[] } }>(`/combos/${d.id}`)
+      .then((r) => { if (alive) setComboLines((r.combo.components ?? []).map((c) => ({ productId: c.productId, qty: c.qty }))) })
+      .catch(() => { if (alive) setComboLines([]) })
+      .finally(() => { if (alive) setComboLoading(false) })
+    return () => { alive = false }
+  }, [isCombo, d?.id])
+
   /** Галки «какие группы опций показывать». `null` — все группы (легаси). */
   const [visibleGroups, setVisibleGroups] = useState<VisibleGroupsState>(() => parseVisibleGroups(draft?.visibleAddonGroups))
   /** Что было при открытии: галки отправляем только если их реально меняли. */
@@ -89,6 +108,9 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     setMediaDirty(false)
     setClearMedia(false)
     setGroupId(draft?.groupId ?? null)
+    setIsCombo(!!draft?.isCombo)
+    setComboAuto(draft?.comboAutoApply !== 0)
+    setComboLines([])
     const initialGroups = parseVisibleGroups(draft?.visibleAddonGroups)
     setVisibleGroups(initialGroups)
     setInitialGroups(initialGroups)
@@ -110,6 +132,12 @@ function ProductDrawer({ draft, onClose, onSaved, categories, schemes, milkSchem
     )
   }
   
+  /** Кого можно положить в комбо: обычные товары, без комбо и модификаторов-добавок. */
+  const comboCandidates = useMemo(
+    () => products.filter((p) => !p.isCombo && !p.isModifier && p.id !== d?.id).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    [products, d?.id],
+  )
+
   const [storeAvail, setStoreAvail] = useState<Record<string, boolean>>({})
   useEffect(() => {
     if (!draft?.id) { setStoreAvail({}); return }
@@ -216,8 +244,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
 
   const save = async () => {
     if (!d.name.trim()) { setErr('Введите название'); return }
-    // Режим размеров: одна карточка → несколько SKU (по позиции на кассе).
-    if (variants && variants.length > 0) {
+    // Режим размеров: одна карточка → несколько SKU (по позиции на кассе). У комбо размеров нет.
+    if (!isCombo && variants && variants.length > 0) {
       const rows = variants.map((v) => ({ ...v, label: v.label.trim() }))
       if (rows.some((v) => !v.label)) { setErr('У каждого размера должен быть объём (например «200 мл»)'); return }
       if (new Set(rows.map((v) => v.label.toLowerCase())).size !== rows.length) { setErr('Размеры не должны повторяться'); return }
@@ -272,6 +300,16 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           isPopular: !!d.isPopular, badge: d.badge ?? null,
           tax: d.tax || undefined, measure: d.measure || undefined, costPriceKopecks: d.costPriceKopecks ?? undefined,
           seasonStartAt: d.seasonStartAt ?? null, seasonEndAt: d.seasonEndAt ?? null, evotorExtraJson: d.evotorExtraJson ?? null,
+          // Комбо: флаг + состав сохраняются вместе с карточкой. При снятии флага состав очищается на бэкенде.
+          isCombo,
+          ...(isCombo
+            ? {
+                comboAutoApply: comboAuto,
+                comboComponents: comboLines
+                  .filter((l): l is { productId: number; qty: number } => typeof l.productId === 'number')
+                  .map((l, i) => ({ productId: l.productId, qty: l.qty, sortOrder: i })),
+              }
+            : {}),
         })),
       })
       await api(`/products/${r.id}/stores`, { method: 'PUT', body: { storeUuids: d.storeUuids } })
@@ -291,7 +329,68 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       {err && <ErrorBox message={err} />}
       <div className="mt-3" />
       <Field label="Название"><Input value={d.name} onChange={(e) => set('name', e.target.value)} maxLength={60} /></Field>
-      {variants ? (
+      <div className="mb-3 rounded-xl border border-line px-3 py-2">
+        <Check
+          label="Комбо (одна позиция на кассе)"
+          checked={isCombo}
+          onChange={(v) => { setIsCombo(v); if (!v) setComboLines([]) }}
+        />
+        <p className="mt-1 text-[12px] text-ink-secondary">
+          {isCombo
+            ? 'Карточка комбо: цена одна, состав — из уже существующих товаров. На кассу уходит одной позицией.'
+            : 'Включите, если это набор из нескольких товаров по одной цене.'}
+        </p>
+        {isCombo && (
+          <div className="mt-3">
+            <Check label="Собирать автоматически при добавлении компонента" checked={comboAuto} onChange={setComboAuto} />
+            <p className="mt-3 mb-1 text-[13px] font-semibold">Состав комбо</p>
+            {comboLoading && <p className="text-[12px] text-ink-secondary">Загружаем состав…</p>}
+            <div className="space-y-2">
+              {comboLines.map((line, i) => (
+                <div key={i} className="flex gap-2">
+                  <Select
+                    className="flex-1"
+                    value={line.productId ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value ? Number(e.target.value) : null
+                      setComboLines(comboLines.map((x, j) => (j === i ? { ...x, productId: v } : x)))
+                    }}
+                  >
+                    <option value="">Выберите товар</option>
+                    {comboCandidates.map((p) => (
+                      <option key={p.id} value={p.id} disabled={comboLines.some((x, j) => j !== i && x.productId === p.id)}>
+                        {p.name} · {fmtNum(p.price)} ₽
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    type="number" inputMode="numeric" min={1} className="w-20"
+                    value={line.qty}
+                    onChange={(e) => {
+                      const q = Math.max(1, Math.floor(Number(e.target.value) || 1))
+                      setComboLines(comboLines.map((x, j) => (j === i ? { ...x, qty: q } : x)))
+                    }}
+                  />
+                  <Button type="button" variant="secondary" onClick={() => setComboLines(comboLines.filter((_, j) => j !== i))}>
+                    Убрать
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <Button
+              type="button" variant="secondary" className="mt-2"
+              disabled={comboLines.length >= 10}
+              onClick={() => setComboLines([...comboLines, { productId: null, qty: 1 }])}
+            >
+              <Plus size={16} /> Добавить товар
+            </Button>
+            {comboLines.filter((l) => l.productId != null).length < 2 && (
+              <p className="mt-1 text-[12px] text-ink-secondary">Нужно минимум два товара в составе.</p>
+            )}
+          </div>
+        )}
+      </div>
+      {isCombo ? null : variants ? (
         <div className="mb-3 rounded-xl border border-line p-3">
           <div className="text-[15px] font-semibold">Размеры и объёмы</div>
           <p className="text-xs text-ink-secondary mt-0.5 mb-2">
@@ -432,6 +531,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           {!stores.length && <p className="py-3 text-sm text-ink-secondary">—</p>}
         </div>
       </Field>
+      {!isCombo && (
+        <>
       <CategoryPicker
         productId={d.id}
         selected={addonCategories ?? []}
@@ -539,6 +640,8 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           maxLength={4000}
         />
       </Field>
+        </>
+      )}
       <Field label="Медиа товара" hint="Фото или видео 4:5 — то, что гость видит в меню. Видео играет без звука на карточке товара.">
         <div className="mb-2 flex gap-1 rounded-full border border-line bg-white p-0.5 w-fit" role="group" aria-label="Тип медиа">
           {(['image', 'video'] as const).map((k) => (
@@ -632,6 +735,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           <p className="mt-1 text-[12px] text-ink-secondary">JPEG/PNG/WebP до 2 МБ. Пропорция 4:5 — так карточка не обрежется.</p>
         )}
       </Field>
+      {!isCombo && (
       <details className="mb-3">
         <summary className="cursor-pointer text-sm font-semibold text-brand">Дополнительно</summary>
         <div className="mt-3">
@@ -643,11 +747,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           <Field label="Время приготовления, сек"><Input type="number" min={0} value={d.recipeSeconds ?? ''} onChange={(e) => set('recipeSeconds', e.target.value === '' ? null : Number(e.target.value))} /></Field>
         </div>
       </details>
+      )}
       {d.id && d.evotorLinks && d.evotorLinks.some((l) => l.lastError) && (
         <Banner tone="bad">Последняя выгрузка в Эвотор: {d.evotorLinks.find((l) => l.lastError)?.lastError}</Banner>
       )}
 
-      {d.id ? (
+      {!isCombo && (d.id ? (
         <details className="rounded-xl border border-line open:shadow-sm">
           <summary className="cursor-pointer px-3 py-2.5 text-[14px] font-semibold">Списание со склада (нормы)</summary>
           <div className="space-y-3 border-t border-line px-3 py-3">
@@ -702,7 +807,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         </details>
       ) : (
         <p className="text-[12px] text-ink-secondary">Сохраните товар, чтобы задать нормы списания.</p>
-      )}
+      ))}
     </Drawer>
   )
 }
