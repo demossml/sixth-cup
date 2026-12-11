@@ -8,3 +8,16 @@ Read `docs/README.md` inside that installed package first, then read the relevan
 
 This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
 <!-- END:turborepo-agent-rules -->
+
+## Связанный репозиторий: APK Эвотор
+
+`/Users/dmitrijsuvalov/Documents/evotor-app` — отдельный git-репозиторий (`demossml/evotor-app`),
+разрабатывается параллельно. Связь — только HTTP-контракт `/api/devices/*`, общих пакетов нет.
+
+- Контракт кассы: `docs/DEVICE-CATALOG-API.md`, `docs/PRODUCT-CONFIGURATION-SCHEMES.md`,
+  `docs/COMBOS.md`, `docs/BARISTA-QUEUE.md`; требования со стороны APK — `BACKEND-API.md` там же.
+- `/api/devices/*` меняем **аддитивно**: старые APK на точках должны продолжать работать.
+  Новая возможность включается флагом в `features.*`; версия кассы приходит в `X-App-Version-Code`.
+- Порядок выкладки: backend первым, APK подхватывает в следующей сборке (не наоборот).
+- Проверять кассовые маршруты тестами backend (`backend/src/__tests__/device-*.test.ts`,
+  `kitchen-orders.test.ts`, `combo-catalog.test.ts`) и физически на терминале после выкладки.
