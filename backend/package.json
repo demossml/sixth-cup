@@ -18,7 +18,8 @@
     "poster:audit": "tsx scripts/poster-audit.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "images:reprocess": "tsx scripts/reprocess-product-images.ts"
+    "images:reprocess": "tsx scripts/reprocess-product-images.ts",
+    "phones:audit": "tsx scripts/audit-phones.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",

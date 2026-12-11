@@ -11,10 +11,12 @@ import { bpsToPercent, effectiveEarnBps } from './settings'
 import { findUserByPhone } from './customers'
 
 export type ResolveInput = {
-  /** QR-токен или числовой код карты. Может быть пустым, если передан `phone`. */
+  /** QR-токен или числовой код карты. Может быть пустым, если передан `phone`/`userId`. */
   code?: string
   /** Альтернатива коду: кассир ввёл телефон клиента на авторизованной кассе. */
   phone?: string
+  /** Уже выбранный клиент (поиск по 4 цифрам): телефон на кассу не уходит. */
+  userId?: number
   storeUuid?: string
   deviceUuid?: string
 }
@@ -66,6 +68,15 @@ function findUser(code: string): { user: UserRow; kind: 'token' | 'code' } | 'in
   return user ? { user, kind: 'code' } : 'missing'
 }
 
+/** Идентификация по id выбранного клиента: формат хранения телефона не важен. */
+function findById(userId: number): { user: UserRow; kind: 'phone' } | 'missing' {
+  if (!Number.isInteger(userId) || userId <= 0) return 'missing'
+  const user = db.prepare('SELECT id, card_id, card_code, cashback_balance FROM users WHERE id=?').get(userId) as
+    | UserRow
+    | undefined
+  return user ? { user, kind: 'phone' } : 'missing'
+}
+
 /** Идентификация по телефону (касса нашла клиента через lookup). */
 function findByPhone(phone: string): { user: UserRow; kind: 'phone' } | 'invalid' | 'missing' {
   const row = findUserByPhone(phone)
@@ -94,7 +105,13 @@ export function newReservationId(): string {
  */
 export function resolveAndReserve(input: ResolveInput, now = Date.now()): ResolveResult {
   const code = String(input.code ?? '').trim()
-  const found = code ? findUser(code) : input.phone ? findByPhone(input.phone) : 'invalid'
+  const found = input.userId
+    ? findById(input.userId)
+    : code
+      ? findUser(code)
+      : input.phone
+        ? findByPhone(input.phone)
+        : 'invalid'
   if (found === 'invalid') return { ok: false, error: 'invalid_card' }
   if (found === 'missing') return { ok: false, error: 'card_not_found' }
   const { user, kind } = found

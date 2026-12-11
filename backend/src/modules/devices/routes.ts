@@ -27,8 +27,14 @@ import { checkEvotorProxyAuth, evotorProxyStrict } from '../../middleware/evotor
 import { config } from '../../config'
 import { resolveAndReserve } from '../loyalty/reservations'
 import { normalizeCardCode } from '../loyalty/proof'
-import { customerByPhone, registerByPhone } from '../loyalty/customers'
-import { maskPhone, normalizePhoneRu } from '../loyalty/phone'
+import {
+  customerByPhone,
+  customerByUserId,
+  findCustomersBySuffix,
+  phoneByUserId,
+  registerByPhone,
+} from '../loyalty/customers'
+import { maskPhone, normalizePhoneRu, phoneSuffix } from '../loyalty/phone'
 import { log, maskCode, shortId } from '../../lib/logBuffer'
 import { allowLogIngest, entryZ, ingest } from '../logs/routes'
 import { clientIp } from '../../lib/clientIp'
@@ -265,6 +271,68 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       })
       log.info('customer register', { created: created ? 1 : 0, user: customer.userId, dev: shortId(deviceUuid) })
       return c.json({ ok: true, found: true, created, ...customer })
+    })
+  /**
+   * POST /api/devices/customers/suffix — поиск клиентов по последним 4 цифрам.
+   *
+   * Только чтение. В списке нет полного телефона и `cardCode`: 4 цифры — это 10 000
+   * комбинаций, и отдавать карты списком значит дать их собирать перебором. Для выбора
+   * клиента касса зовёт `/suffix/select`, который сервер проверяет ещё раз.
+   *
+   * Ответ: `{ ok, found, truncated, matches: [{ userId, phoneHint, nickname, registeredAt }] }`.
+   * `phoneHint` = код оператора + последние 4 (`+7 999 ••• 45 67`) — иначе все матчи
+   * выглядели бы одинаково.
+   */
+  .post('/customers/suffix',
+    evotorProxyStrict,
+    zValidator('json', z.object({ suffix: z.string().regex(/^\d{4}$/) })),
+    (c) => {
+      const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
+      const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
+      hitDeviceRate(`cust-suffix:${deviceUuid ?? storeUuid ?? 'any'}`, 30, 60_000, 'customer suffix')
+      const suffix = c.req.valid('json').suffix
+      const rows = findCustomersBySuffix(suffix, 21)
+      const truncated = rows.length > 20
+      const matches = (truncated ? rows.slice(0, 20) : rows).map((m) => ({
+        userId: m.userId,
+        phoneHint: m.phoneHint,
+        nickname: m.nickname,
+        registeredAt: m.registeredAt,
+      }))
+      log.info('customer suffix lookup', {
+        tail: `••${suffix.slice(-2)}`,
+        found: matches.length,
+        truncated: truncated ? 1 : 0,
+        dev: shortId(deviceUuid),
+      })
+      return c.json({ ok: true, found: matches.length > 0, truncated, matches })
+    })
+  /**
+   * POST /api/devices/customers/suffix/select — выбрать клиента из найденных.
+   *
+   * Сервер повторно проверяет, что телефон этого клиента оканчивается на `suffix`,
+   * и выполняет обычный телефонный `resolve` (резерв/`canRedeem` — те же правила).
+   * Полный телефон с кассы не принимается и обратно не отдаётся — только профиль.
+   */
+  .post('/customers/suffix/select',
+    evotorProxyStrict,
+    zValidator('json', z.object({ suffix: z.string().regex(/^\d{4}$/), userId: z.number().int().positive() })),
+    (c) => {
+      const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
+      const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
+      hitDeviceRate(`cust-suffix-select:${deviceUuid ?? storeUuid ?? 'any'}`, 30, 60_000, 'customer suffix select')
+      const { suffix, userId } = c.req.valid('json')
+      const phone = phoneByUserId(userId)
+      if (!phone || phoneSuffix(phone) !== suffix) throw bad('customer_not_found', 404)
+      const profile = customerByUserId(userId)
+      if (!profile) throw bad('customer_not_found', 404)
+      const loyalty = resolveAndReserve({ userId, storeUuid, deviceUuid })
+      if (!loyalty.ok) {
+        log.warn(`customer suffix select: ${loyalty.error}`, { user: userId, dev: shortId(deviceUuid) })
+        return c.json(loyalty, 404)
+      }
+      log.info('customer suffix select', { user: userId, dev: shortId(deviceUuid) })
+      return c.json({ ok: true, profile, loyalty })
     })
   /**
    * POST /api/devices/logs — till (Evotor APK) reports scan / resolve / discount events.

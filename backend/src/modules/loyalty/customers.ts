@@ -14,7 +14,15 @@ import { bad } from '../../lib/errors'
 import { log } from '../../lib/logBuffer'
 import { effectiveEarnBps, earnSourceOf } from './settings'
 import { ensureCard } from './proof'
-import { isGuestPhone, maskPhone, nicknameFromPhone, normalizePhoneRu } from './phone'
+import {
+  isGuestPhone,
+  maskPhone,
+  nicknameFromPhone,
+  normalizePhoneRu,
+  phoneHint,
+  PHONE_DIGITS_SQL,
+  PHONE_SUFFIX_SQL,
+} from './phone'
 
 export type CustomerView = {
   userId: number
@@ -74,6 +82,88 @@ export function customerByPhone(input: string): CustomerView | null {
   return user ? viewOf(user) : null
 }
 
+/** Публичное представление гостя по id — для выбора из списка суффиксов. */
+export function customerByUserId(userId: number): CustomerView | null {
+  if (!Number.isInteger(userId) || userId <= 0) return null
+  const user = db
+    .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE id=?')
+    .get(userId) as UserRow | undefined
+  return user ? viewOf(user) : null
+}
+
+/** Полный телефон по id: нужен только серверному resolve, на кассу не уходит. */
+export function phoneByUserId(userId: number): string | null {
+  if (!Number.isInteger(userId) || userId <= 0) return null
+  const row = db.prepare('SELECT phone FROM users WHERE id=?').get(userId) as { phone: string } | undefined
+  return row?.phone ?? null
+}
+
+export type CustomerSuffixMatch = {
+  userId: number
+  /** Код оператора + последние 4 цифры; полного номера здесь нет. */
+  phoneHint: string
+  nickname: string
+  registeredAt: number
+  phoneBoundAt: number | null
+}
+
+/**
+ * Клиенты, чей телефон оканчивается на 4 цифры. Только чтение.
+ *
+ * Хвост берём от цифр (`PHONE_SUFFIX_SQL`): на строке `+7 (916) 123-45-67` сырой
+ * `substr(phone,-4)` дал бы `5-67`. Отсекаем только `guest:<hex>`; индекс — миграция 106.
+ */
+export function findCustomersBySuffix(suffix: string, limit = 21): CustomerSuffixMatch[] {
+  if (!/^\d{4}$/.test(String(suffix ?? '').trim())) return []
+  const rows = db
+    .prepare(
+      `SELECT id, phone, nickname, created_at AS registeredAt, phone_bound_at AS phoneBoundAt
+         FROM users
+        WHERE ${PHONE_SUFFIX_SQL} = ?
+          AND phone NOT LIKE 'guest:%'
+        ORDER BY COALESCE(phone_bound_at, created_at) DESC, id DESC
+        LIMIT ?`,
+    )
+    .all(suffix, Math.max(1, Math.min(50, Math.floor(limit)))) as {
+    id: number
+    phone: string
+    nickname: string
+    registeredAt: number
+    phoneBoundAt: number | null
+  }[]
+  return rows.map((row) => ({
+    userId: row.id,
+    phoneHint: phoneHint(row.phone),
+    nickname: String(row.nickname ?? ''),
+    registeredAt: Number(row.registeredAt) || 0,
+    phoneBoundAt: row.phoneBoundAt == null ? null : Number(row.phoneBoundAt),
+  }))
+}
+
+/**
+ * Тот же номер в легаси-формате (`+7…`, разделители, 10 цифр) — та же личность.
+ *
+ * Возвращает первую строку и признак единственности: нормализовать `phone` можно только
+ * если вариант один. Несколько строк — уже дубли, их разбирает бэкфилл, а не регистрация.
+ */
+function findUserByNormalizedPhone(phone: string): { user: UserRow; unique: boolean } | null {
+  const rows = db
+    .prepare(
+      `SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version
+         FROM users
+        WHERE (CASE WHEN length(${PHONE_DIGITS_SQL}) = 10
+                    THEN '7' || ${PHONE_DIGITS_SQL}
+                    ELSE ${PHONE_DIGITS_SQL} END) = ?
+        LIMIT 2`,
+    )
+    .all(phone) as UserRow[]
+  if (rows.length === 0) return null
+  if (rows.length > 1) {
+    log.warn('customer phone variants collide', { user: rows[0].id, variants: rows.length })
+  }
+  return { user: rows[0], unique: rows.length === 1 }
+}
+
 export type RegisterResult = { customer: CustomerView; created: boolean }
 
 /**
@@ -103,6 +193,26 @@ export function registerByPhone(input: {
       db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?').run(Date.now(), version, existing.id)
     }
     return { customer: viewOf(existing), created: false }
+  }
+
+  // Легаси-строка того же номера в другом формате: не создаём дубль.
+  const legacy = findUserByNormalizedPhone(phone)
+  if (legacy) {
+    const now = Date.now()
+    if (legacy.unique && legacy.user.phone !== phone) {
+      db.prepare('UPDATE users SET phone=?, pd_consent_at=?, pd_consent_version=? WHERE id=?')
+        .run(phone, now, version, legacy.user.id)
+      legacy.user.phone = phone
+      legacy.user.pd_consent_at = now
+      legacy.user.pd_consent_version = version
+      log.info('customer phone normalized', { user: legacy.user.id })
+    } else if (legacy.user.pd_consent_version !== version || legacy.user.pd_consent_at == null) {
+      db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?')
+        .run(now, version, legacy.user.id)
+      legacy.user.pd_consent_at = now
+      legacy.user.pd_consent_version = version
+    }
+    return { customer: viewOf(legacy.user), created: false }
   }
 
   const now = Date.now()

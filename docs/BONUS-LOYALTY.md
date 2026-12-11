@@ -78,6 +78,33 @@
 Повторный вызов с тем же номером возвращает того же гостя: `created: false`.
 Лимит: 30 запросов в минуту.
 
+`POST /api/devices/customers/suffix` — поиск клиентов по последним 4 цифрам телефона.
+
+```json
+{ "suffix": "4567" }
+→ { "ok": true, "found": true, "truncated": false,
+    "matches": [{ "userId": 77, "phoneHint": "+7 999 ••• 45 67",
+                  "nickname": "Анна", "registeredAt": 1730000000 }] }
+```
+
+- только чтение; ищет по `substr(phone, -4)`, поэтому находит и канонические `7XXXXXXXXXX`,
+  и легаси 10-значные, и `+7…`; `guest:<hex>` исключены;
+- полного телефона и `cardCode` в списке нет: 4 цифры — 10 000 комбинаций, карты не отдаём
+  списком. Различает матчи `phoneHint` (код оператора + хвост);
+- `truncated: true` — больше 20 совпадений, касса просит полный номер;
+- лимит 30 запросов в минуту на устройство.
+
+`POST /api/devices/customers/suffix/select` — выбрать клиента из списка.
+
+```json
+{ "suffix": "4567", "userId": 77 }
+→ { "ok": true, "profile": { …CustomerView… }, "loyalty": { …resolve… } }
+```
+
+Сервер проверяет суффикс по БД и делает обычный телефонный `resolve` по `userId`
+(без передачи полного номера). Ошибки: `404 customer_not_found`, `429`.
+Согласие на ПД для поиска/выбора не требуется — только для `register`.
+
 `POST /api/devices/loyalty/resolve` — проверка карты и резерв. Принимает `code` или `phone`
 (хотя бы одно). Возвращает `balanceKopecks`, `effectiveEarnPercent`, `freeAvailable`
 (в бонусном режиме всегда `0`), `canRedeem` (можно ли списывать бонусы).

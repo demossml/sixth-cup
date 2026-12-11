@@ -53,3 +53,47 @@ export function samePhone(a: string | null | undefined, b: string | null | undef
   const nb = normalizePhoneRu(b)
   return na != null && nb != null && na === nb
 }
+
+/**
+ * Последние 4 цифры телефона — ключ поиска на кассе.
+ *
+ * Берём хвост строки, а не позиции в нормализованном номере: так поиск работает и для
+ * легаси-строк в 10 цифр (`9XXXXXXXXX`), и для канонических 11 (`7XXXXXXXXXX`).
+ */
+export function phoneSuffix(phone: string | null | undefined): string {
+  return digitsOf(String(phone ?? '')).slice(-4)
+}
+
+/**
+ * Подсказка для выбора из списка найденных номеров: код оператора + последние 4 цифры.
+ *
+ * Все матчи по суффиксу имеют одинаковый хвост, поэтому маска `maskPhone` их не различает.
+ * Код оператора/города (первые 3 цифры после 7) — минимальный признак, по которому клиент
+ * узнаёт свой номер; полный номер при этом не раскрывается.
+ */
+export function phoneHint(phone: string | null | undefined): string {
+  const norm = normalizePhoneRu(phone)
+  const tail = phoneSuffix(phone)
+  if (!tail) return ''
+  if (!norm) return `+7 ••• ••• ${tail.slice(0, 2)} ${tail.slice(2)}`
+  const rest = norm.slice(1)
+  return `+7 ${rest.slice(0, 3)} ••• ${rest.slice(6, 8)} ${rest.slice(8, 10)}`
+}
+
+/** Касса ищет клиента только по ровно четырём цифрам. */
+export function isPhoneSuffix(input: string | null | undefined): boolean {
+  return /^\d{4}$/.test(String(input ?? '').trim())
+}
+
+/**
+ * SQL-выражение «телефон только цифрами».
+ *
+ * Нужно и индексу (миграция 106), и запросу: `substr(phone,-4)` на строке
+ * `+7 (916) 123-45-67` вернул бы `5-67`, а не `4567`. Выражение обязано совпадать
+ * с индексом, иначе SQLite его не использует.
+ */
+export const PHONE_DIGITS_SQL =
+  "replace(replace(replace(replace(replace(replace(phone,' ',''),'-',''),'(',''),')',''),'+',''),'.','')"
+
+/** Последние 4 цифры прямо в SQL (то же выражение, что в индексе). */
+export const PHONE_SUFFIX_SQL = `substr(${PHONE_DIGITS_SQL}, -4)`
