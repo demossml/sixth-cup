@@ -11,6 +11,8 @@ export const config = {
   keysPath: process.env.KEYS_PATH ?? './data/keys.json',
   uploadsDir: process.env.UPLOADS_DIR ?? resolve('./data/uploads'),
   publicBaseUrl: process.env.PUBLIC_BASE_URL ?? '',
+  /** TZ новой точки, если админ не задал иное (сеть в Калининграде). */
+  defaultStoreTimezone: process.env.DEFAULT_STORE_TIMEZONE ?? 'Europe/Kaliningrad',
   /** Явный id категории «Добавки» (иначе ищется по имени). */
   addonsCategoryId: Number.isInteger(Number(process.env.ADDONS_CATEGORY_ID)) && Number(process.env.ADDONS_CATEGORY_ID) > 0 ? Number(process.env.ADDONS_CATEGORY_ID) : null as number | null,
   /** Доверять X-Forwarded-For только за нашим прокси (иначе IP подделывается). */

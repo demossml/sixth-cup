@@ -13,6 +13,7 @@
  *  • добавки — только из `modifier_schemes`, никогда не обязательны;
  *  • UUID берутся исключительно из `product_store_links` запрошенной точки.
  */
+import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { effectiveSchemeId, ensureAddonSchemeSchema } from './addonScheme'
 import { addonOptionsForProduct } from './productAddons'
@@ -113,6 +114,8 @@ export type ConfigAdditionGroup = {
 export type ProductConfiguration = {
   ok: true
   schemaVersion: number
+  /** Хэш конфигурации без generatedAt: новый APK инвалидирует кэш по нему. */
+  configHash: string
   storeUuid: string
   productId: number
   generatedAt: number
@@ -396,8 +399,8 @@ export function buildProductConfiguration(
   // Объём без UUID на этой точке касса не пробьёт: это проблема данных, а не схем.
   if (skus.some((s) => !uuidByProduct.get(s.id))) errorCodes.add('links')
 
-  return {
-    ok: true,
+  const configBody = {
+    ok: true as const,
     schemaVersion: PRODUCT_CONFIG_SCHEMA_VERSION,
     storeUuid,
     productId: product.id,
@@ -416,9 +419,13 @@ export function buildProductConfiguration(
       }
     }),
     milk: milkAssigned ? { required: milkSelectionRequired, byProductId: milkBySku } : null,
-    choices: hasChoices ? { required: true, byProductId: choicesBySku } : null,
+    choices: hasChoices ? { required: true as const, byProductId: choicesBySku } : null,
     additions: hasAddons ? { required: additionGroups.some((g) => g.required), byProductId: addonsBySku } : null,
     additionGroups,
     configErrors: [...errorCodes],
+  }
+  return {
+    ...configBody,
+    configHash: createHash('sha256').update(JSON.stringify({ ...configBody, generatedAt: 0 })).digest('hex').slice(0, 32),
   }
 }

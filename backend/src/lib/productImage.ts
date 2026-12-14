@@ -24,16 +24,16 @@ export async function processProductImage(
   uploadsDir: string,
   idPrefix: string,
 ): Promise<ProcessedProductImage> {
-  const base = sharp(input, { failOn: 'none' }).rotate() // honour EXIF
+  const base = sharp(input, { failOn: 'error', limitInputPixels: 25_000_000 }).rotate() // honour EXIF
   const meta = await base.metadata()
-  if (!meta.width || !meta.height) {
+  if (!meta.width || !meta.height || meta.width > 10_000 || meta.height > 10_000) {
     throw new Error('invalid_image')
   }
 
   const thumbKey = `${idPrefix}-480.webp`
   const fullKey = `${idPrefix}-960.webp`
 
-  const thumbBuf = await sharp(input, { failOn: 'none' })
+  const thumbBuf = await sharp(input, { failOn: 'error', limitInputPixels: 25_000_000 })
     .rotate()
     .resize({
       width: THUMB_MAX_PX,
@@ -44,7 +44,7 @@ export async function processProductImage(
     .webp({ quality: WEBP_QUALITY, effort: 4 })
     .toBuffer()
 
-  const fullBuf = await sharp(input, { failOn: 'none' })
+  const fullBuf = await sharp(input, { failOn: 'error', limitInputPixels: 25_000_000 })
     .rotate()
     .resize({
       width: FULL_MAX_PX,

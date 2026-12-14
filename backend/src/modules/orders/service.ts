@@ -289,6 +289,7 @@ function resolveLine(
   db: Db,
   item: CreateOrderBody['items'][0],
   storeUuids: string[],
+  strict = false,
 ): { name: string; unit: number; evotor: string | null; volumeLabel: string | null; configText: string; mods: ModifierOut[]; warnings: string[] } {
   const skuId = item.volumeId ?? item.productId
   const productId = String(skuId)
@@ -313,7 +314,7 @@ function resolveLine(
   const skuProductId = Number(p.id)
   // Цена и состав — серверные: клиент присылает только выбор опций (цена 0 в запросе ничего не занижает).
   // Один резолвер с quote: иначе корзина и заказ расходятся по сумме (B-07).
-  const resolved = resolveItemModifiers(db as never, skuProductId, Number(p.price) || 0, modifierInputs(item))
+  const resolved = resolveItemModifiers(db as never, skuProductId, Number(p.price) || 0, modifierInputs(item), strict)
   const mods: ModifierOut[] = resolved.modifiers.map((m) => {
     const uuid = m.zeroOption || m.priceRub <= 0 ? null : evotorUuidForProduct(db, m.productId, storeUuids)
     return {
@@ -345,11 +346,19 @@ function resolveLine(
 
 /** Idempotency-Key: повтор того же запроса возвращает тот же заказ, а не создаёт второй (P1-3). */
 function idempotentOrder(db: Db, key: string | null | undefined, userId: number | null): { order: OrderOut; qrPayload: string } | null {
-  const k = String(key ?? '').trim().slice(0, 120)
-  if (!k) return null
+  const raw = String(key ?? '').trim().slice(0, 120)
+  if (!raw) return null
+  const k = `u${userId ?? 0}:${raw}`
   try {
-    const row = db.prepare('SELECT user_id AS userId, result_id AS resultId, created_at AS createdAt FROM idempotency_keys WHERE key=? AND scope=?')
+    let row = db.prepare('SELECT user_id AS userId, result_id AS resultId, created_at AS createdAt FROM idempotency_keys WHERE key=? AND scope=?')
       .get(k, 'create_order') as { userId: number | null; resultId: string | null; createdAt: number } | undefined
+    // Совместимость на время выкладки: строки, созданные до namespace-ключа, ищем по старому ключу,
+    // но только если owner совпадает (чужой UUID/ключ не отдаём).
+    if (!row) {
+      const legacy = db.prepare('SELECT user_id AS userId, result_id AS resultId, created_at AS createdAt FROM idempotency_keys WHERE key=? AND scope=?')
+        .get(raw, 'create_order') as { userId: number | null; resultId: string | null; createdAt: number } | undefined
+      if (legacy && (legacy.userId == null || userId == null || Number(legacy.userId) === userId)) row = legacy
+    }
     if (!row) return null
     // Ключ принадлежит другому гостю — не отдаём чужой заказ.
     if (row.userId != null && userId != null && Number(row.userId) !== userId) return null
@@ -368,8 +377,9 @@ export function findIdempotentOrder(db: Db, key: string | null | undefined, user
 }
 
 function rememberIdempotency(db: Db, key: string | null | undefined, userId: number | null, orderId: string): void {
-  const k = String(key ?? '').trim().slice(0, 120)
-  if (!k) return
+  const raw = String(key ?? '').trim().slice(0, 120)
+  if (!raw) return
+  const k = `u${userId ?? 0}:${raw}`
   try {
     db.prepare('INSERT OR REPLACE INTO idempotency_keys(key, scope, user_id, result_id, created_at) VALUES(?,?,?,?,?)')
       .run(k, 'create_order', userId ?? null, orderId, nowSec())
@@ -381,7 +391,7 @@ function rememberIdempotency(db: Db, key: string | null | undefined, userId: num
 export function createDraftOrder(
   db: Db,
   body: CreateOrderBody,
-  opts: { guestUserId?: number | null; secret: string; idempotencyKey?: string | null },
+  opts: { guestUserId?: number | null; secret: string; idempotencyKey?: string | null; strict?: boolean },
 ): { order: OrderOut; qrPayload: string } {
   // P0-03: preorders + preorder_items + preorder_item_modifiers + idempotency_keys
   // пишутся одной транзакцией. Иначе сбой посередине оставлял «заказ без состава»,
@@ -392,7 +402,7 @@ export function createDraftOrder(
 function createDraftOrderTx(
   db: Db,
   body: CreateOrderBody,
-  opts: { guestUserId?: number | null; secret: string; idempotencyKey?: string | null },
+  opts: { guestUserId?: number | null; secret: string; idempotencyKey?: string | null; strict?: boolean },
 ): { order: OrderOut; qrPayload: string } {
   const storeId = Number(body.storeId)
   if (!Number.isFinite(storeId)) throw Object.assign(new Error('invalid_store'), { code: 'invalid_store' })
@@ -419,7 +429,7 @@ function createDraftOrderTx(
   let total = 0
   const orderWarnings: string[] = []
   const resolved = body.items.map((it, idx) => {
-    const r = resolveLine(db, it, storeUuids)
+    const r = resolveLine(db, it, storeUuids, opts.strict === true)
     orderWarnings.push(...r.warnings)
     const quantity = Math.max(1, Math.min(99, Number(it.quantity) || 1))
     total += r.unit * quantity
@@ -628,12 +638,14 @@ export function rejectOrder(db: Db, id: string, reason: string): void {
     throw Object.assign(new Error('invalid_transition'), { code: 'invalid_transition' })
   }
   const t = nowSec()
-  db.prepare(`UPDATE preorders SET status = 'rejected', reject_reason = ?, rejected_at = ?, updated_at = ? WHERE id = ?`).run(
+  const r = db.prepare(`UPDATE preorders SET status = 'rejected', reject_reason = ?, rejected_at = ?, updated_at = ? WHERE id = ? AND status = ?`).run(
     reason || 'rejected',
     t,
     t,
     id,
+    cur,
   )
+  if (r.changes !== 1) throw Object.assign(new Error('invalid_transition'), { code: 'invalid_transition' })
 }
 
 export function cancelDraft(db: Db, id: string, guestUserId?: number | null): void {
@@ -645,7 +657,8 @@ export function cancelDraft(db: Db, id: string, guestUserId?: number | null): vo
     throw Object.assign(new Error('forbidden'), { code: 'forbidden' })
   }
   const t = nowSec()
-  db.prepare(`UPDATE preorders SET status = 'cancelled', updated_at = ? WHERE id = ?`).run(t, id)
+  const r = db.prepare(`UPDATE preorders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'draft'`).run(t, id)
+  if (r.changes !== 1) throw Object.assign(new Error('invalid_transition'), { code: 'invalid_transition' })
 }
 
 /** Контекст оплаты от кассы: необязательный, но если пришёл — сверяем с заказом (P0-6). */
@@ -689,8 +702,9 @@ function markPaidTx(db: Db, id: string, payment: PaymentContext): OrderOut {
 
   const fiscal = String(payment.fiscalDocumentNumber ?? '').trim() || null
   if (fiscal) {
-    const used = db.prepare('SELECT id FROM preorders WHERE fiscal_document_number=? AND id<>?')
-      .get(fiscal, id) as { id: string } | undefined
+    // ФД может повторяться у разных касс/точек; уникальность — в пределах точки.
+    const used = db.prepare('SELECT id FROM preorders WHERE fiscal_document_number=? AND store_id=? AND id<>?')
+      .get(fiscal, Number(row.store_id), id) as { id: string } | undefined
     if (used) throw Object.assign(new Error('duplicate_fiscal'), { code: 'duplicate_fiscal' })
   }
 

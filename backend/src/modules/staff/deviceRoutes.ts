@@ -5,8 +5,8 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { evotorProxyStrict } from '../../middleware/evotorProxy'
 import {
-  dayKey, deviceUuidFrom, hourlySales, listStaff, monthPrefix,
-  salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, topProducts,
+  dayKey, deviceUuidFrom, hourlySales, listStaff, localTimeParts, monthPrefix,
+  salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
 } from './service'
 
 function parseJsonArr(s: string | null | undefined): unknown[] {
@@ -95,10 +95,11 @@ export const staffDeviceRoutes = new Hono()
     // APK 4.9.8 sends from/to (yyyy-MM-dd); admin/docs use month=YYYY-MM
     const fromQ = (c.req.query('from') || '').trim()
     const toQ = (c.req.query('to') || '').trim()
-    const monthRaw = c.req.query('month') || (fromQ.length >= 7 ? fromQ.slice(0, 7) : dayKey().slice(0, 7))
-    const month = monthPrefix(monthRaw)
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
+    const tz = timeZoneForStore(storeUuid)
+    const monthRaw = c.req.query('month') || (fromQ.length >= 7 ? fromQ.slice(0, 7) : dayKey(new Date(), tz).slice(0, 7))
+    const month = monthPrefix(monthRaw)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
     let days: { day: number; status: string; start: string | null; end: string | null; label: string | null }[] = []
     let scheduleStatus: 'empty' | 'approved' | 'preliminary' = 'empty'
@@ -159,23 +160,17 @@ export const staffDeviceRoutes = new Hono()
   })
 
   .get('/timesheet/wishes', (c) => {
-    const month = monthPrefix(c.req.query('month') || (() => {
-      const d = new Date(); d.setMonth(d.getMonth() + 1); return dayKey(d).slice(0, 7)
-    })())
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
+    const tz = timeZoneForStore(storeUuid)
+    const month = monthPrefix(c.req.query('month') || (() => {
+      const d = new Date(); d.setMonth(d.getMonth() + 1); return dayKey(d, tz).slice(0, 7)
+    })())
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
 
     let rules = { limit: 3, periodLabel: null as string | null, closesLabel: null as string | null, canEdit: true }
     try {
-      const r = db.prepare(`
-        SELECT limit_days AS limitDays, period_label AS periodLabel, closes_label AS closesLabel, can_edit AS canEdit
-        FROM staff_wish_rules
-        WHERE target_month=? AND (store_uuid=? OR store_id=? OR (store_uuid IS NULL AND store_id IS NULL))
-        ORDER BY id DESC LIMIT 1
-      `).get(month, storeUuid ?? '', storeId ?? -1) as {
-        limitDays: number; periodLabel: string | null; closesLabel: string | null; canEdit: number
-      } | undefined
+      const r = wishRuleFor(storeUuid, storeId, month)
       if (r) {
         rules = {
           limit: r.limitDays,
@@ -277,18 +272,11 @@ export const staffDeviceRoutes = new Hono()
 
       let limit = 3
       let canEdit = true
-      try {
-        const r = db.prepare(`
-          SELECT limit_days AS limitDays, can_edit AS canEdit
-          FROM staff_wish_rules WHERE target_month=?
-          ORDER BY id DESC LIMIT 1
-        `).get(month) as { limitDays: number; canEdit: number } | undefined
+      {
+        const r = wishRuleFor(storeUuid, storeId, month)
         if (!r) throw bad('Wish rules not configured', 400)
         limit = r.limitDays
         canEdit = r.canEdit === 1
-      } catch (e) {
-        if (e && typeof e === 'object' && 'status' in e) throw e
-        throw bad('Wish rules not configured', 400)
       }
       if (!canEdit) throw bad('Period closed', 400)
       const toDayNum = (x: number | string): number => {
@@ -346,18 +334,11 @@ export const staffDeviceRoutes = new Hono()
       if (!staff) throw bad('Staff not linked to this device', 400)
       let limit = 3
       let canEdit = true
-      try {
-        const r = db.prepare(`
-          SELECT limit_days AS limitDays, can_edit AS canEdit
-          FROM staff_wish_rules WHERE target_month=?
-          ORDER BY id DESC LIMIT 1
-        `).get(month) as { limitDays: number; canEdit: number } | undefined
+      {
+        const r = wishRuleFor(storeUuid, storeId, month)
         if (!r) throw bad('Wish rules not configured', 400)
         limit = r.limitDays
         canEdit = r.canEdit === 1
-      } catch (e) {
-        if (e && typeof e === 'object' && 'status' in e) throw e
-        throw bad('Wish rules not configured', 400)
       }
       if (!canEdit) throw bad('Period closed', 400)
       const toDayNum = (x: number | string): number => {
@@ -387,7 +368,7 @@ export const staffDeviceRoutes = new Hono()
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
-    const day = dayKey()
+    const day = localTimeParts(new Date(), timeZoneForStore(storeUuid)).day
     if (!staff) {
       return c.json({ ok: true, status: 'none', recommendation: null, actual: null })
     }
@@ -430,7 +411,7 @@ export const staffDeviceRoutes = new Hono()
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
-    const day = dayKey()
+    const day = localTimeParts(new Date(), timeZoneForStore(storeUuid)).day
     if (!staff) {
       return c.json({ ok: true, from: null, to: null, reason: null, status: 'none' })
     }
@@ -465,9 +446,9 @@ export const staffDeviceRoutes = new Hono()
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
     if (!staff) throw bad('Staff not linked', 400)
-    const day = dayKey()
-    const now = new Date()
-    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
+    const day = parts.day
+    const hm = parts.hm
     const ts = Date.now()
     db.prepare(`
       INSERT INTO staff_breaks(staff_id, day, status, actual_start, updated_at)
@@ -487,14 +468,14 @@ export const staffDeviceRoutes = new Hono()
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
     if (!staff) throw bad('Staff not linked', 400)
-    const day = dayKey()
-    const now = new Date()
-    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
+    const day = parts.day
+    const hm = parts.hm
     const row = db.prepare(`SELECT actual_start FROM staff_breaks WHERE staff_id=? AND day=?`).get(staff.id, day) as { actual_start: string | null } | undefined
     let minutes: number | null = null
     if (row?.actual_start) {
       const [sh, sm] = row.actual_start.split(':').map(Number)
-      minutes = Math.max(0, (now.getHours() * 60 + now.getMinutes()) - (sh * 60 + sm))
+      minutes = Math.max(0, parts.minutes - (sh * 60 + sm))
     }
     db.prepare(`
       UPDATE staff_breaks SET status='done', actual_end=?, actual_minutes=?, updated_at=?

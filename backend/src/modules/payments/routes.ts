@@ -12,6 +12,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { db } from '../../db'
 import { config } from '../../config'
 import { clientIp } from '../../lib/clientIp'
+import { allowRequest } from '../../lib/rateLimit'
 import { applyPaymentResult, ensurePaymentTables } from './service'
 import { fetchYkPayment, yookassaConfigured } from './yookassa'
 
@@ -32,7 +33,7 @@ paymentRoutes.use('/yookassa/webhook', hookBodyLimit)
 function ipAllowed(ip: string | null): boolean {
   const raw = (config.yookassaWebhookIps || '').trim()
   if (!raw) return true
-  if (!ip) return true // за прокси без доверия к заголовкам IP не знаем — не блокируем
+  if (!ip) return false // allowlist задан, но IP неизвестен — не пропускаем молча (F-23)
   const ranges = raw.split(',').map((s) => s.trim()).filter(Boolean)
   if (ranges.includes(ip)) return true
   const toInt = (s: string) => {
@@ -57,9 +58,13 @@ function ipAllowed(ip: string | null): boolean {
 paymentRoutes.post('/yookassa/webhook', async (c) => {
   ensurePaymentTables(db as never)
   if (!yookassaConfigured()) return c.json({ ok: true, ignored: 'payments_disabled' })
-  if (!ipAllowed(clientIp(c))) {
-    console.warn('[payments] webhook from unexpected ip', clientIp(c))
+  const ip = clientIp(c)
+  if (!ipAllowed(ip)) {
+    console.warn('[payments] webhook from unexpected ip', ip)
     return c.json({ ok: false, error: 'forbidden' }, 403)
+  }
+  if (!allowRequest(`yookassa-webhook:${ip ?? 'unknown'}`, 120, 60_000)) {
+    return c.json({ ok: false, error: 'rate_limited' }, 429)
   }
   const body = (await c.req.json().catch(() => null)) as
     | { event?: string; object?: { id?: string; status?: string } }

@@ -87,7 +87,7 @@ export type QuoteItemIn = {
  * Сумма и позиции для quote: цена SKU + платные опции по тому же резолверу, что и создание заказа.
  * Один расчёт на оба пути — корзина и заказ не могут разойтись (B-07).
  */
-function priceItems(db: Db, items: QuoteItemIn[], storeId?: number): QuoteItem[] {
+function priceItems(db: Db, items: QuoteItemIn[], storeId?: number, strict = false): QuoteItem[] {
   // H-01: товар должен продаваться именно в этой точке, а не только быть available.
   const storeUuids = storeId != null ? storeUuidsOf(db, storeId) : []
   return items.map((it) => {
@@ -113,6 +113,7 @@ function priceItems(db: Db, items: QuoteItemIn[], storeId?: number): QuoteItem[]
           modifiers: (it.modifiers ?? []).map((m) => ({ modifierId: m.modifierId, groupKey: m.groupKey ?? null })),
           choices: it.choices ?? [],
         }),
+        strict,
       ).unitPrice
     } catch (e) {
       // Цена добавки не резолвится (чужая схема) — это ошибка клиента, а не «повезло».
@@ -137,7 +138,7 @@ export function benefitAvailable(db: Db, userId: number): QuoteAvailable {
   const card = db.prepare('SELECT paid_total, free_used FROM cards WHERE user_id=?').get(userId) as
     | { paid_total: number; free_used: number }
     | undefined
-  const gift = Math.max(0, freeEarned(card?.paid_total ?? 0) - (card?.free_used ?? 0)) > 0
+  const gift = !config.loyaltyBonusMode && Math.max(0, freeEarned(card?.paid_total ?? 0) - (card?.free_used ?? 0)) > 0
   const vouchers = activeVouchers(userId).map(([id, kind, value, expiresDay]) => {
     const row = db.prepare('SELECT title FROM vouchers WHERE id=?').get(id) as { title: string } | undefined
     return { id, title: row?.title ?? 'Ваучер', kind, value, expiresDay }
@@ -163,13 +164,16 @@ function applyBenefit(
   if (benefit.kind === 'gift') {
     if (!available.gift) throw new BenefitError('benefit_not_available', 'Подарок пока недоступен')
     let best: ProductRow | null = null
+    let bestPrice = 0
     for (const it of items) {
       const p = productOf(db, it.productId)
       if (!p || Number(p.free_eligible) !== 1) continue
-      if (!best || Number(p.price) > Number(best.price)) best = p
+      // F-27: подарок — позиция целиком, включая платные модификаторы (молоко/сироп).
+      const price = Math.max(0, Number(it.unitPriceEstimate) || 0)
+      if (!best || price > bestPrice) { best = p; bestPrice = price }
     }
     if (!best) throw new BenefitError('benefit_not_available', 'В заказе нет позиции, которая может быть подарком')
-    const amountRub = Math.min(subtotal, Number(best.price) || 0)
+    const amountRub = Math.min(subtotal, bestPrice)
     return { discount: amountRub, benefit: { kind: 'gift', title: `Подарок: ${best.name}`, amountRub } }
   }
   if (benefit.kind === 'voucher') {
@@ -241,6 +245,7 @@ export function quoteOrder(
     items: QuoteItemIn[]
     benefit: BenefitIn
     ttlSec?: number
+    strict?: boolean
   },
 ): QuoteResult {
   if (!opts.items?.length) throw new BenefitError('empty_items', 'Корзина пуста')
@@ -251,7 +256,7 @@ export function quoteOrder(
     if (e instanceof AvailabilityError) throw new BenefitError(e.code, e.message)
     throw e
   }
-  const items = priceItems(db, opts.items, opts.storeId)
+  const items = priceItems(db, opts.items, opts.storeId, opts.strict === true)
   const subtotal = items.reduce((s, it) => s + it.sum, 0)
   const available = benefitAvailable(db, opts.userId)
   const { discount, benefit } = applyBenefit(db, opts.userId, items, opts.benefit, subtotal, available)
@@ -304,9 +309,21 @@ export function reserveForOrder(
   const ttl = Math.max(60, config.reservationTtlSec || 600)
   const id = 'R-' + randomBytes(9).toString('base64url')
   const work = () => {
-    // Гость мог держать резерв с прошлой попытки — освобождаем, заказ один активный.
-    db.prepare(`UPDATE loyalty_reservations SET status='EXPIRED' WHERE card_id=? AND status='RESERVED'`).run(user.card_id)
-    const free = opts.benefit?.kind === 'gift' ? 1 : 0
+    // В таблице один активный резерв на карту (partial UNIQUE). Истёкшие закрываем;
+    // живой резерв без активного заказа — orphan от прошлой попытки, освобождаем;
+    // живой резерв активного заказа не отбираем.
+    const active = db.prepare(`SELECT id, expires_at FROM loyalty_reservations WHERE card_id=? AND status='RESERVED' LIMIT 1`)
+      .get(user.card_id) as { id: string; expires_at: number } | undefined
+    if (active) {
+      if (Number(active.expires_at) <= t) {
+        db.prepare(`UPDATE loyalty_reservations SET status='EXPIRED' WHERE id=?`).run(active.id)
+      } else {
+        const orderRef = db.prepare(`SELECT id FROM preorders WHERE reservation_id=? AND status IN ('draft','accepted','cooking','ready') LIMIT 1`).get(active.id)
+        if (orderRef) throw new BenefitError('reservation_busy', 'У гостя уже есть активный зарезервированный заказ')
+        db.prepare(`UPDATE loyalty_reservations SET status='EXPIRED' WHERE id=?`).run(active.id)
+      }
+    }
+    const free = !config.loyaltyBonusMode && opts.benefit?.kind === 'gift' ? 1 : 0
     const cashback = opts.benefit?.kind === 'cashback' ? Math.min(Number(user.cashback_balance) || 0, opts.benefit.amountRub * 100) : 0
     const voucherIds = opts.benefit?.kind === 'voucher' && opts.benefit.voucherId ? JSON.stringify([opts.benefit.voucherId]) : '[]'
     db.prepare(

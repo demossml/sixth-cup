@@ -106,4 +106,24 @@ describe('канон sc.preorder', () => {
     const r = db.prepare('SELECT status FROM loyalty_reservations WHERE id=?').get('R-canon-6') as { status: string }
     expect(r.status).toBe('RESERVED')
   })
+
+  it('F-01: preorder без карты принимается по sc.preorder', () => {
+    seedOrder(ORDER_A, 'R-canon-7', 'cashback')
+    const res = handleSell(db as never, STORE, sell({ c: undefined, preorder: ORDER_A }))
+    expect(res.processed).toBe(true)
+    const r = db.prepare('SELECT status FROM loyalty_reservations WHERE id=?').get('R-canon-7') as { status: string }
+    expect(r.status).toBe('CONSUMED')
+  })
+
+  it('F-13: устаревший q не потребляет резерв и пишет спор', () => {
+    seedOrder(ORDER_A, 'R-canon-8', 'gift')
+    const proof = buildCardProof(77)
+    handleSell(db as never, STORE, sell({ c: proof, preorder: ORDER_A, q: 1 }))
+    seedOrder(ORDER_B, 'R-canon-9', 'gift')
+    handleSell(db as never, STORE, sell({ c: proof, preorder: ORDER_B, q: 1 }))
+    const r = db.prepare('SELECT status FROM loyalty_reservations WHERE id=?').get('R-canon-9') as { status: string }
+    expect(r.status).toBe('RESERVED')
+    const d = db.prepare("SELECT 1 FROM disputes WHERE kind='stale_receipt_sequence'").get()
+    expect(d).toBeTruthy()
+  })
 })

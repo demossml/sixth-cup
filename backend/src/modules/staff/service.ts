@@ -27,10 +27,54 @@ export function storeIdForUuid(storeUuid: string | null): number | null {
     if (row) return row.id
   } catch { /* columns may differ */ }
   try {
-    const row = db.prepare(`SELECT store_id AS id FROM devices WHERE revoked=0 LIMIT 1`).get() as { id: number } | undefined
-    return row?.id ?? null
+    // Fallback only for a truly single-store installation; unknown UUID in a
+    // multi-store network must never silently map to the first store (F-17).
+    const count = db.prepare('SELECT COUNT(*) AS n FROM stores').get() as { n: number } | undefined
+    if ((count?.n ?? 0) === 1) {
+      const only = db.prepare('SELECT id FROM stores LIMIT 1').get() as { id: number } | undefined
+      return only?.id ?? null
+    }
+    return null
   } catch {
     return null
+  }
+}
+
+export type WishRule = {
+  limitDays: number
+  canEdit: number
+  periodLabel: string | null
+  closesLabel: string | null
+}
+
+/** Одно правило пожеланий для точки: GET и PUT/POST обязаны видеть одно и то же (F-06). */
+export function wishRuleFor(storeUuid: string | null, storeId: number | null, month: string): WishRule | undefined {
+  try {
+    if (storeUuid || storeId != null) {
+      // Одна выборка для обоих ключей: старые правила могли быть заведены только по store_id.
+      return db.prepare(`
+        SELECT limit_days AS limitDays, can_edit AS canEdit, period_label AS periodLabel, closes_label AS closesLabel
+        FROM staff_wish_rules
+        WHERE target_month=? AND (
+          (store_uuid IS NOT NULL AND store_uuid != '' AND store_uuid = ?)
+          OR ((store_uuid IS NULL OR store_uuid = '') AND store_id = ?)
+          OR (store_uuid IS NULL AND store_id IS NULL)
+        )
+        ORDER BY CASE
+          WHEN store_uuid = ? THEN 0
+          WHEN store_id = ? THEN 1
+          ELSE 2
+        END, id DESC LIMIT 1
+      `).get(month, storeUuid ?? '', storeId ?? -1, storeUuid ?? '', storeId ?? -1) as WishRule | undefined
+    }
+    return db.prepare(`
+      SELECT limit_days AS limitDays, can_edit AS canEdit, period_label AS periodLabel, closes_label AS closesLabel
+      FROM staff_wish_rules
+      WHERE target_month=? AND store_uuid IS NULL AND store_id IS NULL
+      ORDER BY id DESC LIMIT 1
+    `).get(month) as WishRule | undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -68,7 +112,30 @@ export function staffForDevice(deviceUuid: string | null, storeUuid: string | nu
   return all[0] ?? null
 }
 
-export function dayKey(d = new Date()) {
+export function timeZoneForStore(storeUuid: string | null | undefined): string | undefined {
+  if (!storeUuid) return undefined
+  try {
+    const row = db.prepare(
+      `SELECT s.timezone AS tz FROM stores s JOIN evotor_stores e ON e.local_store_id=s.id WHERE e.store_uuid=? LIMIT 1`,
+    ).get(storeUuid) as { tz: string | null } | undefined
+    const tz = String(row?.tz ?? '').trim()
+    if (!tz) return undefined
+    Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())
+    return tz
+  } catch {
+    return undefined
+  }
+}
+
+export function dayKey(d = new Date(), timeZone?: string) {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(d)
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+      if (get('year') && get('month') && get('day')) return `${get('year')}-${get('month')}-${get('day')}`
+    } catch { /* fallback */ }
+  }
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
@@ -78,6 +145,25 @@ export function dayKey(d = new Date()) {
 export function monthPrefix(month: string) {
   // YYYY-MM
   return month.slice(0, 7)
+}
+
+export function localTimeParts(now = new Date(), timeZone?: string): { day: string; hm: string; minutes: number } {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(now)
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+      const y = get('year'), m = get('month'), d = get('day'), h = Number(get('hour')), min = Number(get('minute'))
+      if (y && m && d && Number.isFinite(h) && Number.isFinite(min)) {
+        return { day: `${y}-${m}-${d}`, hm: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`, minutes: h * 60 + min }
+      }
+    } catch { /* fallback */ }
+  }
+  const y = now.getFullYear(), m = String(now.getMonth() + 1).padStart(2, '0'), d = String(now.getDate()).padStart(2, '0')
+  const h = now.getHours(), min = now.getMinutes()
+  return { day: `${y}-${m}-${d}`, hm: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`, minutes: h * 60 + min }
 }
 
 export function salesSummary(storeUuid: string | null, sinceMs: number) {
@@ -105,22 +191,31 @@ export function salesSummary(storeUuid: string | null, sinceMs: number) {
 
 export function hourlySales(storeUuid: string | null, sinceMs: number) {
   try {
-    const rows = storeUuid
-      ? db.prepare(`
-          SELECT CAST(strftime('%H', closed_at/1000, 'unixepoch', 'localtime') AS INTEGER) AS hour,
-                 COALESCE(SUM(sum_kopecks),0) AS revenueKopecks
-          FROM sales_lines
-          WHERE store_uuid=? AND closed_at>=? AND closed_at IS NOT NULL
-          GROUP BY hour ORDER BY hour
-        `).all(storeUuid, sinceMs)
-      : db.prepare(`
-          SELECT CAST(strftime('%H', closed_at/1000, 'unixepoch', 'localtime') AS INTEGER) AS hour,
-                 COALESCE(SUM(sum_kopecks),0) AS revenueKopecks
-          FROM sales_lines
-          WHERE closed_at>=? AND closed_at IS NOT NULL
-          GROUP BY hour ORDER BY hour
-        `).all(sinceMs)
-    return rows as { hour: number; revenueKopecks: number }[]
+    // Группируем в SQLite по UTC-часу (не более 24*days строк), затем переводим час в TZ точки.
+    const rows = (storeUuid
+      ? db.prepare(`SELECT strftime('%Y-%m-%dT%H', closed_at/1000, 'unixepoch') AS bucket,
+                           COALESCE(SUM(sum_kopecks),0) AS sumKopecks
+                    FROM sales_lines WHERE store_uuid=? AND closed_at>=? AND closed_at IS NOT NULL
+                    GROUP BY bucket`).all(storeUuid, sinceMs)
+      : db.prepare(`SELECT strftime('%Y-%m-%dT%H', closed_at/1000, 'unixepoch') AS bucket,
+                           COALESCE(SUM(sum_kopecks),0) AS sumKopecks
+                    FROM sales_lines WHERE closed_at>=? AND closed_at IS NOT NULL
+                    GROUP BY bucket`).all(sinceMs)) as { bucket: string; sumKopecks: number }[]
+    const tz = timeZoneForStore(storeUuid)
+    const buckets = new Map<number, number>()
+    for (const r of rows) {
+      const utc = new Date(`${r.bucket}:00:00Z`)
+      if (Number.isNaN(utc.getTime())) continue
+      let hour = utc.getHours()
+      if (tz) {
+        try {
+          const h = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(utc)
+          hour = Number(h) || 0
+        } catch { /* fallback local */ }
+      }
+      buckets.set(hour, (buckets.get(hour) ?? 0) + Number(r.sumKopecks || 0))
+    }
+    return [...buckets.entries()].map(([hour, revenueKopecks]) => ({ hour, revenueKopecks })).sort((a, b) => a.hour - b.hour)
   } catch {
     return []
   }

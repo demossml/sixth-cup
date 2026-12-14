@@ -16,7 +16,7 @@ export const api = hc<AppType>(apiBase, {
   fetch: timedFetch,
   headers: (): Record<string, string> => {
     const t = getJwt()
-    return t ? { Authorization: `Bearer ${t}` } : {}
+    return { 'X-Contract-Version': '2', ...(t ? { Authorization: `Bearer ${t}` } : {}) }
   },
 })
 

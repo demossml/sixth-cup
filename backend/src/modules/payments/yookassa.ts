@@ -50,10 +50,12 @@ export function formatAmount(rub: number): string {
   return n.toFixed(2)
 }
 
-/** `"300.00"` → `300`. Битое значение → null (тогда сумму не сверяем). */
+/** `"300.00"` → `300`. Пустое/битое/отрицательное значение → null (сумму не принимаем). */
 export function parseAmountRub(value: unknown): number | null {
-  const n = Number(String(value ?? '').trim())
-  return Number.isFinite(n) ? Math.round(n) : null
+  const s = String(value ?? '').trim()
+  if (!s) return null
+  const n = Number(s)
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null
 }
 
 function credentials(): { shopId: string; secretKey: string } | null {
@@ -78,6 +80,7 @@ async function request<T>(path: string, init: RequestInit & { idempotenceKey?: s
   const res = await transport(`https://api.yookassa.ru/v3${path}`, {
     method: init.method ?? 'GET',
     body: init.body,
+    signal: init.signal ?? AbortSignal.timeout(7000),
     headers: {
       Authorization: authHeader(creds.shopId, creds.secretKey),
       'Content-Type': 'application/json',

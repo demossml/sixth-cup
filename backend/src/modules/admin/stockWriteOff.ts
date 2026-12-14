@@ -55,10 +55,10 @@ export function writeOffSellByNorms(
   const findProduct = db.prepare(
     `SELECT p.id FROM products p
      JOIN product_store_links l ON l.product_id = p.id
-     WHERE l.evotor_uuid = ? LIMIT 1`,
+     WHERE l.evotor_uuid = ? AND l.store_uuid = ? LIMIT 1`,
   )
   const findProductByAny = db.prepare(
-    `SELECT product_id AS id FROM product_store_links WHERE evotor_uuid=? LIMIT 1`,
+    `SELECT product_id AS id FROM product_store_links WHERE evotor_uuid=? AND store_uuid=? LIMIT 1`,
   )
   const normsFor = db.prepare(
     `SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=?`,
@@ -81,7 +81,7 @@ export function writeOffSellByNorms(
     const matched: { productId: number; qty: number }[] = []
     for (const pos of positions) {
       if (!pos.productUuid || !(pos.qty > 0)) continue
-      const prod = (findProduct.get(pos.productUuid) ?? findProductByAny.get(pos.productUuid)) as { id: number } | undefined
+      const prod = (findProduct.get(pos.productUuid, storeUuid) ?? findProductByAny.get(pos.productUuid, storeUuid)) as { id: number } | undefined
       if (prod) matched.push({ productId: Number(prod.id), qty: Number(pos.qty) })
     }
     let reduce: Map<number, number> = new Map()
@@ -105,8 +105,8 @@ export function writeOffSellByNorms(
     const now = Date.now()
     for (const pos of positions) {
       if (!pos.productUuid || !(pos.qty > 0)) continue
-      let prod = findProduct.get(pos.productUuid) as { id: number } | undefined
-      if (!prod) prod = findProductByAny.get(pos.productUuid) as { id: number } | undefined
+      let prod = findProduct.get(pos.productUuid, storeUuid) as { id: number } | undefined
+      if (!prod) prod = findProductByAny.get(pos.productUuid, storeUuid) as { id: number } | undefined
       if (!prod) {
         res.skippedNoProduct++
         continue
@@ -182,9 +182,9 @@ export function restoreByPayback(
   const findProduct = db.prepare(
     `SELECT p.id FROM products p
      JOIN product_store_links l ON l.product_id = p.id
-     WHERE l.evotor_uuid = ? LIMIT 1`,
+     WHERE l.evotor_uuid = ? AND l.store_uuid = ? LIMIT 1`,
   )
-  const findProductByAny = db.prepare(`SELECT product_id AS id FROM product_store_links WHERE evotor_uuid=? LIMIT 1`)
+  const findProductByAny = db.prepare(`SELECT product_id AS id FROM product_store_links WHERE evotor_uuid=? AND store_uuid=? LIMIT 1`)
   const normsFor = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=?`)
 
   db.transaction(() => {
@@ -199,10 +199,10 @@ export function restoreByPayback(
     const orig = db
       .prepare(
         `SELECT id, stock_item_id, batch_id, qty FROM stock_movements
-         WHERE doc_type='evotor_sell' AND doc_id=? AND kind='sale_out'
+         WHERE doc_type='evotor_sell' AND doc_id=? AND store_uuid=? AND kind='sale_out'
          ORDER BY id DESC`,
       )
-      .all(baseId) as SaleOutRow[]
+      .all(baseId, storeUuid) as SaleOutRow[]
     if (!orig.length) {
       res.reason = 'no_prior_sale_out'
       return
@@ -214,10 +214,10 @@ export function restoreByPayback(
     const backRows = db
       .prepare(
         `SELECT stock_item_id, COALESCE(SUM(qty),0) AS q FROM stock_movements
-         WHERE doc_type='evotor_payback' AND ref_doc_id=?
+         WHERE doc_type='evotor_payback' AND ref_doc_id=? AND store_uuid=?
          GROUP BY stock_item_id`,
       )
-      .all(baseId) as { stock_item_id: number; q: number }[]
+      .all(baseId, storeUuid) as { stock_item_id: number; q: number }[]
     const backByItem = new Map(backRows.map((r) => [r.stock_item_id, r.q]))
 
     // Сколько вернуть по каждой позиции склада: по нормам возвращаемых товаров, но не больше остатка.
@@ -225,8 +225,8 @@ export function restoreByPayback(
     if (positions.length) {
       for (const pos of positions) {
         if (!pos.productUuid || !(pos.qty > 0)) continue
-        let prod = findProduct.get(pos.productUuid) as { id: number } | undefined
-        if (!prod) prod = findProductByAny.get(pos.productUuid) as { id: number } | undefined
+        let prod = findProduct.get(pos.productUuid, storeUuid) as { id: number } | undefined
+        if (!prod) prod = findProductByAny.get(pos.productUuid, storeUuid) as { id: number } | undefined
         if (!prod) continue
         for (const n of normsFor.all(prod.id) as { stockItemId: number; qty: number }[]) {
           const need = n.qty * pos.qty

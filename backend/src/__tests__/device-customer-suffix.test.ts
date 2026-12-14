@@ -21,7 +21,7 @@ process.env.EVOTOR_PROXY_TOKEN = 'proxy-secret'
 const { app } = await import('../app')
 const { db } = await import('../db')
 
-type SuffixMatch = { userId: number; phoneHint: string; nickname: string; registeredAt: number }
+type SuffixMatch = { userId: number; phoneHint: string; nickname?: string; registeredAt?: number }
 type SuffixBody = { ok?: boolean; found?: boolean; truncated?: boolean; matches: SuffixMatch[] }
 type RegisterBody = { ok: boolean; userId: number; cardCode: string; created: boolean }
 type ProfileBody = { userId: number; cardCode: string }
@@ -93,8 +93,8 @@ describe('POST /api/devices/customers/suffix', () => {
     for (const m of r.body.matches) {
       // Все матчи имеют один хвост, поэтому различает код оператора.
       expect(m.phoneHint).toMatch(/^\+7 \d{3} ••• 48 21$/)
-      expect(m.nickname).toBeTruthy()
-      expect(m.registeredAt).toBeGreaterThan(0)
+      expect(m).not.toHaveProperty('nickname')
+      expect(m).not.toHaveProperty('registeredAt')
     }
     // Новые клиенты выше старых.
     expect(r.body.matches[0].userId).toBe(ids[2])

@@ -16,6 +16,8 @@ process.env.UPLOADS_DIR = join(dir, 'uploads')
 process.env.ADMIN_TOKEN = 'test-admin'
 process.env.NODE_ENV = 'development'
 process.env.EVOTOR_PROXY_TOKEN = 'proxy-secret'
+// Legacy-контур: подарок включён только вне bonus-режима (F-08).
+process.env.LOYALTY_BONUS_MODE = '0'
 
 const { app } = await import('../app')
 const { db } = await import('../db')

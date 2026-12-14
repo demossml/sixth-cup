@@ -36,8 +36,34 @@ type Row = {
   expires_at: number | null
 }
 
-/** Период нумерации: календарный день точки. Одна точка = один период. */
-export function periodKeyOf(now = Date.now()): string {
+/** Часовой пояс точки: stores.timezone; старые БД без колонки → локальная зона сервера. */
+export function storeTimeZone(storeUuid: string | null | undefined): string | undefined {
+  if (!storeUuid) return undefined
+  try {
+    const row = db.prepare(
+      `SELECT s.timezone AS tz FROM stores s JOIN evotor_stores e ON e.local_store_id=s.id WHERE e.store_uuid=? LIMIT 1`,
+    ).get(storeUuid) as { tz: string | null } | undefined
+    const tz = String(row?.tz ?? '').trim()
+    if (!tz) return undefined
+    // Проверяем, что зона поддерживается Intl; иначе не роняем выдачу номера.
+    Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date())
+    return tz
+  } catch {
+    return undefined
+  }
+}
+
+/** Период нумерации: календарный день точки (в её TZ, если она задана). */
+export function periodKeyOf(now = Date.now(), timeZone?: string): string {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(now))
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
+      const y = get('year'); const m = get('month'); const d = get('day')
+      if (y && m && d) return `${y}-${m}-${d}`
+    } catch { /* fallback на локальную зону */ }
+  }
   const d = new Date(now)
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
@@ -45,11 +71,11 @@ export function periodKeyOf(now = Date.now()): string {
   return `${y}-${m}-${day}`
 }
 
-/** Номера, которые ещё «живые» в этом периоде: их нельзя выдавать повторно. */
-function activeNumbers(storeUuid: string, periodKey: string): Set<number> {
+/** Номера, которые ещё «живые» в этом периоде: просроченные по expires_at освобождают слот. */
+function activeNumbers(storeUuid: string, periodKey: string, now: number): Set<number> {
   const rows = db
-    .prepare(`SELECT number FROM queue_numbers WHERE store_uuid=? AND period_key=? AND status IN ('ISSUED','BOUND')`)
-    .all(storeUuid, periodKey) as { number: number }[]
+    .prepare(`SELECT number FROM queue_numbers WHERE store_uuid=? AND period_key=? AND status IN ('ISSUED','BOUND') AND (expires_at IS NULL OR expires_at > ?)`)
+    .all(storeUuid, periodKey, now) as { number: number }[]
   return new Set(rows.map((r) => Number(r.number)))
 }
 
@@ -74,7 +100,7 @@ export function findQueueNumber(orderId: string): QueueNumber | null {
  * Выдать номер (или вернуть уже выданный для этого `orderId`).
  * Идемпотентность по `orderId`: повторный запрос с тем же id не тратит новый номер.
  */
-export const issueQueueNumber = db.transaction(
+const issueQueueNumberTx = db.transaction(
   (input: { storeUuid: string; orderId?: string; now?: number; ttlMs?: number }): QueueNumber => {
     const now = input.now ?? Date.now()
     const storeUuid = String(input.storeUuid || '').slice(0, 64)
@@ -84,8 +110,8 @@ export const issueQueueNumber = db.transaction(
     const existing = findQueueNumber(orderId)
     if (existing) return existing
 
-    const periodKey = periodKeyOf(now)
-    const active = activeNumbers(storeUuid, periodKey)
+    const periodKey = periodKeyOf(now, storeTimeZone(storeUuid))
+    const active = activeNumbers(storeUuid, periodKey, now)
 
     const counter = db
       .prepare(
@@ -122,6 +148,21 @@ export const issueQueueNumber = db.transaction(
     }
   },
 )
+
+export function issueQueueNumber(input: { storeUuid: string; orderId?: string; now?: number; ttlMs?: number }): QueueNumber {
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return issueQueueNumberTx.immediate(input)
+    } catch (e) {
+      lastErr = e
+      const code = String((e as { code?: string })?.code ?? '')
+      if (code.includes('SQLITE_BUSY') || code.includes('SQLITE_CONSTRAINT')) continue
+      throw e
+    }
+  }
+  throw lastErr
+}
 
 /** Привязать документ Эвотора (uuid + номер ФД, если есть). Сам номер не меняется. */
 export function bindQueueNumber(

@@ -78,7 +78,10 @@ export const adminPoster = new Hono()
   .delete('/poster/media/:id', (c) => {
     try {
       return c.json(deletePosterMedia(c.req.param('id')))
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && (e as { code?: string }).code === 'referenced') {
+        return c.json({ ok: false, error: 'referenced', refs: (e as { refs?: string[] }).refs ?? [] }, 409)
+      }
       throw bad('Фото не найдено', 404)
     }
   })

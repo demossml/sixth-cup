@@ -51,15 +51,45 @@ function allowSale(deviceId: number): void {
   db.prepare('UPDATE rate_limits SET count=count+1 WHERE key=?').run(key)
 }
 
-export function applyOnlineSale(deviceId: number, input: SaleInput): SaleResult {
+
+/** F-10 strict: подтверждённый фискальный документ этой точки и, если есть sales_lines, сумма. */
+function verifyStrictFiscal(storeUuid: string, fiscalId: string, amountRub: number): void {
+  const doc = db.prepare(`SELECT doc_id AS docId FROM evotor_docs WHERE store_uuid=? AND doc_id=? AND status='PROCESSED' LIMIT 1`).get(storeUuid, fiscalId) as { docId: string } | undefined
+  let docId = doc?.docId ?? null
+  if (!docId) {
+    const q = db.prepare(`SELECT evotor_document_uuid AS docId FROM queue_numbers WHERE store_uuid=? AND fiscal_document_number=? AND evotor_document_uuid IS NOT NULL LIMIT 1`).get(storeUuid, fiscalId) as { docId: string } | undefined
+    docId = q?.docId ?? null
+    if (docId) {
+      const d = db.prepare(`SELECT 1 FROM evotor_docs WHERE store_uuid=? AND doc_id=? AND status='PROCESSED' LIMIT 1`).get(storeUuid, docId)
+      if (!d) docId = null
+    }
+  }
+  if (!docId) {
+    db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`).run('sale_unverified_document', `online sale ${fiscalId}: fiscal document not confirmed`, Date.now())
+    throw bad('Фискальный документ не подтверждён', 409)
+  }
+  try {
+    const lines = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(sum_kopecks),0) AS sum FROM sales_lines WHERE store_uuid=? AND doc_id=?`).get(storeUuid, docId) as { n: number; sum: number }
+    if (Number(lines?.n || 0) > 0 && Math.round(amountRub * 100) !== Number(lines.sum || 0)) {
+      db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`).run('sale_amount_mismatch', `online sale ${fiscalId}: amount mismatch`, Date.now())
+      throw bad('Сумма чека не совпадает с фискальным документом', 409)
+    }
+  } catch (e) {
+    if (e && typeof e === 'object' && 'status' in e) throw e
+    // sales_lines может отсутствовать в старой БД — документ уже подтверждён.
+  }
+}
+
+export function applyOnlineSale(deviceId: number, input: SaleInput, opts: { strict?: boolean; storeUuid?: string } = {}): SaleResult {
   const card = verifyCardProof(input.cardToken)
   if (!card) throw bad('Недействительная или просроченная карта гостя', 400)
   const userId = card.userId
   allowSale(deviceId)
 
   // Фискальный номер уникален у кассы: тот же номер с другого терминала — попытка переиграть чек.
-  const dupOther = db.prepare(`SELECT device_id AS deviceId FROM receipts WHERE id LIKE ? AND device_id<>?`)
-    .get(`%:${input.fiscalId}`, deviceId) as { deviceId: number } | undefined
+  // F-28: точное сравнение по части после ':' без LIKE/wildcard (fiscalId может содержать _/%).
+  const dupOther = db.prepare(`SELECT device_id AS deviceId FROM receipts WHERE substr(id, instr(id, ':') + 1) = ? AND device_id<>? LIMIT 1`)
+    .get(String(input.fiscalId), deviceId) as { deviceId: number } | undefined
   if (dupOther) {
     db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`)
       .run('fiscal_duplicate', `fiscal ${input.fiscalId} уже применён на устройстве ${dupOther.deviceId}`, Date.now())
@@ -84,13 +114,32 @@ export function applyOnlineSale(deviceId: number, input: SaleInput): SaleResult 
   const user = db.prepare('SELECT cashback_balance, invited_by, card_id FROM users WHERE id=?').get(userId) as { cashback_balance: number; invited_by: number | null; card_id: string }
 
   let cupUnits = 0
+  const storeUuid = opts.storeUuid ? String(opts.storeUuid).trim() : ''
+  if (opts.strict && !storeUuid) throw bad('Для строгой проверки чека нужна точка', 400)
+  if (opts.strict) verifyStrictFiscal(storeUuid, String(input.fiscalId), Number(input.amountRub))
   for (const it of input.items) {
     let isCup = false
     if (it.productId) {
-      const row = db.prepare('SELECT counts_as_cup FROM products WHERE id=?').get(it.productId) as { counts_as_cup: number } | undefined
-      isCup = !!row?.counts_as_cup
+      // F-28/F-10: productId принимается только из привязки этой точки.
+      const row = storeUuid
+        ? db.prepare(`SELECT p.counts_as_cup AS countsAsCup FROM products p
+                       JOIN product_store_links l ON l.product_id=p.id
+                       WHERE p.id=? AND l.store_uuid=? AND l.enabled=1 LIMIT 1`).get(it.productId, storeUuid) as { countsAsCup: number } | undefined
+        : db.prepare('SELECT counts_as_cup AS countsAsCup FROM products WHERE id=?').get(it.productId) as { countsAsCup: number } | undefined
+      isCup = !!row?.countsAsCup
+      if (opts.strict && !row) {
+        db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`)
+          .run('sale_item_unverified', `online sale ${input.fiscalId}: product ${it.productId} is not linked to store`, Date.now())
+        throw bad('Состав чека не подтверждён: позиция не привязана к точке', 409)
+      }
     }
-    if (!isCup) {
+    if (opts.strict && !it.productId) {
+      db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`)
+        .run('sale_item_unverified', `online sale ${input.fiscalId}: item without productId`, Date.now())
+      throw bad('Состав чека не подтверждён: нет productId позиции', 409)
+    }
+    // Legacy fallback по названию оставляем только для старых APK без strict-режима.
+    if (!isCup && !opts.strict) {
       const n = it.name.toLowerCase()
       isCup = /латте|капуч|американо|раф|эспрессо|флэт|flat|cappuccino|latte|americano/.test(n)
         || (n.includes('кофе') && !n.includes('печень'))

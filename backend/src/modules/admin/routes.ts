@@ -299,7 +299,11 @@ const mediaUrl = z
 
 export const MANAGER_BLOCKED =
   // Full path (/api/admin/...) and Hono-stripped path (/stores, /devices/...) both blocked.
-  /\/(reset|wipe)(\/|$)|\/organizations(\/|$)|(?:^|\/)api\/admin\/(stores|devices)(\/|$)|^\/(stores|devices)(\/|$)|\/ai\/settings(\/|$)|\/vouchers\/grant-all(\/|$)|\/voucher-templates(\/|$)|\/milk-schemes(\/|$)|\/choice-schemes(\/|$)|\/volume-schemes(\/|$)|\/poster\/mail(\/|$)/
+  /\/(reset|wipe)(\/|$)|\/organizations(\/|$)|(?:^|\/)api\/admin\/(stores|devices|staff|app-users)(\/|$)|^\/(stores|devices|staff|app-users)(\/|$)|\/ai\/settings(\/|$)|\/vouchers\/grant-all(\/|$)|\/voucher-templates(\/|$)|\/milk-schemes(\/|$)|\/choice-schemes(\/|$)|\/volume-schemes(\/|$)|\/poster\/mail(\/|$)/
+
+/** Manager не читает staff/app-users по умолчанию (аудит F-04). */
+export const MANAGER_READ_BLOCKED =
+  /(?:^|\/)api\/admin\/(staff|app-users)(\/|$)|^\/(staff|app-users)(\/|$)/
 
 const adminAuth = createMiddleware(async (c, next) => {
   const role = resolveAdminRole(c.req.header('X-Admin-Token'))
@@ -313,7 +317,7 @@ const adminAuth = createMiddleware(async (c, next) => {
     throw bad('Read-only admin token', 403)
   }
   // manager = content + analytics: no reset/wipe, no organizations/stores/tills (enrolment), no AI key, no mass vouchers
-  if (role === 'manager' && c.req.method !== 'GET' && MANAGER_BLOCKED.test(c.req.path)) {
+  if (role === 'manager' && (MANAGER_READ_BLOCKED.test(c.req.path) || (c.req.method !== 'GET' && MANAGER_BLOCKED.test(c.req.path)))) {
     throw bad('Insufficient role', 403)
   }
   await next()
@@ -589,10 +593,10 @@ export const adminRoutes = new Hono()
       if (!org) throw bad('Organization not found', 404)
     }
     const r = db.prepare(`INSERT INTO stores(name, address, organization_id, open_time, close_time, lat, lng, hours_json,
-        photo_url, photo_full_url, entrance_hint, phone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+        photo_url, photo_full_url, entrance_hint, phone, timezone) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(p.name, p.address, p.organizationId ?? null, p.openTime ?? null, p.closeTime ?? null, p.lat ?? null, p.lng ?? null,
         p.hoursJson ? JSON.stringify(p.hoursJson) : null,
-        p.photoUrl ?? null, p.photoFullUrl ?? null, p.entranceHint ?? null, p.phone ?? null)
+        p.photoUrl ?? null, p.photoFullUrl ?? null, p.entranceHint ?? null, p.phone ?? null, config.defaultStoreTimezone)
     return c.json({ id: Number(r.lastInsertRowid) })
   })
 

@@ -25,6 +25,8 @@ export interface PdfOptions {
   /** Для типографии: вылеты 3 мм и метки реза. Без них — файл ровно в обрезной формат. */
   print: boolean;
   title: string;
+  /** F-21: сюда приходят предупреждения о недоступных картинках. */
+  onWarning?: (warning: string) => void;
 }
 
 export const BLEED = 3;
@@ -75,6 +77,7 @@ export async function sceneToPdf(scene: Scene, fb: FontBook, opts: PdfOptions): 
       return img;
     } catch (e) {
       console.warn("[poster] image failed", url, e);
+      opts.onWarning?.(`Фото не загрузилось в PDF: ${url}`);
       images.set(url, null);
       return null;
     }

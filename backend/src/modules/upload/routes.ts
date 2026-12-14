@@ -63,6 +63,14 @@ export function looksLikeVideo(buf: Buffer, mime: string): boolean {
   return false
 }
 
+/** F-22: magic bytes for declared image MIME; MIME from client is not trusted. */
+export function looksLikeImage(buf: Buffer, mime: string): boolean {
+  if (mime === 'image/jpeg') return buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  if (mime === 'image/png') return buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  if (mime === 'image/webp') return buf.length > 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP'
+  return false
+}
+
 const MAX_BODY = 20 * 1024 * 1024 + 64 * 1024
 
 function publicBase(): string {
@@ -90,6 +98,7 @@ export const uploadRoutes = new Hono()
     if (f.size > maxBytes) throw bad(isVideo ? 'Видео слишком большое (максимум 20 МБ)' : 'Фото слишком большое (максимум 2 МБ)', 400)
 
     const buf = Buffer.from(await f.arrayBuffer())
+    if (!isVideo && !looksLikeImage(buf, mime)) throw bad('Файл не похож на JPEG/PNG/WebP', 400)
     const base = publicBase()
     const idPrefix = `${Date.now()}-${randomBytes(8).toString('hex')}`
 

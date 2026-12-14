@@ -94,6 +94,14 @@ function hitDeviceRate(key: string, max: number, windowMs: number, label: string
   db.prepare('UPDATE rate_limits SET count=count+1 WHERE key=?').run(key)
 }
 
+/** Лимит клиентских операций по устройству/точке И по IP: заголовок устройства можно подменить. */
+function hitCustomerRate(c: { req: { header: (n: string) => string | undefined } }, prefix: string, deviceUuid: string | undefined, storeUuid: string | undefined, max: number, windowMs: number, label: string): void {
+  const devKey = `${prefix}:dev:${deviceUuid ?? storeUuid ?? 'any'}`
+  hitDeviceRate(devKey, max, windowMs, label)
+  const ip = clientIp(c)
+  if (ip) hitDeviceRate(`${prefix}:ip:${ip}`, max, windowMs, label)
+}
+
 /**
  * P0-02: лимит по самому номеру карты, а не только по терминалу.
  * Перебор кодов упирается в лимит даже при смене устройства/точки.
@@ -161,6 +169,14 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         ?? c.req.header('X-Evotor-Store-Uuid')
         ?? '').slice(0, 64)
       if (!storeUuid) throw bad('store_uuid_required', 400)
+      try {
+        const known = db.prepare('SELECT COUNT(*) AS n FROM evotor_stores').get() as { n: number } | undefined
+        if ((known?.n ?? 0) > 0 && !db.prepare('SELECT 1 FROM evotor_stores WHERE store_uuid=? LIMIT 1').get(storeUuid)) {
+          throw bad('unknown_store', 404)
+        }
+      } catch (e) {
+        if (e && typeof e === 'object' && 'status' in e) throw e
+      }
       const issued = issueQueueNumber({
         storeUuid,
         orderId: c.req.valid('json').orderId,
@@ -191,7 +207,8 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       if (!config.evotorProxyToken) throw bad('proxy_not_configured', 503)
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
-      const key = `resolve:${deviceUuid ?? storeUuid ?? 'any'}`
+      if (!storeUuid) throw bad('store_uuid_required', 400)
+      const key = `resolve:${deviceUuid ?? storeUuid}`
       const now = Date.now()
       const row = db.prepare('SELECT count, window_start FROM rate_limits WHERE key=?').get(key) as { count: number; window_start: number } | undefined
       if (!row || now - row.window_start > 60_000) {
@@ -239,7 +256,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
-      hitDeviceRate(`cust-lookup:${deviceUuid ?? storeUuid ?? 'any'}`, 120, 60_000, 'customer lookup')
+      hitCustomerRate(c, 'cust-lookup', deviceUuid, storeUuid, 120, 60_000, 'customer lookup')
       const phone = normalizePhoneRu(c.req.valid('json').phone)
       if (!phone) throw bad('Некорректный номер телефона', 400)
       const customer = customerByPhone(phone)
@@ -261,7 +278,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
-      hitDeviceRate(`cust-register:${deviceUuid ?? storeUuid ?? 'any'}`, 30, 60_000, 'customer register')
+      hitCustomerRate(c, 'cust-register', deviceUuid, storeUuid, 30, 60_000, 'customer register')
       const body = c.req.valid('json')
       const { customer, created } = registerByPhone({
         phone: body.phone,
@@ -289,15 +306,14 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
-      hitDeviceRate(`cust-suffix:${deviceUuid ?? storeUuid ?? 'any'}`, 30, 60_000, 'customer suffix')
+      hitCustomerRate(c, 'cust-suffix', deviceUuid, storeUuid, 30, 60_000, 'customer suffix')
       const suffix = c.req.valid('json').suffix
       const rows = findCustomersBySuffix(suffix, 21)
       const truncated = rows.length > 20
+      // F-05: кассе не отдаём nickname/registeredAt; только id и маску оператора+4 цифры.
       const matches = (truncated ? rows.slice(0, 20) : rows).map((m) => ({
         userId: m.userId,
         phoneHint: m.phoneHint,
-        nickname: m.nickname,
-        registeredAt: m.registeredAt,
       }))
       log.info('customer suffix lookup', {
         tail: `••${suffix.slice(-2)}`,
@@ -320,7 +336,8 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
-      hitDeviceRate(`cust-suffix-select:${deviceUuid ?? storeUuid ?? 'any'}`, 30, 60_000, 'customer suffix select')
+      hitCustomerRate(c, 'cust-suffix-select', deviceUuid, storeUuid, 30, 60_000, 'customer suffix select')
+      if (!storeUuid) throw bad('store_uuid_required', 400)
       const { suffix, userId } = c.req.valid('json')
       const phone = phoneByUserId(userId)
       if (!phone || phoneSuffix(phone) !== suffix) throw bad('customer_not_found', 404)
@@ -331,7 +348,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         log.warn(`customer suffix select: ${loyalty.error}`, { user: userId, dev: shortId(deviceUuid) })
         return c.json(loyalty, 404)
       }
-      log.info('customer suffix select', { user: userId, dev: shortId(deviceUuid) })
+      log.info('customer suffix select', { user: userId, dev: shortId(deviceUuid), store: shortId(storeUuid) })
       return c.json({ ok: true, profile, loyalty })
     })
   /**
@@ -610,14 +627,16 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     // storeUuid в ответе — значение клиента; storeUuidResolved показывает, по какой точке
     // реально считались UUID (появляется только если номера магазина и uuid не совпали буквально).
     const sameStore = cfg.storeUuid.toLowerCase() === storeUuid.toLowerCase()
-    if (!sameStore) return c.json({ ...cfg, storeUuid, storeUuidResolved: cfg.storeUuid })
+    const out = sameStore ? cfg : { ...cfg, storeUuid, storeUuidResolved: cfg.storeUuid }
+    // configHash — аддитивное поле нового контракта; старый APK/фикстуры не получают лишний ключ.
+    if (c.req.header('X-Contract-Version') !== '2') delete (out as { configHash?: string }).configHash
 
     if (cfg.configErrors.length) {
       log.warn('product configuration incomplete', {
         product: productId, store: shortId(storeUuid), errors: cfg.configErrors.join(','),
       })
     }
-    return c.json(cfg)
+    return c.json(out)
   })
 
   .get('/catalog',
@@ -1139,7 +1158,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     })).min(1).max(50),
   })), (c) => {
     const deviceId = c.get('deviceId')
-    const result = applyOnlineSale(deviceId, c.req.valid('json'))
+    const result = applyOnlineSale(deviceId, c.req.valid('json'), { strict: c.req.header('X-Contract-Version') === '2', storeUuid: c.req.header('X-Evotor-Store-Uuid') ?? undefined })
     return c.json(result)
   })
 

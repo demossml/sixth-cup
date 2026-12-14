@@ -72,9 +72,9 @@ export function ensureShowcaseForEvotorStore(
   const org = organizationId ?? (
     (db.prepare('SELECT id FROM organizations ORDER BY id LIMIT 1').get() as { id: number } | undefined)?.id ?? null
   )
-  const r = db.prepare(`INSERT INTO stores(name, address, organization_id, evotor_name, evotor_address)
-      VALUES(?,?,?,?,?)`)
-    .run(row.name || `Точка ${uuid.slice(0, 6)}`, row.address || '', org, row.name ?? null, row.address ?? null)
+  const r = db.prepare(`INSERT INTO stores(name, address, organization_id, evotor_name, evotor_address, timezone)
+      VALUES(?,?,?,?,?,?)`)
+    .run(row.name || `Точка ${uuid.slice(0, 6)}`, row.address || '', org, row.name ?? null, row.address ?? null, 'Europe/Kaliningrad')
   const storeId = Number(r.lastInsertRowid)
   linkStore(db, storeId, uuid)
   return { storeId, created: true }

@@ -269,7 +269,8 @@ export function applyPaymentResult(db: Db, payment: YkPayment): ApplyResult {
 
   // Уже применён: статусы не дублируем (webhook и сверка могут прийти несколько раз).
   const orderPaid = String(orderRow.payment_status ?? '') === 'paid'
-  const amountOk = paidRub == null || paidRub === expected
+  // F-12: отсутствие/битая сумма — не совпадение, а отказ до ручного разбора.
+  const amountOk = paidRub != null && paidRub === expected
 
   if (!amountOk) {
     console.warn(`[payments] amount mismatch order=${orderId} payment=${paymentId} expected=${expected} paid=${paidRub}`)

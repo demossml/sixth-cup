@@ -40,8 +40,9 @@ export async function buildPdfs(ws: Workspace, docs: Doc[], fb: FontBook, print:
     const n = used.get(file) ?? 0;
     used.set(file, n + 1);
     if (n) file = file.replace(/\.pdf$/, ` (${n + 1}).pdf`);
-    const bytes = await sceneToPdf(scene, fb, { print, title: doc.name });
-    out.push({ doc, file, bytes, hash: fingerprint(ws, doc), warnings: scene.warnings });
+    const pdfWarnings: string[] = [];
+    const bytes = await sceneToPdf(scene, fb, { print, title: doc.name, onWarning: (w) => pdfWarnings.push(w) });
+    out.push({ doc, file, bytes, hash: fingerprint(ws, doc), warnings: [...new Set([...scene.warnings, ...pdfWarnings])] });
   }
   return out;
 }

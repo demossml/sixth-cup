@@ -74,6 +74,19 @@ describe('manager role boundaries', () => {
     const r = await call('mgr', 'POST', '/products', { name: 'Тест', price: 100 })
     expect(r.status).toBe(200)
   })
+  it('manager cannot read or mutate staff/app-users (F-04)', async () => {
+    for (const [method, path, body] of [
+      ['GET', '/app-users'], ['GET', '/app-users/1'], ['POST', '/app-users', { login: 'x1', password: 'password123', role: 'owner' }],
+      ['PATCH', '/app-users/1', { role: 'owner' }],
+      ['GET', '/staff'], ['POST', '/staff', { name: 'X', role: 'Кассир' }], ['DELETE', '/staff/1'],
+      ['PUT', '/staff/schedule', {}], ['POST', '/staff/wish-rules', {}], ['PUT', '/staff/wishes/1', {}],
+    ] as const) {
+      const r = await call('mgr', method, path, body as any)
+      expect(r.status, `${method} ${path}`).toBe(403)
+    }
+    expect((await call('own', 'GET', '/app-users')).status).toBe(200)
+    expect((await call('own', 'GET', '/staff')).status).toBe(200)
+  })
 })
 
 describe('phone access', () => {

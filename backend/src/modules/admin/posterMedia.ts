@@ -324,10 +324,49 @@ export async function cropPosterMedia(id: string, crop: Partial<PosterCrop>, slo
   return { ...asset, effectiveDpi: r.effectiveDpi, quality: r.quality, upscaled: r.upscaled, warnings: [...previousWarnings, ...r.warnings] }
 }
 
+function collectAssetRefs(value: unknown, out: string[]): void {
+  if (!value) return
+  if (Array.isArray(value)) {
+    for (const v of value) collectAssetRefs(v, out)
+    return
+  }
+  if (typeof value === 'object') {
+    const o = value as Record<string, unknown>
+    if (typeof o.assetId === 'string' && o.assetId) out.push(o.assetId)
+    for (const v of Object.values(o)) collectAssetRefs(v, out)
+  }
+}
+
+/** F-20: не удаляем медиа, пока на него ссылается workspace или история отправок. */
 export function deletePosterMedia(id: string) {
   ensure()
   const row = rowOf(id)
   if (!row) throw new Error('not_found')
+  const refs: string[] = []
+  const wsRow = db.prepare('SELECT json FROM poster_workspace WHERE id=1').get() as { json: string } | undefined
+  if (wsRow) {
+    try {
+      const ws = JSON.parse(wsRow.json) as { groups?: unknown[]; documents?: unknown[] }
+      // Фото лежат в общих groups, а не внутри documents; проверяем весь workspace.
+      const before = refs.length
+      collectAssetRefs(ws, refs)
+      if (refs.length > before) {
+        refs.splice(before, refs.length - before, 'workspace')
+      }
+    } catch {
+      // Битый workspace нельзя трактовать как «ссылок нет»: безопаснее запретить удаление.
+      throw Object.assign(new Error('referenced'), { code: 'referenced', refs: ['workspace:unreadable'] })
+    }
+  }
+  try {
+    const rows = db.prepare('SELECT send_id, json FROM poster_send_details').all() as { send_id: string; json: string }[]
+    for (const r of rows) {
+      if (r.json.includes(id)) refs.push(`send:${r.send_id}`)
+    }
+  } catch { /* таблицы истории может не быть */ }
+  if (refs.length) {
+    throw Object.assign(new Error('referenced'), { code: 'referenced', refs: [...new Set(refs)].slice(0, 20) })
+  }
   db.prepare('DELETE FROM poster_media WHERE id=?').run(id)
   return { ok: true }
 }

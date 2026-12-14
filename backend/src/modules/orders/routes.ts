@@ -140,6 +140,8 @@ function ownedOrder(id: string, userId: number) {
  */
 orderGuestRoutes.post('/quote', zValidator('json', quoteSchema), async (c) => {
   ensurePreorderTables(dbOf(c))
+  const strict = c.req.header('X-Contract-Version') === '2' || String((c.req.valid('json') as { contractVersion?: unknown }).contractVersion ?? '') === '2'
+
   const userId = c.get('userId')
   // Расчёт корзины — самый частый вызов PWA; ограничиваем, чтобы им нельзя было нагрузить БД (P2-9).
   if (!allowRequest(`quote:${userId}`, 120, 60_000)) throw bad('Слишком много запросов. Попробуйте позже.', 429)
@@ -154,6 +156,7 @@ orderGuestRoutes.post('/quote', zValidator('json', quoteSchema), async (c) => {
       storeId: Number(body.storeId),
       items: body.items ?? [],
       benefit: body.benefit ?? null,
+      strict,
     })
     return c.json(q)
   } catch (e) {
@@ -164,8 +167,11 @@ orderGuestRoutes.post('/quote', zValidator('json', quoteSchema), async (c) => {
 
 orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
   ensurePreorderTables(dbOf(c))
+  const strict = c.req.header('X-Contract-Version') === '2' || String((c.req.valid('json') as { contractVersion?: unknown }).contractVersion ?? '') === '2'
+
   const userId = c.get('userId')
   const body = c.req.valid('json') as unknown as CreateOrderBody
+  let pendingReservationId: string | null = null
   try {
     // Idempotency-Key проверяем ДО активного заказа: retry того же запроса должен получить свой заказ,
     // а не 409 «у вас уже есть активный заказ».
@@ -207,6 +213,7 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         storeId: Number(body.storeId),
         items: body.items ?? [],
         benefit: quote.benefit ? { kind: quote.benefit.kind, voucherId: quote.benefit.voucherId ?? null } : null,
+        strict,
       })
       // H-02: сверяем расчёт целиком, а не только сумму позиций.
       // Иначе подмеченный ранее quote с бо́льшим бонусом проходил при изменившейся скидке.
@@ -223,10 +230,11 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         benefitJson = JSON.stringify(quote.benefit)
         quoteTotal = quote.total
         reservationId = reserveForOrder(dbOf(c), { userId, storeId: Number(body.storeId), benefit: quote.benefit, total: quote.total })
+        pendingReservationId = reservationId
       }
     }
     // Idempotency-Key уже прочитан выше: повторная отправка не создаст второй заказ.
-    const { order, qrPayload } = createDraftOrder(dbOf(c), body, { guestUserId: userId, secret: secretOf(), idempotencyKey })
+    const { order, qrPayload } = createDraftOrder(dbOf(c), body, { guestUserId: userId, secret: secretOf(), idempotencyKey, strict })
     if (body.paymentChannel) {
       // Колонка из миграции 090; в старой БД просто не пишем — заказ не должен падать.
       try {
@@ -237,9 +245,11 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
       db.prepare('UPDATE preorders SET benefit_json=?, reservation_id=?, quote_total=?, quoted_at=? WHERE id=?')
         .run(benefitJson, reservationId, quoteTotal, Math.floor(Date.now() / 1000), order.id)
     }
+    pendingReservationId = null
     const fresh = getOrder(dbOf(c), order.id)!
     return c.json({ ok: true, order: fresh, qrPayload })
   } catch (e) {
+    if (pendingReservationId) releaseReservation(dbOf(c), pendingReservationId)
     const err = e as { code?: string; message?: string }
     const code = err.code || 'error'
     return c.json({ ok: false, error: code, message: err.message || code }, 400)

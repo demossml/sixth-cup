@@ -14,7 +14,7 @@ type Tx = Record<string, unknown>
 
 type ScClaim = {
   v: number
-  c: string
+  c?: string
   q?: number
   op?: string
   free?: number
@@ -181,7 +181,9 @@ function queueRefOf(sc: Record<string, unknown>): { ord?: string; qn?: string } 
 function getSc(doc: Record<string, unknown>): ScClaim | null {
   const raw = extractScRaw(doc.extras)
   const sc = typeof raw === 'string' ? (() => { try { return JSON.parse(raw) } catch { return null } })() : obj(raw)
-  if (!sc || typeof sc.v !== 'number' || sc.v < 2 || typeof sc.c !== 'string') return null
+  const hasCard = typeof sc?.c === 'string' && sc.c.trim().length > 0
+  const hasPreorder = typeof sc?.preorder === 'string' && sc.preorder.trim().length > 0
+  if (!sc || typeof sc.v !== 'number' || sc.v < 2 || (!hasCard && !hasPreorder)) return null
   // Trim/normalize: пустые значения отбрасываем совсем, чтобы не тащить мусор в логи.
   const out = { ...(sc as unknown as ScClaim) }
   const ref = queueRefOf(sc)
@@ -210,32 +212,48 @@ export function looksLikeOrderId(value: unknown): boolean {
  * и мог списать чужой бонус. Поэтому fallback на `ord` только если значение похоже на uuid
  * И такой заказ реально существует; в этом случае пишем предупреждение об устаревшем поле.
  */
+function localStoreIdForEvotor(db: Database.Database, storeUuid?: string | null): number | null {
+  if (!storeUuid) return null
+  try {
+    const row = db.prepare('SELECT local_store_id AS id FROM evotor_stores WHERE store_uuid=? LIMIT 1').get(storeUuid) as { id: number } | undefined
+    return row?.id ?? null
+  } catch {
+    return null
+  }
+}
+
 export function resolvePreorderId(
   db: Database.Database,
   sc: { preorder?: unknown; ord?: unknown },
+  storeUuid?: string | null,
 ): { orderId: string | null; legacy: boolean } {
   const canon = typeof sc.preorder === 'string' ? sc.preorder.trim() : ''
-  const exists = (id: string): boolean => {
+  const localStoreId = localStoreIdForEvotor(db, storeUuid)
+  const valid = (id: string): boolean => {
     try {
-      return Boolean(db.prepare('SELECT 1 FROM preorders WHERE id=?').get(id))
+      const row = db.prepare('SELECT store_id, status FROM preorders WHERE id=?').get(id) as { store_id: number; status: string } | undefined
+      if (!row) return false
+      if (storeUuid) {
+        if (localStoreId == null || Number(row.store_id) !== localStoreId) {
+          log.warn('sc.preorder: store mismatch', { preorder: id.slice(0, 12) })
+          return false
+        }
+      }
+      return ['accepted', 'cooking', 'ready'].includes(String(row.status))
     } catch {
       return false
     }
   }
-  if (canon && exists(canon)) return { orderId: canon, legacy: false }
+  if (canon && valid(canon)) return { orderId: canon, legacy: false }
   if (canon) {
-    // Касса прислала не наш заказ — не списываем ничего и оставляем след.
-    log.warn('sc.preorder: order not found', { preorder: canon.slice(0, 12) })
+    log.warn('sc.preorder: order not found or invalid', { preorder: canon.slice(0, 12) })
     return { orderId: null, legacy: false }
   }
   const ord = typeof sc.ord === 'string' ? sc.ord.trim() : ''
-  if (ord && looksLikeOrderId(ord) && exists(ord)) {
-    log.warn('sc.ord with preorder id: legacy field, касса должна писать sc.preorder', {
-      ord: ord.slice(0, 12),
-    })
+  if (ord && looksLikeOrderId(ord) && valid(ord)) {
+    log.warn('sc.ord with preorder id: legacy field, касса должна писать sc.preorder', { ord: ord.slice(0, 12) })
     return { orderId: ord, legacy: true }
   }
-  // id очереди (короткий/несуществующий) — это не заказ, льгот нет.
   return { orderId: null, legacy: false }
 }
 
@@ -246,13 +264,17 @@ export function resolvePreorderId(
 function preorderBenefitOf(
   db: Database.Database,
   orderId: string | null | undefined,
+  storeUuid?: string | null,
 ): { reservationId: string; free: number; cb: number; voucherId: number } | null {
   if (!orderId) return null
   try {
     const row = db
-      .prepare('SELECT reservation_id, benefit_json FROM preorders WHERE id=?')
-      .get(String(orderId)) as { reservation_id: string | null; benefit_json: string | null } | undefined
+      .prepare('SELECT reservation_id, benefit_json, store_id, status FROM preorders WHERE id=?')
+      .get(String(orderId)) as { reservation_id: string | null; benefit_json: string | null; store_id: number; status: string } | undefined
     if (!row?.reservation_id) return null
+    if (!['accepted', 'cooking', 'ready'].includes(String(row.status))) return null
+    const localStoreId = localStoreIdForEvotor(db, storeUuid)
+    if (storeUuid && (localStoreId == null || Number(row.store_id) !== localStoreId)) return null
     let kind = ''
     let amountRub = 0
     let voucherId = 0
@@ -314,12 +336,32 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   // Номер очереди привязываем до проверки карты: связь чека с номером не должна зависеть
   // от того, распознана карта или нет (ошибка bind влияет только на лог).
   bindQueueRef(sc, doc, docId)
+  const preorderRef = resolvePreorderId(db, sc, storeUuid)
 
-  const rawCard = sc.c.trim()
+  const rawCard = typeof sc.c === 'string' ? sc.c.trim() : ''
   let user: { id: number; card_id: string; card_code: string; cashback_balance: number; invited_by: number | null } | undefined
 
-  // Preferred path: signed server token. The server, not the terminal, remains the source of truth.
-  if (rawCard.includes('.')) {
+  // F-01: предзаказ без карты. Сервер сам находит владельца заказа по card_id/guest_user_id,
+  // поэтому связь/льгота не теряется, если касса не сканировала карту.
+  if (!rawCard) {
+    if (!preorderRef.orderId) {
+      db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`)
+        .run('preorder_invalid', `SELL ${docId}: sc without card and without valid preorder`, Date.now())
+      return { processed: false, reason: 'preorder required' }
+    }
+    const pre = db.prepare('SELECT card_id, guest_user_id FROM preorders WHERE id=?').get(preorderRef.orderId) as
+      | { card_id: string | null; guest_user_id: number | null }
+      | undefined
+    if (pre?.card_id) {
+      user = db.prepare('SELECT id, card_id, card_code, cashback_balance, invited_by FROM users WHERE card_id=?').get(pre.card_id) as typeof user
+    } else if (pre?.guest_user_id != null) {
+      user = db.prepare('SELECT id, card_id, card_code, cashback_balance, invited_by FROM users WHERE id=?').get(pre.guest_user_id) as typeof user
+    }
+    if (!user) {
+      log.info('preorder only without loyalty user', { preorder: preorderRef.orderId.slice(0, 12), doc: docId.slice(0, 8) })
+      return { processed: true, reason: 'preorder_only' }
+    }
+  } else if (rawCard.includes('.')) {
     const card = verifyServerToken(rawCard)
     if (!card || card.t !== 'c' || card.ver !== 2 || typeof card.id !== 'string') {
       db.prepare(`INSERT INTO disputes(kind,details,created_at) VALUES(?,?,?)`)
@@ -382,15 +424,23 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   const isToken = rawCard.includes('.')
   // Предзаказ: бонус выбран гостем в PWA, резерв уже создан сервером и привязан к заказу.
   // Касса передаёт id заказа в sc.preorder (канон). `sc.ord` — id очереди, не заказ.
-  const orderBenefit = preorderBenefitOf(db, resolvePreorderId(db, sc).orderId)
-  const claimedFree = orderBenefit ? orderBenefit.free : Math.max(0, Math.floor(number(sc.free)))
-  const claimedCb = orderBenefit ? orderBenefit.cb : Math.max(0, Math.floor(number(sc.cb)))
+  const orderBenefit = preorderBenefitOf(db, preorderRef.orderId, storeUuid)
+  const bonusMode = config.loyaltyBonusMode
+  // F-08: в bonus-режиме бесплатные чашки отключены на всех слоях.
+  let claimedFree = bonusMode ? 0 : (orderBenefit ? orderBenefit.free : Math.max(0, Math.floor(number(sc.free))))
+  let claimedCb = orderBenefit ? orderBenefit.cb : Math.max(0, Math.floor(number(sc.cb)))
   // Benefits are only honoured for a signed QR with a server-issued reservation (sc.op or заказ).
+  const claimedQ = typeof sc.q === 'number' && Number.isInteger(sc.q) ? sc.q : null
+  const sequenceMatches = claimedQ == null || claimedQ > Number(state.seq || 0)
   const reservationOp = orderBenefit?.reservationId ?? sc.op
-  const reserved = isToken
+  const trustedReservation = sequenceMatches && (isToken || Boolean(orderBenefit?.reservationId))
+  const reserved = trustedReservation
     ? consumeReservation(db, reservationOp, user.card_id, storeUuid, docId)
     : { free: 0, cb: 0, voucherIds: [] as number[] }
-  const appliedFree = Math.min(reserved.free, claimedFree, freeAvail, cups)
+  let appliedFree = Math.min(reserved.free, claimedFree, freeAvail, cups)
+  // F-15: конфликт free+cb решаем только если подарок реально применяется; иначе cb не теряем.
+  const freeCbConflict = appliedFree > 0 && claimedCb > 0
+  if (freeCbConflict) claimedCb = 0
   /**
    * BONUS-LOYALTY (вариант B):
    *  • BONUS_SPEND — кэшбэк можно списать после успешной идентификации (QR, код или телефон),
@@ -398,11 +448,10 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
    *  • в старом контуре (флаг выключен) — только по резерву подписанного QR, как раньше.
    * Дальше касса не может повлиять на сумму: всё режется здесь.
    */
-  const bonusMode = config.loyaltyBonusMode
   const spendCapKopecks = bonusMode
     ? Math.min(user.cashback_balance, amount)
     : Math.min(reserved.cb, user.cashback_balance, amount)
-  const appliedCb = Math.min(claimedCb, spendCapKopecks)
+  let appliedCb = Math.min(claimedCb, spendCapKopecks)
   // Процент начисления: individual → global. База — деньги, реально оплаченные после бонусов.
   const earnBps = effectiveEarnBps(db, user.id)
   /**
@@ -413,7 +462,6 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
    * получил процент почти со всей суммы заново.
    */
   const earn = bonusMode && appliedCb === 0 ? earnKopecks(amount, earnBps) : 0
-  const sequenceMatches = true
   const paidCups = Math.max(0, cups - appliedFree)
   const now = Date.now()
   const cardId = user.card_id
@@ -423,12 +471,18 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   const vDispute = (kind: string, details: unknown) =>
     db.prepare(`INSERT INTO disputes(kind,user_id,receipt_id,details,created_at) VALUES(?,?,?,?,?)`)
       .run(kind, user.id, docId, JSON.stringify(details), now)
+  if (!sequenceMatches) {
+    vDispute('stale_receipt_sequence', { claimed: claimedQ, current: state.seq })
+    appliedFree = 0
+    appliedCb = 0
+  }
+  if (freeCbConflict) vDispute('benefit_conflict', { claimedFree, claimedCb, reason: 'free_and_cashback' })
   let redeemedVoucher: number | null = null
 
   db.transaction(() => {
     // D-11: ваучер гасится только по подписанному QR и только если его действительно выдавали кассе.
     if (claimedVoucher > 0) {
-      if (!isToken || !reserved.voucherIds.includes(claimedVoucher)) {
+      if ((!isToken && !orderBenefit) || !reserved.voucherIds.includes(claimedVoucher)) {
         vDispute('voucher_invalid', { voucherId: claimedVoucher, reason: isToken ? 'not_in_reservation' : 'numeric_code' })
       } else {
         const r = db.prepare(

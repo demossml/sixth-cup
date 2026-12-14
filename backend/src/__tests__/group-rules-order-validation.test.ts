@@ -93,4 +93,14 @@ describe('лимиты групп в заказе', () => {
     expect(res.modifiers).toHaveLength(2)
     expect(res.warnings.filter((w) => w.startsWith('group_min_not_met'))).toEqual([])
   })
+
+  it('F-09: строгий контракт требует minSelect', async () => {
+    const coffeeCat = await mkCategory({ name: `Кофе-strict-${T}` })
+    const sugarCat = await mkCategory({ name: `Сахар-strict-${T}`, selectionMode: 'single', minSelect: 1 })
+    const drink = await mkProduct('Флэт-strict', 200, coffeeCat)
+    await mkProduct('С сахаром-strict', 0, sugarCat)
+    await mkProduct('Без сахара-strict', 0, sugarCat)
+    await adm('POST', `/products/${drink}/addon-categories`, { categories: [sugarCat] })
+    expect(() => resolveItemModifiers(db, drink, 200, [], true)).toThrowError(/минимум 1/)
+  })
 })

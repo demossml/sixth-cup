@@ -201,14 +201,19 @@ function parseVoucherIds(raw: unknown): number[] {
  */
 export function consumeReservation(conn: typeof db, opId: string | null | undefined, cardId: string, docStore: string, docId: string, now = Date.now()): ConsumedBenefits {
   if (!opId) return { free: 0, cb: 0, voucherIds: [] }
-  const row = conn.prepare(`SELECT status, benefit_free, benefit_cb, benefit_voucher_ids, doc_store, doc_id FROM loyalty_reservations WHERE id=? AND card_id=?`)
+  const row = conn.prepare(`SELECT status, benefit_free, benefit_cb, benefit_voucher_ids, store_uuid, doc_store, doc_id FROM loyalty_reservations WHERE id=? AND card_id=?`)
     .get(opId, cardId) as
     | {
         status: string; benefit_free: number; benefit_cb: number; benefit_voucher_ids: string | null
-        doc_store: string | null; doc_id: string | null
+        store_uuid: string | null; doc_store: string | null; doc_id: string | null
       }
     | undefined
   if (!row) return { free: 0, cb: 0, voucherIds: [] }
+  // F-14: резерв, привязанный к точке, нельзя потребить чеком другой точки.
+  if (row.store_uuid && docStore && row.store_uuid !== docStore) {
+    log.warn('loyalty reservation store mismatch', { res: shortId(opId, 6), store: shortId(docStore, 6) })
+    return { free: 0, cb: 0, voucherIds: [] }
+  }
   // Повторная обработка того же чека (retry после сбоя транзакции): резерв уже помечен этим
   // документом — возвращаем те же льготы, иначе гость теряет бесплатную чашку при повторе.
   if (row.status === 'CONSUMED' && row.doc_store === docStore && row.doc_id === docId) {

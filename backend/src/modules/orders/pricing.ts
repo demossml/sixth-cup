@@ -125,6 +125,7 @@ function allowedOptions(db: Db, productId: number): {
   choices: Map<number, { label: string }>
   /** Лимиты секций допов из групп каталога: `groupKey → { maxSelect, minSelect }`. */
   sections: Map<string, { maxSelect: number; minSelect: number }>
+  milkRequired: boolean
 } {
   const addons = new Map<number, CatalogTopping>()
   const sections = new Map<string, { maxSelect: number; minSelect: number }>()
@@ -148,6 +149,7 @@ function allowedOptions(db: Db, productId: number): {
     visible: effectiveVisibleGroups(db as Database.Database, productId),
     channel: 'order',
   })
+  const milkRequired = Boolean(resolvedMilk.required) && resolvedMilk.options.length > 0
   // Обязательный выбор (корица) — отдельная схема без цен. Его id НЕЛЬЗЯ путать с id добавок:
   // именно эта путаница накручивала 40–50 ₽ за «С корицей» (аудит PWA 15.11.2026).
   const choices = new Map<number, { label: string }>()
@@ -162,7 +164,7 @@ function allowedOptions(db: Db, productId: number): {
     const price = v.isFree ? 0 : productPrice(db, v.productId)
     milk.set(Number(v.id), { label: String(v.label), priceRub: price, productId: v.productId })
   }
-  return { addons, milk, choices, sections }
+  return { addons, milk, choices, sections, milkRequired }
 }
 
 function productPrice(db: Db, productId: number | null): number {
@@ -192,8 +194,9 @@ export function resolveItemModifiers(
   skuProductId: number,
   basePrice: number,
   modifiers: ModifierInLike[] = [],
+  strict = false,
 ): ResolvedItem {
-  const { addons, milk, choices, sections } = allowedOptions(db, skuProductId)
+  const { addons, milk, choices, sections, milkRequired } = allowedOptions(db, skuProductId)
   const out: ResolvedModifier[] = []
   const warnings: string[] = []
   const counts = new Map<string, number>()
@@ -203,6 +206,7 @@ export function resolveItemModifiers(
   const singleGroups = singleSelectAddonGroups(db)
   let unitPrice = Number(basePrice) || 0
   let choiceTaken = false
+  let milkTaken = 0
 
   const pushChoice = (id: string) => {
     const c = choices.get(Number(id))
@@ -228,6 +232,8 @@ export function resolveItemModifiers(
     if (group === 'milk') {
       const v = milk.get(Number(id))
       if (!v) throw new ModifierError('modifier_not_allowed', `Молоко недоступно для этой позиции: ${id}`)
+      milkTaken += 1
+      if (strict && milkTaken > 1) throw new ModifierError('milk_limit', 'Можно выбрать только один вариант молока')
       unitPrice += v.priceRub
       out.push({
         groupKey: 'milk',
@@ -297,12 +303,20 @@ export function resolveItemModifiers(
     })
   }
 
-  // Минимум по секции пока только предупреждаем: старый APK может не присылать обязательный выбор,
-  // и жёсткий отказ сломал бы продажи на точке. Жёсткая проверка — после релиза APK.
+  if (strict && milkRequired && milkTaken === 0) {
+    throw new ModifierError('milk_required', 'Выберите молоко для этой позиции')
+  }
+  if (strict && choices.size > 0 && !choiceTaken) {
+    throw new ModifierError('choice_required', 'Выберите обязательный вариант')
+  }
+  // Минимум по секции: старым клиентам оставляем warning, новому контракту — отказ.
   for (const [key, rule] of sections) {
     if (rule.minSelect <= 0) continue
     const picked = sectionPicks.get(key)?.size ?? 0
-    if (picked < rule.minSelect) warnings.push(`group_min_not_met:${key}`)
+    if (picked < rule.minSelect) {
+      if (strict) throw new ModifierError('group_min_not_met', `В группе «${key}» нужно выбрать минимум ${rule.minSelect}`)
+      warnings.push(`group_min_not_met:${key}`)
+    }
   }
 
   return { modifiers: out, unitPrice, warnings }

@@ -110,6 +110,9 @@ export type CustomerSuffixMatch = {
 /**
  * Клиенты, чей телефон оканчивается на 4 цифры. Только чтение.
  *
+ * Политика F-05: карта лояльности глобальная для сети, поэтому поиск не режется store;
+ * защита — rate limit по IP/устройству/точке и минимальный ответ без полного телефона/карты.
+ *
  * Хвост берём от цифр (`PHONE_SUFFIX_SQL`): на строке `+7 (916) 123-45-67` сырой
  * `substr(phone,-4)` дал бы `5-67`. Отсекаем только `guest:<hex>`; индекс — миграция 106.
  */
@@ -183,42 +186,45 @@ export function registerByPhone(input: {
   if (!phone) throw bad('Некорректный номер телефона', 400)
   if (isGuestPhone(phone)) throw bad('Некорректный номер телефона', 400)
 
-  const existing = db
-    .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE phone=?')
-    .get(phone) as UserRow | undefined
+  const run = db.transaction((): RegisterResult => {
+    const existing = db
+      .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE phone=?')
+      .get(phone) as UserRow | undefined
 
-  if (existing) {
-    // Повторная регистрация: обновляем согласие (актуальная версия), карту не пересоздаём.
-    if (existing.pd_consent_version !== version || existing.pd_consent_at == null) {
-      db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?').run(Date.now(), version, existing.id)
+    if (existing) {
+      // Повторная регистрация: обновляем согласие (актуальная версия), карту не пересоздаём.
+      if (existing.pd_consent_version !== version || existing.pd_consent_at == null) {
+        db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?').run(Date.now(), version, existing.id)
+      }
+      return { customer: viewOf(existing), created: false }
     }
-    return { customer: viewOf(existing), created: false }
-  }
 
-  // Легаси-строка того же номера в другом формате: не создаём дубль.
-  const legacy = findUserByNormalizedPhone(phone)
-  if (legacy) {
+    // Легаси-строка того же номера в другом формате: не создаём дубль.
+    const legacy = findUserByNormalizedPhone(phone)
+    if (legacy) {
+      if (!legacy.unique) {
+        throw bad('Найдено несколько карт с этим телефоном — обратитесь к администратору', 409)
+      }
+      const now = Date.now()
+      if (legacy.user.phone !== phone) {
+        db.prepare('UPDATE users SET phone=?, pd_consent_at=?, pd_consent_version=? WHERE id=?')
+          .run(phone, now, version, legacy.user.id)
+        legacy.user.phone = phone
+        legacy.user.pd_consent_at = now
+        legacy.user.pd_consent_version = version
+        log.info('customer phone normalized', { user: legacy.user.id })
+      } else if (legacy.user.pd_consent_version !== version || legacy.user.pd_consent_at == null) {
+        db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?')
+          .run(now, version, legacy.user.id)
+        legacy.user.pd_consent_at = now
+        legacy.user.pd_consent_version = version
+      }
+      return { customer: viewOf(legacy.user), created: false }
+    }
+
     const now = Date.now()
-    if (legacy.unique && legacy.user.phone !== phone) {
-      db.prepare('UPDATE users SET phone=?, pd_consent_at=?, pd_consent_version=? WHERE id=?')
-        .run(phone, now, version, legacy.user.id)
-      legacy.user.phone = phone
-      legacy.user.pd_consent_at = now
-      legacy.user.pd_consent_version = version
-      log.info('customer phone normalized', { user: legacy.user.id })
-    } else if (legacy.user.pd_consent_version !== version || legacy.user.pd_consent_at == null) {
-      db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?')
-        .run(now, version, legacy.user.id)
-      legacy.user.pd_consent_at = now
-      legacy.user.pd_consent_version = version
-    }
-    return { customer: viewOf(legacy.user), created: false }
-  }
-
-  const now = Date.now()
-  const nickname = nicknameFromPhone(phone)
-  const inviteCode = randomBytes(6).toString('base64url').slice(0, 10).toUpperCase()
-  const created = db.transaction(() => {
+    const nickname = nicknameFromPhone(phone)
+    const inviteCode = randomBytes(6).toString('base64url').slice(0, 10).toUpperCase()
     const r = db
       .prepare(
         `INSERT INTO users(phone, nickname, invite_code, invited_by, created_at,
@@ -228,14 +234,32 @@ export function registerByPhone(input: {
       .run(phone, nickname, inviteCode, now, now, version, now)
     const id = Number(r.lastInsertRowid)
     ensureCard(id)
-    return id
-  })()
-  const user = db
-    .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE id=?')
-    .get(created) as UserRow
-  // В лог — только id и маска: телефон в журнал не пишем.
-  log.info('customer registered by phone', { user: created, masked: maskPhone(phone), source: input.source ?? 'device' })
-  return { customer: viewOf(user), created: true }
+    const user = db
+      .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE id=?')
+      .get(id) as UserRow
+    // В лог — только id и маска: телефон в журнал не пишем.
+    log.info('customer registered by phone', { user: id, masked: maskPhone(phone), source: input.source ?? 'device' })
+    return { customer: viewOf(user), created: true }
+  })
+  try {
+    return run()
+  } catch (e) {
+    // Гонка двух регистраций: unique-индекс по phone сработал после проверки.
+    if (String((e as { code?: string })?.code ?? '').startsWith('SQLITE_CONSTRAINT')) {
+      const existing = db
+        .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE phone=?')
+        .get(phone) as UserRow | undefined
+      if (existing) {
+        if (existing.pd_consent_version !== version || existing.pd_consent_at == null) {
+          db.prepare('UPDATE users SET pd_consent_at=?, pd_consent_version=? WHERE id=?').run(Date.now(), version, existing.id)
+          existing.pd_consent_at = Date.now()
+          existing.pd_consent_version = version
+        }
+        return { customer: viewOf(existing), created: false }
+      }
+    }
+    throw e
+  }
 }
 
 /** Движения бонусов для гостя — для истории PWA и админки. */
