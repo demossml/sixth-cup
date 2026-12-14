@@ -22,11 +22,18 @@ export function renderInput(ws: Workspace, doc: Doc): unknown {
           t: g!.title,
           s: g!.style,
           c: g!.columns,
+          ...(g!.season ? { se: g!.season } : {}),
           // добавки — так, как печатаются: группа с общей ценой — одна строка
-          i: (g!.style === "addons" ? addonGroups(g!.items).map((grp) => ({ ...addonLine(grp), variations: [] })) : g!.items).map((it) => ({
-            n: it.name, a: !!it.allergen, o: it.note ?? "", p: it.prices,
-            v: variationBlocks(it.variations).map((b) => ({ l: b.map((v) => [v.name, !!v.allergen, v.note ?? ""]), p: b[0].prices })),
-          })),
+          i: (g!.style === "addons" ? addonGroups(g!.items).map((grp) => ({ ...addonLine(grp), variations: [] })) : g!.items).map((raw) => {
+            const it = raw as import("./model").Item;
+            return {
+              n: it.name, a: !!it.allergen, o: it.note ?? "", p: it.prices,
+              ...(it.description ? { d: it.description } : {}),
+              ...(it.badge ? { b: it.badge } : {}),
+              ...(it.photo ? { ph: [it.photo.assetId, it.photo.crop.zoom, it.photo.crop.x, it.photo.crop.y, it.photo.crop.rotation, it.photo.crop.aspect] } : {}),
+              v: variationBlocks(it.variations).map((b) => ({ l: b.map((v) => [v.name, !!v.allergen, v.note ?? ""]), p: b[0].prices })),
+            };
+          }),
         })),
     };
   }

@@ -19,6 +19,8 @@ import { focusCell, gridKeyDown } from "./gridNav";
 import { Select } from "./Select";
 import { scrollParent, useSweep, type Sweep } from "./sweep";
 import { PriceCell } from "./PriceCell";
+import { PhotoEditor } from "./PhotoEditor";
+import { assetUrl } from "@/lib/client/media";
 import { TablePicker } from "./TablePicker";
 import { Icon } from "./ui";
 import { useWs } from "./WorkspaceProvider";
@@ -31,6 +33,7 @@ import { useWs } from "./WorkspaceProvider";
 // на листе синим, цена «+40» слева от названия.
 const KINDS: { label: string; styles: [GroupStyle, string][] }[] = [
   { label: "Стандартная таблица", styles: [["hero", "Таблица с крупным заголовком"], ["section", "Таблица с подзаголовком"], ["compact", "Узкий список по центру"]] },
+  { label: "Сезонная коллекция", styles: [["seasonalCards", "Карточки с фото"], ["seasonalHero", "Один крупный напиток"], ["seasonalStrip", "Полоса с фото"]] },
   { label: "Добавочная таблица", styles: [["addons", "Добавки к напиткам"]] },
 ];
 const MAX_COLUMNS = 5;
@@ -320,10 +323,11 @@ export function MenuTables({ doc }: { doc: MenuDoc }) {
   const addGroup = (style: GroupStyle, beforeId?: string) => {
     const upTo = beforeId ? groups.slice(0, groups.findIndex((g) => g.id === beforeId)) : groups;
     const prev = [...upTo].reverse().find((g) => g.style !== "addons");
-    const columns = style === "addons" ? ["+"] : style === "compact" ? ["1 шт"] : prev ? [...prev.columns] : ["1 шт"];
+    const seasonal = style === "seasonalCards" || style === "seasonalHero" || style === "seasonalStrip";
+    const columns = style === "addons" ? ["+"] : style === "compact" || seasonal ? ["1 шт"] : prev ? [...prev.columns] : ["1 шт"];
     const id = uid("g");
     update((w) => {
-      w.groups.push({ id, title: style === "addons" ? "Добавки" : "Новая таблица", style, columns, items: [] });
+      w.groups.push({ id, title: style === "addons" ? "Добавки" : seasonal ? "Сезонные напитки" : "Новая таблица", style, columns, items: [] });
       setGroupIds(w, (ids) => {
         const at = beforeId ? ids.indexOf(beforeId) : -1;
         return at < 0 ? [...ids, id] : [...ids.slice(0, at), id, ...ids.slice(at)];
@@ -491,6 +495,7 @@ function GroupTable({
   const titleRef = useRef<HTMLInputElement>(null);
   useFocusAfterRender(`title:${g.id}`, titleRef);
   const addons = g.style === "addons";
+  const seasonal = g.style === "seasonalCards" || g.style === "seasonalHero" || g.style === "seasonalStrip";
   const setG = (fn: (x: Group) => void) => update((w) => fn(g$(w, g.id)));
 
   // колонка — объём стакана: у каждой позиции и вариации в ней своя цена
@@ -624,6 +629,23 @@ function GroupTable({
                   <div className="rm-sep" role="separator" />
                 </>
               )}
+              {seasonal && (
+                <>
+                  <label className="rm-field">
+                    <span>Бейдж сезона</span>
+                    <input className="text-input" value={g.season?.badge ?? ""} placeholder="Новинка" onChange={(e) => setG((x) => { x.season = { ...x.season, badge: e.target.value || undefined }; })} />
+                  </label>
+                  <label className="rm-field">
+                    <span>Сезон с</span>
+                    <input className="text-input" type="date" value={g.season?.startsAt ?? ""} onChange={(e) => setG((x) => { x.season = { ...x.season, startsAt: e.target.value || undefined }; })} />
+                  </label>
+                  <label className="rm-field">
+                    <span>Сезон по</span>
+                    <input className="text-input" type="date" value={g.season?.endsAt ?? ""} onChange={(e) => setG((x) => { x.season = { ...x.season, endsAt: e.target.value || undefined }; })} />
+                  </label>
+                  <div className="rm-sep" role="separator" />
+                </>
+              )}
               <MenuItem icon="up" onClick={() => (onMove(-1), close())}>
                 Таблицу выше
               </MenuItem>
@@ -713,6 +735,8 @@ function ItemRows({
   const setItem = (fn: (x: Item, gr: Group) => void) => update((w) => fn(i$(w, g.id, it.id), g$(w, g.id)));
   const { catalog } = useCatalog();
   const tagCount = ws.documents.filter((d) => d.kind === "tag" && d.ref?.itemId === it.id).length;
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const seasonal = g.style === "seasonalCards" || g.style === "seasonalHero" || g.style === "seasonalStrip";
 
   const moveRow = (e: KeyboardEvent) => {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
@@ -802,6 +826,17 @@ function ItemRows({
         {addons && <span className="gt-tie" aria-hidden="true" />}
         {addons && price(0)}
         <span className="gt-name" role="cell">
+          {(seasonal || it.photo) && (
+            <button
+              type="button"
+              className="gt-photo"
+              onClick={() => setPhotoOpen(true)}
+              aria-label={it.photo ? `Изменить фото «${it.name || "позиции"}»` : `Добавить фото «${it.name || "позиции"}»`}
+              title="Фото напитка"
+            >
+              {it.photo ? <img src={assetUrl(it.photo.previewUrl)} alt="" /> : <Icon name="plus" size={14} />}
+            </button>
+          )}
           <input
             ref={nameRef}
             className="gt-input"
@@ -841,6 +876,9 @@ function ItemRows({
                 </MenuItem>
               )}
               <div className="rm-sep" role="separator" />
+              <MenuItem icon="tag" onClick={() => (setPhotoOpen(true), close())}>
+                {it.photo ? "Изменить фото" : "Добавить фото"}
+              </MenuItem>
               <MenuItem checked={!!it.allergen} onClick={() => (setItem((x) => (x.allergen = !x.allergen || undefined)), close())}>
                 Пометка «Аллерген»
               </MenuItem>
@@ -898,6 +936,7 @@ function ItemRows({
           ))}
         </SortableContext>
       )}
+      {photoOpen && <PhotoEditor groupId={g.id} itemId={it.id} onClose={() => setPhotoOpen(false)} />}
     </div>
   );
 }

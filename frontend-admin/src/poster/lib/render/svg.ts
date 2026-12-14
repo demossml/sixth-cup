@@ -75,6 +75,10 @@ export function sceneToSvg(scene: Scene, opts: SvgOptions = {}): string {
       case "path":
         out.push(`<path transform="translate(${n(e.x)} ${n(e.y)}) scale(${n(e.scale)})" d="${e.d}" fill="${e.fill}"/>`);
         break;
+      case "image":
+        out.push(`<rect x="${n(e.x)}" y="${n(e.y)}" width="${n(e.w)}" height="${n(e.h)}" fill="${e.background}"/>`);
+        out.push(`<image x="${n(e.x)}" y="${n(e.y)}" width="${n(e.w)}" height="${n(e.h)}" href="${esc(e.href)}" preserveAspectRatio="xMidYMid meet"/>`);
+        break;
     }
   }
   // поля нейтральные, пока в них ничего не заехало; заехало или лист переполнен — красные и видны сами

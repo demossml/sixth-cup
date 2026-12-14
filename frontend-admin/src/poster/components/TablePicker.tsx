@@ -11,6 +11,7 @@ import { useWs } from "./WorkspaceProvider";
 // поэтому выглядят ровно так, как таблица встанет на лист.
 
 const row = (id: string, name: string, prices: Price[]): Item => ({ id, name, prices, variations: [] });
+const SEASON_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXsAAAAASUVORK5CYII=";
 
 export const TABLE_TEMPLATES: { style: GroupStyle; label: string; hint: string; sample: Group }[] = [
   {
@@ -38,6 +39,24 @@ export const TABLE_TEMPLATES: { style: GroupStyle; label: string; hint: string; 
     sample: {
       id: "tpl-compact", title: "К кофе", style: "compact", columns: ["1 шт"],
       items: [row("a", "Круассан", [160]), row("b", "Сырник", [170]), row("c", "Брауни", [200]), row("d", "Тирамису", [290])],
+    },
+  },
+  {
+    style: "seasonalCards",
+    label: "Сезонные карточки",
+    hint: "Фото 4:5 на белом, название, описание и цена",
+    sample: {
+      id: "tpl-seasonal", title: "Сезон", style: "seasonalCards", columns: ["1 шт"],
+      items: [{
+        ...row("a", "Тыквенный латте", [320]),
+        description: "Тыква, корица, эспрессо",
+        badge: "Новинка",
+        photo: { assetId: "tpl", previewUrl: SEASON_PNG, printUrl: SEASON_PNG, width: 1, height: 1, crop: { zoom: 1, x: 0.5, y: 0.5, rotation: 0, aspect: "4:5", background: "#fff" } },
+      }, {
+        ...row("b", "Пряный раф", [340]),
+        description: "Сливки, ваниль, имбирь",
+        photo: { assetId: "tpl", previewUrl: SEASON_PNG, printUrl: SEASON_PNG, width: 1, height: 1, crop: { zoom: 1, x: 0.5, y: 0.5, rotation: 0, aspect: "4:5", background: "#fff" } },
+      }],
     },
   },
   {

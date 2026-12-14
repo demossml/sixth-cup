@@ -2042,3 +2042,20 @@ body.sweeping, body.sweeping * { user-select: none; -webkit-user-select: none; c
    Выглядит как обычная строка с бледной подсказкой; первый символ создаёт позицию. Ручка видна при наведении, как у всех. */
 .gt-draft .gt-name .gt-input::placeholder { color: var(--faint); font-weight: 400; }
 .gt-draft .gt-row:hover .gt-name .gt-input::placeholder { color: var(--muted); }
+
+/* Фото сезонных напитков */
+.gt-photo { flex: 0 0 auto; width: 30px; height: 40px; display: grid; place-items: center; color: var(--muted); }
+.gt-photo img { width: 26px; height: 30px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 3px; }
+.gt-photo:hover { color: var(--brand); }
+.pe { display: grid; gap: 12px; min-width: 0; }
+.pe-stage { display: grid; place-items: center; min-height: 280px; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pe-stage img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; transform-origin: center; transition: transform 120ms ease-out; }
+.pe-drop { display: grid; justify-items: center; gap: 6px; padding: 40px; color: var(--muted); text-align: center; background: #fff; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.pe-drop b { color: var(--ink); font-weight: 600; }
+.pe-drop span { font-size: 13px; }
+.pe-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pe-actions .btn { flex: 1 1 120px; }
+.pe .field { display: grid; gap: 4px; }
+.pe .field span { font-size: 12px; color: var(--muted); }
+.pe input[type="range"] { width: 100%; }
+.warn-line { margin: 0; color: #b42318; font-size: 13px; }

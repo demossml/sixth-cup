@@ -47,7 +47,21 @@ export interface PathEl {
   fill: string;
 }
 
-export type El = TextEl | LineEl | RectEl | PathEl;
+export interface ImageEl {
+  kind: "image";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Лёгкий WebP для SVG-превью. */
+  href: string;
+  /** PNG под печать. Если нет — href. */
+  printHref?: string;
+  /** Фон под картинкой; сезонные фото всегда на белом. */
+  background: string;
+}
+
+export type El = TextEl | LineEl | RectEl | PathEl | ImageEl;
 
 export interface Scene {
   w: number;

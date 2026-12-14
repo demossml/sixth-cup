@@ -3,6 +3,7 @@
  * каталог с ценами из базы, почта и отправка макетов в типографию с подробной историей.
  */
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { changesForBatch } from '@sixth-cup/menu-core/fingerprint'
 import { uid, type Workspace } from '@sixth-cup/menu-core/model'
 import type { SendDetails } from '@sixth-cup/menu-core/sends'
@@ -13,6 +14,7 @@ import { buildPosterCatalog, CatalogPriceError, setCatalogPrices, type CatalogPr
 import { clearMail, configFromInput, explainMailError, fromHeader, mailInputSchema, mailPublic, resolveMail, saveMail, transportFor } from './posterMail'
 import { markAndCollect, readSendDetails, readSendPreviews, saveSendDetails, type DocMark } from './posterSends'
 import { loadPosterWorkspace, mutatePosterWorkspace, PosterConflict, savePosterWorkspace } from './posterStore'
+import { createPosterMedia, cropPosterMedia, deletePosterMedia, MAX_BYTES } from './posterMedia'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX_ZIP_BYTES = 20 * 1024 * 1024
@@ -30,6 +32,47 @@ export const adminPoster = new Hono()
   .get('/poster/workspace', (c) => {
     c.header('Cache-Control', 'no-store')
     return c.json({ ws: loadPosterWorkspace() })
+  })
+
+  /** Фото сезонного напитка: JPEG/PNG/WebP → авто-обрезка + превью/печать. */
+  .post('/poster/media', bodyLimit({
+    maxSize: MAX_BYTES + 64 * 1024,
+    onError: (c) => c.json({ error: 'Файл слишком большой' }, 413),
+  }), async (c) => {
+    const body = await c.req.parseBody({ all: true })
+    const file = body['file']
+    if (!file || typeof file === 'string') throw bad('file required', 400)
+    const f = file as File
+    try {
+      const asset = await createPosterMedia(Buffer.from(await f.arrayBuffer()), f.type || '')
+      audit(c, asset.id, 'poster media upload')
+      return c.json({ asset })
+    } catch (e) {
+      const code = e instanceof Error ? e.message : ''
+      if (code === 'too_large') throw bad('Фото слишком большое (максимум 15 МБ)', 400)
+      if (code === 'format') throw bad('Разрешены JPEG, PNG и WebP', 400)
+      throw bad('Не удалось обработать изображение', 400)
+    }
+  })
+
+  .post('/poster/media/:id/crop', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { crop?: Record<string, unknown> } | null
+    try {
+      const asset = await cropPosterMedia(c.req.param('id'), (body?.crop ?? {}) as never)
+      audit(c, asset.id, 'poster media crop')
+      return c.json({ asset })
+    } catch (e) {
+      if (e instanceof Error && e.message === 'not_found') throw bad('Фото не найдено', 404)
+      throw bad('Не удалось обрезать изображение', 400)
+    }
+  })
+
+  .delete('/poster/media/:id', (c) => {
+    try {
+      return c.json(deletePosterMedia(c.req.param('id')))
+    } catch {
+      throw bad('Фото не найдено', 404)
+    }
   })
 
   .put('/poster/workspace', async (c) => {

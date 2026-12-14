@@ -1004,3 +1004,103 @@ describe("шрифты: кэш свесов", () => {
     expect(fb.bearings("", "Medium", 10)).toEqual({ lsb: 0, rsb: 0 });
   });
 });
+
+describe("сезонные карточки", () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXsAAAAASUVORK5CYII=";
+  const seasonal = () => {
+    const ws = seedWorkspace();
+    const doc = menus(ws)[0];
+    const g: import("@/lib/model").Group = {
+      id: "g-seasonal",
+      title: "Сезон",
+      style: "seasonalCards",
+      columns: ["1 шт"],
+      items: [{
+        id: "i-seasonal",
+        name: "Тыквенный латте",
+        description: "Тыква, корица, эспрессо",
+        badge: "Новинка",
+        prices: [320],
+        variations: [],
+        photo: {
+          assetId: "pm-test",
+          previewUrl: png,
+          printUrl: png,
+          width: 1,
+          height: 1,
+          crop: { zoom: 1, x: 0.5, y: 0.5, rotation: 0, aspect: "4:5", background: "#fff" },
+        },
+      }],
+    };
+    ws.groups.push(g);
+    doc.groupIds = [g.id];
+    return { ws, doc };
+  };
+
+  it("кладёт фото в сцену и в SVG, фон остаётся белым", () => {
+    const { ws, doc } = seasonal();
+    const scene = layoutMenu(ws, doc, fb);
+    const image = scene.els.find((e) => e.kind === "image");
+    expect(image).toMatchObject({ kind: "image", background: "#fff" });
+    const svg = sceneToSvg(scene);
+    expect(svg).toContain("<image");
+    expect(svg).toContain('fill="#fff"');
+    expect(scene.warnings).toEqual([]);
+  });
+
+  it("без фото предупреждает, но не роняет лист", () => {
+    const { ws, doc } = seasonal();
+    delete ws.groups.find((g) => g.id === "g-seasonal")!.items[0]!.photo;
+    expect(layoutMenu(ws, doc, fb).warnings.join(" ")).toMatch(/нет фото/);
+  });
+
+  it("PDF встраивает PNG-фото", async () => {
+    const { ws, doc } = seasonal();
+    const scene = layoutMenu(ws, doc, fb);
+    const pdf = await sceneToPdf(scene, fb, { print: false, title: "Сезон" });
+    expect(pdf.length).toBeGreaterThan(1000);
+    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
+  });
+});
+
+describe("сезонность в модели", () => {
+  it("schema 3 сохраняет фото, описание и даты сезона", () => {
+    const ws = seedWorkspace();
+    ws.schema = 2;
+    const g = ws.groups[0]!;
+    g.season = { badge: "Сезон", startsAt: "2026-12-01", endsAt: "2027-02-28" };
+    g.items[0]!.description = "Тыква и корица";
+    g.items[0]!.photo = {
+      assetId: "pm-1",
+      previewUrl: "/uploads/a.webp",
+      printUrl: "/uploads/a.png",
+      width: 1200,
+      height: 1500,
+      crop: { zoom: 1, x: 0.5, y: 0.5, rotation: 0, aspect: "4:5", background: "#fff" },
+    };
+    const out = migrateWorkspace(ws);
+    expect(out.schema).toBe(3);
+    expect(out.groups[0]!.season).toEqual({ badge: "Сезон", startsAt: "2026-12-01", endsAt: "2027-02-28" });
+    expect(out.groups[0]!.items[0]!.photo?.assetId).toBe("pm-1");
+    expect(out.groups[0]!.items[0]!.description).toBe("Тыква и корица");
+  });
+
+  it("смена фото меняет fingerprint, возврат — восстанавливает", () => {
+    const ws = seedWorkspace();
+    const doc = menus(ws)[0];
+    const item = ws.groups.find((x) => doc.groupIds.includes(x.id))!.items[0]!;
+    const before = fingerprint(ws, doc);
+    item.photo = {
+      assetId: "pm-2",
+      previewUrl: "/uploads/b.webp",
+      printUrl: "/uploads/b.png",
+      width: 1200,
+      height: 1500,
+      crop: { zoom: 1.2, x: 0.4, y: 0.5, rotation: 3, aspect: "4:5", background: "#fff" },
+    };
+    const withPhoto = fingerprint(ws, doc);
+    expect(withPhoto).not.toBe(before);
+    delete item.photo;
+    expect(fingerprint(ws, doc)).toBe(before);
+  });
+});

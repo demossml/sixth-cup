@@ -1,6 +1,6 @@
 import type { FontBook } from "../fonts";
 import { addonGroups, addonLine, printedGroup, variationBlocks, type Group, type Line, type MenuDoc, type Price, type Workspace } from "../model";
-import { A4, INK, LOGO, MENU as M, PRINTER_MARGIN, PT_MM, upper, WORDMARKS } from "./design";
+import { A4, GREY, INK, LOGO, MENU as M, PRINTER_MARGIN, PT_MM, upper, WORDMARKS } from "./design";
 import type { El, Scene, Weight } from "./scene";
 
 /** Насколько можно уменьшить текст меню, чтобы всё поместилось (доля от размера в макете). */
@@ -92,6 +92,8 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
         return { ...e, x: e.x * s + ox, y: e.y * s, w: e.w * s, h: e.h * s, strokeWidth: e.strokeWidth && e.strokeWidth * s };
       case "path":
         return { ...e, x: e.x * s + ox, y: e.y * s, scale: e.scale * s };
+      case "image":
+        return { ...e, x: e.x * s + ox, y: e.y * s, w: e.w * s, h: e.h * s };
     }
   });
 
@@ -108,7 +110,7 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
       y2 = e.y;
     } else if (e.kind === "line") {
       [x1, x2, y1, y2] = [Math.min(e.x1, e.x2), Math.max(e.x1, e.x2), Math.min(e.y1, e.y2), Math.max(e.y1, e.y2)];
-    } else if (e.kind === "rect") {
+    } else if (e.kind === "rect" || e.kind === "image") {
       [x1, x2, y1, y2] = [e.x, e.x + e.w, e.y, e.y + e.h];
     } else if (e.d === LOGO) {
       [x1, x2, y1, y2] = [e.x, e.x + M.logo.w * s, e.y, e.y + M.logo.h * s];
@@ -242,6 +244,11 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
         bottom = layoutCompact(g, first ? firstBase(M.compact.title * k) : bottom + T.sectionGap);
         return;
       }
+      if (g.style === "seasonalCards" || g.style === "seasonalHero" || g.style === "seasonalStrip") {
+        const titleBase = first ? firstBase(10.5 * k) : bottom + T.sectionGap;
+        bottom = layoutSeasonal(g, titleBase);
+        return;
+      }
       const hero = g.style === "hero";
       const baseline = first ? (hero ? M.hero.firstBaseline : firstBase(T.section)) : bottom + (hero ? M.hero.gapBefore : T.sectionGap);
       const mark = hero ? WORDMARKS[upper(g.title).trim().replace(/\s+/g, " ")] : undefined;
@@ -361,6 +368,107 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
       });
       separators(edges, blocks, f);
       return top;
+    }
+
+    /** Сезонные карточки/герой/полоса. Фото уже нормализовано на backend: белый фон, нужная пропорция. */
+    function photo(it: { name: string; photo?: { previewUrl: string; printUrl: string } }, x: number, y: number, w: number, h: number) {
+      if (it.photo?.previewUrl) {
+        els.push({ kind: "image", x, y, w, h, href: it.photo.previewUrl, printHref: it.photo.printUrl, background: "#fff" });
+        return;
+      }
+      els.push({ kind: "rect", x, y, w, h, fill: "#fff", stroke: GREY, strokeWidth: 0.25 });
+      warnings.push(`«${it.name}»: нет фото для сезонной карточки.`);
+    }
+
+    function wrapText(x: number, y: number, str: string, weight: Weight, size: number, width: number, color = INK, maxLines = 2) {
+      const words = str.split(/\s+/).filter(Boolean);
+      const lines: string[] = [];
+      let line = "";
+      for (const w of words) {
+        const cand = line ? `${line} ${w}` : w;
+        if (line && fb.measure(cand, weight, size) > width) {
+          lines.push(line);
+          line = w;
+          if (lines.length >= maxLines) break;
+        } else line = cand;
+      }
+      if (line && lines.length < maxLines) lines.push(line);
+      lines.forEach((l, i) => text(x, y + i * size * 1.22, l, weight, size, color));
+      return y + Math.max(1, lines.length) * size * 1.22;
+    }
+
+    function seasonalTitle(g: Group, baseline: number) {
+      text(M.left, baseline, upper(g.title), "Medium", 10.5 * k, accent);
+      return baseline + 5.5 * k;
+    }
+
+    function layoutSeasonal(g: Group, titleBase: number): number {
+      let y = seasonalTitle(g, titleBase);
+      const items = g.items.filter((it) => it.name.trim());
+      if (!items.length) return y;
+      if (g.style === "seasonalHero") {
+        const it = items[0]!;
+        const iw = 62;
+        const ih = 77.5;
+        photo(it, M.left, y, iw, ih);
+        const tx = M.left + iw + 7;
+        const tw = M.ruleX2 - tx;
+        let ty = y + 8;
+        if (it.badge || g.season?.badge) text(tx, ty, upper(it.badge ?? g.season?.badge ?? ""), "Medium", 5.2, accent);
+        if (it.badge || g.season?.badge) ty += 5;
+        ty += text(tx, ty, upper(it.name), "Medium", 10.5 * k, INK);
+        if (it.description || it.note) ty = wrapText(tx, ty + 5, it.description ?? it.note ?? "", "Regular", 5.4, tw, GREY, 3) + 2;
+        const price = it.prices.find((p) => p != null);
+        if (price != null) text(tx, y + ih - 2, String(price), "Medium", 11, INK);
+        y += ih + 8;
+        for (const rest of items.slice(1)) {
+          photo(rest, M.left, y, 22, 27.5);
+          text(M.left + 27, y + 5, upper(rest.name), "Medium", 6.2);
+          const p = rest.prices.find((p) => p != null);
+          if (p != null) right(M.ruleX2, y + 5, String(p), "Medium", 7);
+          y += 31;
+        }
+        return y;
+      }
+      if (g.style === "seasonalStrip") {
+        for (const it of items) {
+          photo(it, M.left, y, 20, 25);
+          let ty = y + 5;
+          if (it.badge || g.season?.badge) {
+            text(M.left + 25, ty, upper(it.badge ?? g.season?.badge ?? ""), "Medium", 4.2, accent);
+            ty += 3.8;
+          }
+          text(M.left + 25, ty + 2.4, upper(it.name), "Medium", 6.2, INK);
+          if (it.description || it.note) wrapText(M.left + 25, ty + 7, it.description ?? it.note ?? "", "Regular", 4.4, 92, GREY, 1);
+          const p = it.prices.find((p) => p != null);
+          if (p != null) right(M.ruleX2, ty + 2.4, String(p), "Medium", 7.4);
+          y += 29;
+        }
+        return y;
+      }
+      // seasonalCards: 3 карточки в ряд, фото 4:5, под ним название/описание/цена
+      const gap = 5.2;
+      const cardW = (M.ruleX2 - M.ruleX1 - gap * 2) / 3;
+      const imgH = cardW * 1.25;
+      const rowH = imgH + 23;
+      for (let i = 0; i < items.length; i += 3) {
+        const row = items.slice(i, i + 3);
+        row.forEach((it, col) => {
+          const x = M.ruleX1 + col * (cardW + gap);
+          photo(it, x, y, cardW, imgH);
+          let ty = y + imgH + 4.5;
+          if (it.badge || g.season?.badge) {
+            text(x, ty, upper(it.badge ?? g.season?.badge ?? ""), "Medium", 4.2, accent);
+            ty += 4;
+          }
+          ty += text(x, ty + 2.2, upper(it.name), "Medium", 6.4 * k, INK);
+          if (it.description || it.note) wrapText(x, ty + 2, it.description ?? it.note ?? "", "Regular", 4.3, cardW, GREY, 2);
+          const p = it.prices.find((p) => p != null);
+          if (p != null) text(x, y + rowH - 1.2, String(p), "Medium", 7.6 * k, INK);
+        });
+        y += rowH;
+      }
+      return y;
     }
 
     // --- добавки: длинные списки слева в строку, короткие — справа столбиком

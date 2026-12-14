@@ -328,7 +328,38 @@ export function migrateWorkspace(ws: Workspace): Workspace {
   // до появления нескольких кафе всё принадлежало одному
   if (!Array.isArray(ws.cafes) || ws.cafes.length === 0) ws.cafes = [{ id: "c-main", address: DEFAULT_CAFE_ADDRESS }];
   for (const d of ws.documents) if (!d.cafeId || !ws.cafes.some((c) => c.id === d.cafeId)) d.cafeId = ws.cafes[0].id;
+  // schema 3: фото сезонных позиций и сезонные стили групп. Поля опциональные, данные не переписываем.
+  if ((ws.schema ?? 0) < 3) ws.schema = 3;
   return ws;
+}
+
+/** Фото сезонной позиции. Бинарник живёт в uploads, в документе только ссылки и кадрирование. */
+export interface ItemPhoto {
+  /** id записи poster_media на backend. */
+  assetId: string;
+  /** Лёгкий WebP для экрана и SVG-превью. */
+  previewUrl: string;
+  /** PNG под 300 dpi для PDF. */
+  printUrl: string;
+  width: number;
+  height: number;
+  crop: {
+    zoom: number; // 1..3
+    x: number; // 0..1 фокус
+    y: number;
+    rotation: number; // градусы, -15..15
+    aspect: "4:5" | "3:2" | "1:1";
+    background: "#fff";
+  };
+  alt?: string;
+}
+
+/** Сезонная метка группы: даты для предупреждений и бейдж на листе. */
+export interface SeasonMeta {
+  startsAt?: string; // yyyy-mm-dd
+  endsAt?: string;
+  badge?: string;
+  collectionId?: string;
 }
 
 export interface Item {
@@ -336,6 +367,12 @@ export interface Item {
   name: string;
   allergen?: boolean;
   note?: string;
+  /** Короткое описание для сезонной карточки (не печатается в обычной таблице). */
+  description?: string;
+  /** Бейдж сезонной позиции: «Новинка», «Сезон». */
+  badge?: string;
+  /** Фото для сезонных карточек. Обычные таблицы его игнорируют. */
+  photo?: ItemPhoto;
   prices: Price[]; // по колонкам группы
   variations: Variation[];
   /**
@@ -454,7 +491,14 @@ export function splitAddons(g: Group, ids: string[]) {
  * compact — узкий список по центру («К кофе»), ширина не зависит от числа объёмов
  * addons  — синие добавки «+40 Сироп …» внизу листа
  */
-export type GroupStyle = "hero" | "section" | "compact" | "addons";
+export type GroupStyle =
+  | "hero"
+  | "section"
+  | "compact"
+  | "addons"
+  | "seasonalCards"
+  | "seasonalHero"
+  | "seasonalStrip";
 
 export interface Group {
   id: string;
@@ -462,6 +506,8 @@ export interface Group {
   style: GroupStyle;
   columns: string[]; // подписи колонок: "0.25", "0.35", "0.40" или "1 шт"
   items: Item[];
+  /** Сезонность: даты и бейдж. Обычные группы поле не используют. */
+  season?: SeasonMeta;
 }
 
 export interface Size {
