@@ -14,14 +14,14 @@ process.env.ADMIN_MARKETER_TOKEN = 'test-manager'
 process.env.NODE_ENV = 'development'
 
 const { app } = await import('../app')
-type Asset = { id: string; previewUrl: string; printUrl: string; thumbUrl: string; width: number; height: number; crop: { aspect: string } }
+type Asset = { id: string; previewUrl: string; printUrl: string; thumbUrl: string; sourceUrl: string; sourceWidth: number; sourceHeight: number; width: number; height: number; quality: string; effectiveDpi: number; crop: { aspect: string } }
 
 const H = { 'X-Admin-Token': 'test-admin' }
 const jpeg = async () => sharp({
-  create: { width: 1200, height: 900, channels: 3, background: '#ffffff' },
+  create: { width: 2000, height: 1600, channels: 3, background: '#ffffff' },
 }).composite([{ input: await sharp({
-  create: { width: 340, height: 500, channels: 3, background: '#222222' },
-}).png().toBuffer(), left: 430, top: 200 }]).jpeg({ quality: 92 }).toBuffer()
+  create: { width: 1200, height: 1500, channels: 3, background: '#222222' },
+}).png().toBuffer(), left: 400, top: 50 }]).jpeg({ quality: 92 }).toBuffer()
 
 const upload = async (buf: Buffer, type = 'image/jpeg', name = 'drink.jpg') => {
   const fd = new FormData()
@@ -41,16 +41,19 @@ describe('poster media', () => {
     const { asset } = (await res.json()) as { asset: Asset }
     expect(asset.id).toMatch(/^pm-/)
     expect(asset.crop.aspect).toBe('4:5')
-    expect(asset.width).toBe(1200)
-    expect(asset.height).toBe(1500)
+    expect(asset.sourceWidth).toBe(2000)
+    expect(asset.sourceHeight).toBe(1600)
+    expect(asset.quality).toBe('ok')
+    expect(asset.width).toBe(2400)
+    expect(asset.height).toBe(3000)
     for (const path of [asset.previewUrl, asset.printUrl, asset.thumbUrl]) {
       const file = join(dir, 'uploads', path.replace('/uploads/', ''))
       expect(existsSync(file)).toBe(true)
       expect(readFileSync(file).length).toBeGreaterThan(0)
     }
     const meta = await sharp(join(dir, 'uploads', asset.printUrl.replace('/uploads/', ''))).metadata()
-    expect(meta.width).toBe(1200)
-    expect(meta.height).toBe(1500)
+    expect(meta.width).toBe(2400)
+    expect(meta.height).toBe(3000)
   })
 
   it('re-crops to a square without losing the asset', async () => {
@@ -66,6 +69,25 @@ describe('poster media', () => {
     expect(next.id).toBe(asset.id)
     expect(next.crop.aspect).toBe('1:1')
     expect(next.width).toBe(next.height)
+  })
+
+
+  it('rejects a low-resolution crop below the 300 dpi limit', async () => {
+    const small = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#ffffff' } })
+      .composite([{ input: await sharp({ create: { width: 340, height: 500, channels: 3, background: '#222222' } }).png().toBuffer(), left: 430, top: 200 }])
+      .jpeg({ quality: 92 }).toBuffer()
+    const res = await upload(small)
+    const { asset } = (await res.json()) as { asset: Asset }
+    expect(asset.quality).toBe('low')
+    const crop = await app.request(`/api/admin/poster/media/${asset.id}/crop`, {
+      method: 'POST',
+      headers: { ...H, 'content-type': 'application/json' },
+      body: JSON.stringify({ crop: { aspect: '4:5', zoom: 1, x: 0.5, y: 0.5, rotation: 0, fit: 'contain' }, slot: { w: 50.77, h: 63.46 } }),
+    })
+    expect(crop.status).toBe(422)
+    const body = (await crop.json()) as { error: string; asset: Asset }
+    expect(body.error).toBe('quality_below_limit')
+    expect(body.asset.effectiveDpi).toBeLessThan(300)
   })
 
   it('rejects unsupported files and viewer tokens', async () => {

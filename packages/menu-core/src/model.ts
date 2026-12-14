@@ -1,3 +1,4 @@
+import type { PhotoAspect, PhotoFit, TrimBox } from "./photoCrop";
 // Модель конструктора. Всё состояние — один документ Workspace, который хранится целиком.
 
 export type Price = number | null; // null — у позиции нет такого объёма
@@ -337,20 +338,29 @@ export function migrateWorkspace(ws: Workspace): Workspace {
 export interface ItemPhoto {
   /** id записи poster_media на backend. */
   assetId: string;
-  /** Лёгкий WebP для экрана и SVG-превью. */
+  /** Нормализованный исходник (или preview для старых записей) - для 100% просмотра/кадрирования. */
+  sourceUrl?: string;
+  sourceWidth?: number;
+  sourceHeight?: number;
+  trimBox?: TrimBox;
+  /** Высокое WebP-превью для экрана и SVG. */
   previewUrl: string;
-  /** PNG под 300 dpi для PDF. */
+  /** PNG для PDF (2× цель, без апскейла). */
   printUrl: string;
   width: number;
   height: number;
   crop: {
-    zoom: number; // 1..3
+    zoom: number; // 1..4
     x: number; // 0..1 фокус
     y: number;
     rotation: number; // градусы, -15..15
-    aspect: "4:5" | "3:2" | "1:1";
+    aspect: PhotoAspect;
+    fit?: PhotoFit;
     background: "#fff";
   };
+  effectiveDpi?: number;
+  quality?: "ok" | "low";
+  warnings?: string[];
   alt?: string;
 }
 

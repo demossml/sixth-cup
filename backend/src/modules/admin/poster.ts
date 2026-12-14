@@ -49,16 +49,23 @@ export const adminPoster = new Hono()
       return c.json({ asset })
     } catch (e) {
       const code = e instanceof Error ? e.message : ''
-      if (code === 'too_large') throw bad('Фото слишком большое (максимум 15 МБ)', 400)
+      if (code === 'too_large') throw bad('Фото слишком большое (максимум 25 МБ)', 400)
       if (code === 'format') throw bad('Разрешены JPEG, PNG и WebP', 400)
       throw bad('Не удалось обработать изображение', 400)
     }
   })
 
   .post('/poster/media/:id/crop', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { crop?: Record<string, unknown> } | null
+    const body = (await c.req.json().catch(() => null)) as { crop?: Record<string, unknown>; slot?: Record<string, unknown> } | null
     try {
-      const asset = await cropPosterMedia(c.req.param('id'), (body?.crop ?? {}) as never)
+      const slot = body?.slot && typeof body.slot === 'object'
+        ? { w: Number((body.slot as { w?: unknown }).w), h: Number((body.slot as { h?: unknown }).h) }
+        : undefined
+      const validSlot = slot && Number.isFinite(slot.w) && Number.isFinite(slot.h) && slot.w > 0 && slot.h > 0 ? slot : undefined
+      const asset = await cropPosterMedia(c.req.param('id'), (body?.crop ?? {}) as never, validSlot)
+      if (asset.quality === 'low') {
+        return c.json({ error: 'quality_below_limit', message: `Недостаточное разрешение: ${asset.effectiveDpi} dpi (минимум 300). Уменьшите зум или замените фото.`, asset }, 422)
+      }
       audit(c, asset.id, 'poster media crop')
       return c.json({ asset })
     } catch (e) {

@@ -2048,6 +2048,16 @@ body.sweeping, body.sweeping * { user-select: none; -webkit-user-select: none; c
 .gt-photo img { width: 24px; height: 28px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 3px; }
 .gt-photo:hover { color: var(--brand); }
 .pe { display: grid; gap: 12px; min-width: 0; }
+.pe2 { max-width: 760px; }
+.pe-canvas { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; touch-action: none; cursor: grab; background: #fff; border-radius: 8px; }
+.pe-canvas:active { cursor: grabbing; }
+.pe-canvas:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pe-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.pe-dpi { color: var(--muted); }
+.pe-dpi.low { color: #b42318; font-weight: 600; }
+.pe-limit { color: var(--muted); }
+.pe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+@media (max-width: 560px) { .pe-grid { grid-template-columns: 1fr; } }
 .pe-stage { display: grid; place-items: center; min-height: 280px; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .pe-stage img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; transform-origin: center; transition: transform 120ms ease-out; }
 .pe-drop { display: grid; justify-items: center; gap: 6px; padding: 40px; color: var(--muted); text-align: center; background: #fff; border: 1px dashed var(--line-strong); border-radius: 10px; }

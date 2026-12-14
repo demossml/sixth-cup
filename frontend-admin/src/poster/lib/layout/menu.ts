@@ -432,7 +432,7 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
       }
       if (g.style === "seasonalStrip") {
         for (const it of items) {
-          photo(it, M.left, y, 20, 25);
+          photo(it, M.left, y, 20, 20);
           let ty = y + 5;
           if (it.badge || g.season?.badge) {
             text(M.left + 25, ty, upper(it.badge ?? g.season?.badge ?? ""), "Medium", 4.2, accent);
@@ -442,7 +442,7 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
           if (it.description || it.note) wrapText(M.left + 25, ty + 7, it.description ?? it.note ?? "", "Regular", 4.4, 92, GREY, 1);
           const p = it.prices.find((p) => p != null);
           if (p != null) right(M.ruleX2, ty + 2.4, String(p), "Medium", 7.4);
-          y += 29;
+          y += 24;
         }
         return y;
       }
