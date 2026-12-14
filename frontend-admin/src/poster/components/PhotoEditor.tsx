@@ -142,10 +142,11 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
     setBusy(true); setError(null);
     try {
       const r = await cropPosterMedia(photo.assetId, crop, slot, autoUpscale);
-      setPhoto(r.photo);
-      setCrop(r.photo.crop);
+      const nextPhoto = { ...r.photo, placement: photo.placement };
+      setPhoto(nextPhoto);
+      setCrop(nextPhoto.crop);
       setWarnings(r.warnings);
-      savePhoto(r.photo);
+      savePhoto(nextPhoto);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось обрезать фото");
     } finally { setBusy(false); }

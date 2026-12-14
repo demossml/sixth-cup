@@ -59,6 +59,8 @@ export interface ImageEl {
   printHref?: string;
   /** Фон под картинкой; сезонные фото всегда на белом. */
   background: string;
+  /** Позиция меню, которой принадлежит фото (для прямого редактирования на листе). */
+  itemId?: string;
 }
 
 export type El = TextEl | LineEl | RectEl | PathEl | ImageEl;

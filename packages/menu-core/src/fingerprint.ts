@@ -30,7 +30,7 @@ export function renderInput(ws: Workspace, doc: Doc): unknown {
               n: it.name, a: !!it.allergen, o: it.note ?? "", p: it.prices,
               ...(it.description ? { d: it.description } : {}),
               ...(it.badge ? { b: it.badge } : {}),
-              ...(it.photo ? { ph: [it.photo.assetId, it.photo.crop.zoom, it.photo.crop.x, it.photo.crop.y, it.photo.crop.rotation, it.photo.crop.aspect] } : {}),
+              ...(it.photo ? { ph: [it.photo.assetId, it.photo.crop.zoom, it.photo.crop.x, it.photo.crop.y, it.photo.crop.rotation, it.photo.crop.aspect, ...(it.photo.placement ? [it.photo.placement.dx, it.photo.placement.dy, it.photo.placement.scale] : [])] } : {}),
               v: variationBlocks(it.variations).map((b) => ({ l: b.map((v) => [v.name, !!v.allergen, v.note ?? ""]), p: b[0].prices })),
             };
           }),

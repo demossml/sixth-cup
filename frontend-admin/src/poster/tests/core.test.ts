@@ -7,7 +7,7 @@ import { createFromTemplate, menuTemplates, templatePreview } from "@/lib/templa
 import { MENU as M, PRINTER_MARGIN } from "@/lib/layout/design";
 import { FIT_MIN, layoutMenu } from "@/lib/layout/menu";
 import { layoutTag } from "@/lib/layout/tag";
-import { addCafe, applyPriceUpdates, cafeLabel, sameTemplate, tagTemplates, addonGroups, addonJoins, addonLine, cafeGroups, contactServes, groupAddons, splitAddons, cafeMenus, deepCopyMenu, menuFamily, migrateWorkspace, removeFormat, removeMenu, moveVariation, moveVariationTo, nestItem, resolveTag, unnestVariation, syncSharedPrices, unshareVariation, variationTitle, variationBlocks, type Item, type MenuDoc, type TagDoc, type Workspace } from "@/lib/model";
+import { addCafe, applyPriceUpdates, cafeLabel, sameTemplate, tagTemplates, addonGroups, addonJoins, addonLine, cafeGroups, contactServes, groupAddons, splitAddons, cafeMenus, deepCopyMenu, menuFamily, migrateWorkspace, removeFormat, removeMenu, moveVariation, moveVariationTo, nestItem, resolveTag, unnestVariation, syncSharedPrices, unshareVariation, variationTitle, variationBlocks, type Group, type Item, type MenuDoc, type TagDoc, type Workspace } from "@/lib/model";
 import { sceneToPdf } from "@/lib/render/pdf";
 import { previewHeight, sceneToSvg } from "@/lib/render/svg";
 import { changedTexts, layoutSent } from "@/lib/snapshot";
@@ -1102,5 +1102,36 @@ describe("сезонность в модели", () => {
     expect(withPhoto).not.toBe(before);
     delete item.photo;
     expect(fingerprint(ws, doc)).toBe(before);
+  });
+});
+
+describe("ручное размещение фото на листе", () => {
+  it("сдвигает и масштабирует картинку, сохраняя привязку к позиции и меняя fingerprint", () => {
+    const ws = seedWorkspace();
+    const doc = menus(ws)[0];
+    const group: Group = {
+      id: "g-season", title: "Сезон", style: "seasonalCards", columns: ["1 шт"],
+      items: [{
+        id: "i-season", name: "Тыквенный латте", prices: [320], variations: [],
+        photo: {
+          assetId: "asset-1", previewUrl: "data:image/png;base64,AA==", printUrl: "data:image/png;base64,AA==",
+          width: 1200, height: 1500,
+          crop: { zoom: 1, x: 0.5, y: 0.5, rotation: 0, aspect: "4:5" as const, fit: "contain" as const, background: "#fff" as const },
+        },
+      }],
+    };
+    ws.groups.push(group);
+    doc.groupIds.push(group.id);
+    const baseHash = fingerprint(ws, doc);
+    const base = layoutMenu(ws, doc, fb).els.find((e) => e.kind === "image" && e.itemId === "i-season")!;
+    expect(base.kind).toBe("image");
+    group.items[0]!.photo!.placement = { dx: 8, dy: -4, scale: 1.25 };
+    const moved = layoutMenu(ws, doc, fb).els.find((e) => e.kind === "image" && e.itemId === "i-season")!;
+    expect(moved.kind).toBe("image");
+    if (moved.kind !== "image" || base.kind !== "image") throw new Error("not image");
+    expect(moved.x).toBeCloseTo(base.x + 8, 5);
+    expect(moved.y).toBeCloseTo(base.y - 4, 5);
+    expect(moved.w).toBeCloseTo(base.w * 1.25, 5);
+    expect(fingerprint(ws, doc)).not.toBe(baseHash);
   });
 });

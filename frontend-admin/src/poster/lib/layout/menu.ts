@@ -371,9 +371,15 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
     }
 
     /** Сезонные карточки/герой/полоса. Фото уже нормализовано на backend: белый фон, нужная пропорция. */
-    function photo(it: { name: string; photo?: { previewUrl: string; printUrl: string } }, x: number, y: number, w: number, h: number) {
+    function photo(it: { id: string; name: string; photo?: { previewUrl: string; printUrl: string; placement?: { dx?: number; dy?: number; scale?: number } } }, x: number, y: number, w: number, h: number) {
       if (it.photo?.previewUrl) {
-        els.push({ kind: "image", x, y, w, h, href: it.photo.previewUrl, printHref: it.photo.printUrl, background: "#fff" });
+        const p = it.photo.placement;
+        const ps = Math.min(3, Math.max(0.2, p?.scale ?? 1));
+        els.push({
+          kind: "image", itemId: it.id,
+          x: x + (p?.dx ?? 0), y: y + (p?.dy ?? 0), w: w * ps, h: h * ps,
+          href: it.photo.previewUrl, printHref: it.photo.printUrl, background: "#fff",
+        });
         return;
       }
       els.push({ kind: "rect", x, y, w, h, fill: "#fff", stroke: GREY, strokeWidth: 0.25 });
@@ -404,7 +410,7 @@ export function layoutMenu(ws: Workspace, doc: MenuDoc, fb: FontBook): Scene {
 
     function layoutSeasonal(g: Group, titleBase: number): number {
       let y = seasonalTitle(g, titleBase);
-      const items = g.items.filter((it) => it.name.trim());
+      const items = g.items.filter((it) => it.name.trim() || Boolean(it.photo?.previewUrl));
       if (!items.length) return y;
       if (g.style === "seasonalHero") {
         const it = items[0]!;

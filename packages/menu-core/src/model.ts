@@ -360,6 +360,8 @@ export interface ItemPhoto {
   };
   effectiveDpi?: number;
   quality?: "ok" | "upscaled" | "low";
+  /** Ручное положение/размер фото на листе (мм, множитель). */
+  placement?: { dx: number; dy: number; scale: number };
   upscaled?: boolean;
   warnings?: string[];
   alt?: string;
@@ -433,7 +435,7 @@ export function applyPriceUpdates(ws: Workspace, updates: PriceUpdate[], at = ne
  * которую перетащили на место): на лист, в отпечаток документа и в журнал изменений она не попадает, пока в неё не ввели данные.
  */
 export function isBlankItem(it: Item): boolean {
-  return !it.name.trim() && !it.note?.trim() && it.prices.every((p) => p == null) && it.variations.length === 0;
+  return !it.name.trim() && !it.note?.trim() && !it.photo?.previewUrl && it.prices.every((p) => p == null) && it.variations.length === 0;
 }
 
 /** Таблица так, как она печатается: без пустых позиций. */
