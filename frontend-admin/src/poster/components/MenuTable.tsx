@@ -327,7 +327,10 @@ export function MenuTables({ doc }: { doc: MenuDoc }) {
     const columns = style === "addons" ? ["+"] : style === "compact" || seasonal ? ["1 шт"] : prev ? [...prev.columns] : ["1 шт"];
     const id = uid("g");
     update((w) => {
-      w.groups.push({ id, title: style === "addons" ? "Добавки" : seasonal ? "Сезонные напитки" : "Новая таблица", style, columns, items: [] });
+      const items = seasonal
+        ? Array.from({ length: 3 }, () => ({ id: uid("i"), name: "", prices: [null], variations: [] }))
+        : [];
+      w.groups.push({ id, title: style === "addons" ? "Добавки" : seasonal ? "Сезонные напитки" : "Новая таблица", style, columns, items });
       setGroupIds(w, (ids) => {
         const at = beforeId ? ids.indexOf(beforeId) : -1;
         return at < 0 ? [...ids, id] : [...ids.slice(0, at), id, ...ids.slice(at)];
@@ -835,6 +838,7 @@ function ItemRows({
               title="Фото напитка"
             >
               {it.photo ? <img src={assetUrl(it.photo.previewUrl)} alt="" /> : <Icon name="plus" size={14} />}
+              <span>Фото</span>
             </button>
           )}
           <input
