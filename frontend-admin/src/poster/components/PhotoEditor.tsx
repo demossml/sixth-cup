@@ -78,6 +78,7 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>(item?.photo?.warnings ?? []);
+  const [autoUpscale, setAutoUpscale] = useState(true);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [imgTick, setImgTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -94,6 +95,7 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
   const rect = useMemo(() => (photo && sourceW ? cropWindow(sourceW, sourceH, trim, crop as PhotoCrop) : null), [photo, sourceW, sourceH, trim.x, trim.y, trim.w, trim.h, crop]);
   const dpi = rect ? Math.round(effectiveDpi(rect, slot, crop as PhotoCrop)) : 0;
   const qualityLow = !!photo && dpi > 0 && dpi < MIN_PRINT_DPI;
+  const blocked = qualityLow && !autoUpscale;
   const maxZoom = photo && sourceW ? maxZoomForDpi(sourceW, sourceH, trim, crop as PhotoCrop, slot) : 4;
   const aspect = crop.aspect === "4:5" ? 4 / 5 : crop.aspect === "3:2" ? 3 / 2 : 1;
 
@@ -136,10 +138,10 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
 
   const applyCrop = async () => {
     if (!photo) return;
-    if (qualityLow) { setError(`Недостаточно разрешения: ${dpi} dpi. Минимум ${MIN_PRINT_DPI} dpi — уменьшите зум или замените фото.`); return; }
+    if (blocked) { setError(`Недостаточно разрешения: ${dpi} dpi. Минимум ${MIN_PRINT_DPI} dpi — уменьшите зум, включите автоулучшение или замените фото.`); return; }
     setBusy(true); setError(null);
     try {
-      const r = await cropPosterMedia(photo.assetId, crop, slot);
+      const r = await cropPosterMedia(photo.assetId, crop, slot, autoUpscale);
       setPhoto(r.photo);
       setCrop(r.photo.crop);
       setWarnings(r.warnings);
@@ -238,7 +240,7 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
       <>
         <button type="button" className="btn" onClick={onClose}>Готово</button>
         {photo && <button type="button" className="btn" onClick={remove}>Удалить фото</button>}
-        {photo && <button type="button" className="btn primary" onClick={() => void applyCrop()} disabled={busy || qualityLow} title={qualityLow ? "Разрешение ниже 300 dpi" : "Сохранить кадр"}>{busy ? "Обрабатываю…" : qualityLow ? `Низкое разрешение · ${dpi} dpi` : "Применить кадр"}</button>}
+        {photo && <button type="button" className="btn primary" onClick={() => void applyCrop()} disabled={busy || blocked} title={blocked ? "Разрешение ниже 300 dpi" : "Сохранить кадр"}>{busy ? "Обрабатываю…" : blocked ? `Низкое разрешение · ${dpi} dpi` : qualityLow ? "Улучшить и применить" : "Применить кадр"}</button>}
       </>
     }>
       <div className="pe pe2">
@@ -274,9 +276,16 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
               <button type="button" className="btn" onClick={() => setCropClamped(photo.crop)} disabled={busy}>Сбросить</button>
             </div>
             <div className="pe-meta">
-              <span className={qualityLow ? "pe-dpi low" : "pe-dpi"}>≈ {dpi} dpi · минимум {MIN_PRINT_DPI}</span>
+              <span className={qualityLow ? (autoUpscale ? "pe-dpi warn" : "pe-dpi low") : "pe-dpi"}>≈ {dpi} dpi · минимум {MIN_PRINT_DPI}</span>
               {qualityLow && maxZoom > 0 && <span className="pe-limit">зум ≤ {maxZoom.toFixed(2)}×</span>}
+              {photo.upscaled && <span className="pe-limit">увеличено программно</span>}
             </div>
+            {qualityLow && (
+              <label className="pe-auto">
+                <input type="checkbox" checked={autoUpscale} onChange={(e) => setAutoUpscale(e.target.checked)} />
+                <span>Улучшать разрешение автоматически (Lanczos)</span>
+              </label>
+            )}
             <div className="pe-grid">
               <label className="field">
                 <span>Пропорции</span>
@@ -299,7 +308,9 @@ export function PhotoEditor({ groupId, itemId, onClose }: Props) {
           </>
         )}
         {error && <p className="warn-line" role="alert">{error}</p>}
-        {qualityLow && !error && <p className="warn-line">Разрешение ниже {MIN_PRINT_DPI} dpi. Уменьшите зум или замените фото, иначе печать будет недоступна.</p>}
+        {qualityLow && !error && (autoUpscale
+          ? <p className="warn-line pe-warn">Разрешение исходника ниже {MIN_PRINT_DPI} dpi. При применении будет автоматически увеличено (Lanczos); реальная детализация не восстановится.</p>
+          : <p className="warn-line">Разрешение ниже {MIN_PRINT_DPI} dpi. Уменьшите зум, включите автоулучшение или замените фото, иначе печать будет недоступна.</p>)}
         {warnings.filter((w) => !w.startsWith("Низкое разрешение")).map((w) => <p className="warn-line" key={w}>{w}</p>)}
         <p className="hint">Тяните фото мышью/пальцем · колесо — зум · +/− и стрелки с клавиатуры · 0 — авто. Оригинал сохраняется.</p>
       </div>

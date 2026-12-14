@@ -39,7 +39,8 @@ export type PosterMedia = {
   trimBox: TrimBox
   crop: PosterCrop
   effectiveDpi: number
-  quality: 'ok' | 'low'
+  quality: 'ok' | 'upscaled' | 'low'
+  upscaled: boolean
   warnings: string[]
 }
 
@@ -128,6 +129,7 @@ const assetOf = (row: Row, slot: SlotMm = DEFAULT_SLOT): PosterMedia => {
     crop,
     effectiveDpi: dpi,
     quality: dpi >= MIN_PRINT_DPI ? 'ok' : 'low',
+    upscaled: false,
     warnings: JSON.parse(row.warnings_json || '[]') as string[],
   }
 }
@@ -196,7 +198,7 @@ const normalize = async (input: Buffer): Promise<Buffer> => {
 const canvas = async (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).png().toBuffer()
 
-const renderCrop = async (original: Buffer, sourceW: number, sourceH: number, trim: TrimBox, crop: PosterCrop, slot: SlotMm) => {
+const renderCrop = async (original: Buffer, sourceW: number, sourceH: number, trim: TrimBox, crop: PosterCrop, slot: SlotMm, allowUpscale: boolean) => {
   const rect = cropWindow(sourceW, sourceH, trim, crop)
   const x = clamp(Math.round(rect.x), 0, Math.max(0, sourceW - 1))
   const y = clamp(Math.round(rect.y), 0, Math.max(0, sourceH - 1))
@@ -212,10 +214,16 @@ const renderCrop = async (original: Buffer, sourceW: number, sourceH: number, tr
   const [pw, ph] = PRINT[crop.aspect]
   const fit = crop.fit === 'cover' ? 'cover' : 'contain'
   let print: Buffer
+  let upscaled = false
+  // Shapr: resizing only when source is larger than target; otherwise we either
+  // upscale explicitly (Lanczos) or composite native pixels on a white target canvas.
   if (fit === 'cover') {
     const scale = Math.max(pw / rw, ph / rh)
     if (scale <= 1) {
-      print = await sharp(rotated).resize({ width: pw, height: ph, fit: 'cover' }).png({ compressionLevel: 9 }).toBuffer()
+      print = await sharp(rotated).resize({ width: pw, height: ph, fit: 'cover', kernel: 'lanczos3' }).png({ compressionLevel: 9 }).toBuffer()
+    } else if (allowUpscale) {
+      upscaled = true
+      print = await sharp(rotated).resize({ width: pw, height: ph, fit: 'cover', background: '#ffffff', kernel: 'lanczos3' }).sharpen({ sigma: 0.6 }).png({ compressionLevel: 9 }).toBuffer()
     } else {
       const base = await canvas(pw, ph)
       const left = Math.round((pw - rw) / 2)
@@ -227,8 +235,12 @@ const renderCrop = async (original: Buffer, sourceW: number, sourceH: number, tr
     if (scale < 1) {
       const nw = Math.max(1, Math.round(rw * scale))
       const nh = Math.max(1, Math.round(rh * scale))
-      const resized = await sharp(rotated).resize({ width: nw, height: nh, fit: 'fill' }).png().toBuffer()
+      const resized = await sharp(rotated).resize({ width: nw, height: nh, fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
       print = await sharp(await canvas(pw, ph)).composite([{ input: resized, left: Math.round((pw - nw) / 2), top: Math.round((ph - nh) / 2) }]).png({ compressionLevel: 9 }).toBuffer()
+    } else if (allowUpscale) {
+      upscaled = true
+      const resized = await sharp(rotated).resize({ width: pw, height: ph, fit: 'contain', background: '#ffffff', kernel: 'lanczos3' }).sharpen({ sigma: 0.6 }).png().toBuffer()
+      print = await sharp(resized).png({ compressionLevel: 9 }).toBuffer()
     } else {
       print = await sharp(await canvas(pw, ph)).composite([{ input: rotated, left: Math.round((pw - rw) / 2), top: Math.round((ph - rh) / 2) }]).png({ compressionLevel: 9 }).toBuffer()
     }
@@ -237,9 +249,13 @@ const renderCrop = async (original: Buffer, sourceW: number, sourceH: number, tr
   const preview = await sharp(print).resize({ width: 2000, height: 2000, fit: 'inside' }).webp({ quality: 88, effort: 4 }).toBuffer()
   const thumb = await sharp(print).resize({ width: 400, height: 400, fit: 'inside' }).webp({ quality: 82, effort: 4 }).toBuffer()
   const dpi = effectiveDpi(rect, slot, crop)
-  const quality: 'ok' | 'low' = dpi >= MIN_PRINT_DPI ? 'ok' : 'low'
-  const warnings = quality === 'low' ? [`Низкое разрешение: ${Math.round(dpi)} dpi при минимуме ${MIN_PRINT_DPI}. Уменьшите зум или замените фото.`] : []
-  return { crop, print, preview, thumb, width: outMeta.width ?? pw, height: outMeta.height ?? ph, effectiveDpi: Math.round(dpi), quality, warnings }
+  const quality: 'ok' | 'upscaled' | 'low' = dpi >= MIN_PRINT_DPI ? 'ok' : allowUpscale ? 'upscaled' : 'low'
+  const warnings = quality === 'low'
+    ? [`Низкое разрешение: ${Math.round(dpi)} dpi при минимуме ${MIN_PRINT_DPI}. Уменьшите зум или замените фото.`]
+    : quality === 'upscaled'
+      ? [`Исходник ${Math.round(dpi)} dpi — изображение автоматически увеличено (Lanczos) до печатного размера. Детализация не восстанавливается.`]
+      : []
+  return { crop, print, preview, thumb, width: outMeta.width ?? pw, height: outMeta.height ?? ph, effectiveDpi: Math.round(dpi), quality, upscaled, warnings }
 }
 
 export async function createPosterMedia(input: Buffer, declaredMime: string) {
@@ -257,7 +273,7 @@ export async function createPosterMedia(input: Buffer, declaredMime: string) {
   if (!sourceWidth || !sourceHeight) throw new Error('invalid_image')
   const trimBox = await detectTrim(original, sourceWidth, sourceHeight)
   const baseWarnings = await whiteWarning(original)
-  const r = await renderCrop(original, sourceWidth, sourceHeight, trimBox, DEFAULT_CROP, DEFAULT_SLOT)
+  const r = await renderCrop(original, sourceWidth, sourceHeight, trimBox, DEFAULT_CROP, DEFAULT_SLOT, false)
   const id = `pm-${Date.now()}-${randomBytes(6).toString('hex')}`
   const originalKey = `${id}-source.png`
   const printKey = `${id}-print.png`
@@ -277,7 +293,7 @@ export async function createPosterMedia(input: Buffer, declaredMime: string) {
   return assetOf(rowOf(id)!)
 }
 
-export async function cropPosterMedia(id: string, crop: Partial<PosterCrop>, slot: SlotMm = DEFAULT_SLOT) {
+export async function cropPosterMedia(id: string, crop: Partial<PosterCrop>, slot: SlotMm = DEFAULT_SLOT, allowUpscale = true) {
   const row = rowOf(id)
   if (!row) throw new Error('not_found')
   const originalPath = join(config.uploadsDir, row.original_key)
@@ -297,15 +313,15 @@ export async function cropPosterMedia(id: string, crop: Partial<PosterCrop>, slo
   }
   const sourceW = row.source_width || row.width
   const sourceH = row.source_height || row.height
-  const r = await renderCrop(original, sourceW, sourceH, rowTrim(row), next, slot)
+  const r = await renderCrop(original, sourceW, sourceH, rowTrim(row), next, slot, allowUpscale)
   write(row.print_key, r.print)
   write(row.preview_key, r.preview)
   write(row.thumb_key, r.thumb)
-  const previousWarnings = JSON.parse(row.warnings_json || '[]').filter((w: string) => !w.startsWith('Низкое разрешение'))
+  const previousWarnings = JSON.parse(row.warnings_json || '[]').filter((w: string) => !w.startsWith('Низкое разрешение') && !w.startsWith('Исходник'))
   db.prepare('UPDATE poster_media SET width=?, height=?, crop_json=?, warnings_json=? WHERE id=?')
     .run(r.width, r.height, JSON.stringify(r.crop), JSON.stringify([...previousWarnings, ...r.warnings]), id)
   const asset = assetOf(rowOf(id)!, slot)
-  return { ...asset, effectiveDpi: r.effectiveDpi, quality: r.quality, warnings: [...previousWarnings, ...r.warnings] }
+  return { ...asset, effectiveDpi: r.effectiveDpi, quality: r.quality, upscaled: r.upscaled, warnings: [...previousWarnings, ...r.warnings] }
 }
 
 export function deletePosterMedia(id: string) {

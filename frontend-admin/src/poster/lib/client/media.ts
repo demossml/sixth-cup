@@ -18,7 +18,8 @@ export type PosterAsset = {
   trimBox: TrimBox;
   crop: PhotoCrop & { aspect: PhotoAspect; fit: PhotoFit; background: "#fff" };
   effectiveDpi: number;
-  quality: "ok" | "low";
+  quality: "ok" | "upscaled" | "low";
+  upscaled?: boolean;
   warnings: string[];
 };
 
@@ -37,6 +38,7 @@ const toPhoto = (a: PosterAsset): ItemPhoto => ({
   crop: a.crop,
   effectiveDpi: a.effectiveDpi,
   quality: a.quality,
+  upscaled: a.upscaled,
   warnings: a.warnings,
 });
 
@@ -58,11 +60,12 @@ export async function cropPosterMedia(
   id: string,
   crop: ItemPhoto["crop"],
   slot?: SlotMm,
+  autoUpscale = true,
 ): Promise<{ photo: ItemPhoto; warnings: string[] }> {
   const res = await posterFetch(`/media/${encodeURIComponent(id)}/crop`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ crop, slot }),
+    body: JSON.stringify({ crop, slot, autoUpscale }),
   });
   if (!res.ok) await fail(res);
   const body = (await res.json()) as { asset: PosterAsset };

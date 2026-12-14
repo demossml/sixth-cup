@@ -56,15 +56,16 @@ export const adminPoster = new Hono()
   })
 
   .post('/poster/media/:id/crop', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { crop?: Record<string, unknown>; slot?: Record<string, unknown> } | null
+    const body = (await c.req.json().catch(() => null)) as { crop?: Record<string, unknown>; slot?: Record<string, unknown>; autoUpscale?: boolean } | null
     try {
       const slot = body?.slot && typeof body.slot === 'object'
         ? { w: Number((body.slot as { w?: unknown }).w), h: Number((body.slot as { h?: unknown }).h) }
         : undefined
       const validSlot = slot && Number.isFinite(slot.w) && Number.isFinite(slot.h) && slot.w > 0 && slot.h > 0 ? slot : undefined
-      const asset = await cropPosterMedia(c.req.param('id'), (body?.crop ?? {}) as never, validSlot)
+      const autoUpscale = body?.autoUpscale !== false
+      const asset = await cropPosterMedia(c.req.param('id'), (body?.crop ?? {}) as never, validSlot, autoUpscale)
       if (asset.quality === 'low') {
-        return c.json({ error: 'quality_below_limit', message: `Недостаточное разрешение: ${asset.effectiveDpi} dpi (минимум 300). Уменьшите зум или замените фото.`, asset }, 422)
+        return c.json({ error: 'quality_below_limit', message: `Недостаточное разрешение: ${asset.effectiveDpi} dpi (минимум 300). Уменьшите зум, включите автоприменение или замените фото.`, asset }, 422)
       }
       audit(c, asset.id, 'poster media crop')
       return c.json({ asset })

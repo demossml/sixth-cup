@@ -359,7 +359,8 @@ export interface ItemPhoto {
     background: "#fff";
   };
   effectiveDpi?: number;
-  quality?: "ok" | "low";
+  quality?: "ok" | "upscaled" | "low";
+  upscaled?: boolean;
   warnings?: string[];
   alt?: string;
 }
