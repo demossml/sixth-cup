@@ -657,33 +657,45 @@ export class ProductPushService {
    * Like 1C "clear nomenclature": list all Cloud products → DELETE → clear our links → push from 6.7.
    * Does not delete rows in local `products` table — only Evotor side + link table.
    */
-  async wipeCloudAndResync(storeUuid: string): Promise<{
+  private async deleteAllRemote(storeUuid: string): Promise<{
     listed: number
+    groups: number
     deleted: number
+    groupsDeleted: number
     deleteErrors: string[]
-    linksCleared: number
-    pushed: number
-    pushErrors: string[]
-    extrasFailed: number
   }> {
     const deleteErrors: string[] = []
-    let listed = 0
-    let deleted = 0
+    let remote: Record<string, unknown>[]
     try {
-      const remote = await this.remoteProducts(storeUuid)
-      listed = remote.length
-      const linked = new Set((this.db.prepare(`SELECT evotor_uuid FROM product_store_links WHERE store_uuid=? AND evotor_uuid IS NOT NULL`).all(storeUuid) as { evotor_uuid: string }[]).map((x) => x.evotor_uuid))
-      const ids = remote.filter((r) => { const id = remoteId(r); const article = remoteArticleNumber(r); return Boolean((id && linked.has(id)) || (article && /^sc-\d+$/.test(article))) })
-        .map((r) => remoteId(r)).filter((id): id is string => Boolean(id))
-      // Prefer DELETE; on failure collect and continue
+      remote = await this.remoteProducts(storeUuid)
+    } catch (e) {
+      return { listed: 0, groups: 0, deleted: 0, groupsDeleted: 0, deleteErrors: [`list: ${String(e).slice(0, 200)}`] }
+    }
+    let remoteGroups: Record<string, unknown>[] = []
+    try {
+      remoteGroups = await this.remoteGroups(storeUuid)
+    } catch (e) {
+      deleteErrors.push(`groups list: ${String(e).slice(0, 200)}`)
+    }
+    const isGroup = (r: Record<string, unknown>) => r.group === true || r.is_group === true || r.isGroup === true
+    const productIds = remote.filter((r) => !isGroup(r)).map((r) => remoteId(r)).filter((id): id is string => Boolean(id))
+    const groupIds = remoteGroups.map((r) => remoteId(r)).filter((id): id is string => Boolean(id))
+    // Fallback для старого v1-ответа, где группы могли прийти в products[].
+    if (!groupIds.length) {
+      for (const r of remote) {
+        if (!isGroup(r)) continue
+        const id = remoteId(r)
+        if (id) groupIds.push(id)
+      }
+    }
+    let deleted = 0
+    let groupsDeleted = 0
+    if (productIds.length) {
       try {
-        if (ids.length) {
-          await this.api(storeUuid).deleteCloudProducts(storeUuid, ids)
-          deleted = ids.length
-        }
+        await this.api(storeUuid).deleteCloudProducts(storeUuid, productIds)
+        deleted = productIds.length
       } catch (e) {
-        // Fallback: try one-by-one so one bad id does not block all
-        for (const id of ids) {
+        for (const id of productIds) {
           try {
             await this.api(storeUuid).deleteCloudProducts(storeUuid, [id])
             deleted++
@@ -691,32 +703,79 @@ export class ProductPushService {
             deleteErrors.push(`${id.slice(0, 8)}: ${String(e2).slice(0, 160)}`)
           }
         }
-        if (!ids.length) deleteErrors.push(String(e).slice(0, 200))
       }
-    } catch (e) {
-      deleteErrors.push(`list: ${String(e).slice(0, 200)}`)
     }
+    if (groupIds.length) {
+      try {
+        const api = this.api(storeUuid) as unknown as { deleteCloudProductGroups?: (s: string, ids: string[]) => Promise<unknown> }
+        if (typeof api.deleteCloudProductGroups !== 'function') throw new Error('deleteCloudProductGroups is not available')
+        await api.deleteCloudProductGroups(storeUuid, groupIds)
+        groupsDeleted = groupIds.length
+      } catch (e) {
+        const api = this.api(storeUuid) as unknown as { deleteCloudProductGroups?: (s: string, ids: string[]) => Promise<unknown> }
+        if (typeof api.deleteCloudProductGroups !== 'function') {
+          deleteErrors.push(`groups delete: ${String(e).slice(0, 200)}`)
+        } else {
+          for (const id of groupIds) {
+            try {
+              await api.deleteCloudProductGroups!(storeUuid, [id])
+              groupsDeleted++
+            } catch (e2) {
+              deleteErrors.push(`group ${id.slice(0, 8)}: ${String(e2).slice(0, 160)}`)
+            }
+          }
+        }
+      }
+    }
+    return { listed: remote.length, groups: groupIds.length, deleted, groupsDeleted, deleteErrors }
+  }
 
-    const clear = this.db
-      .prepare(`DELETE FROM product_store_links WHERE store_uuid=?`)
-      .run(storeUuid)
-    const linksCleared = Number(clear.changes ?? 0)
-
-    // After wiping Cloud + links, local evotor_products still says SYNCED + old UUID.
-    // enqueue() then skips all products (needsSync=false) → pushed:0, false-green.
-    // Reset tracking so the following push recreates products in Cloud.
-    this.db.prepare(
-      `DELETE FROM evotor_products WHERE store_uuid=? AND (variant='' OR variant IS NULL)`,
-    ).run(storeUuid)
-    this.db.prepare(
-      `DELETE FROM evotor_outbox WHERE store_uuid=? AND entity='PRODUCT' AND status IN ('PENDING','DONE')`,
-    ).run(storeUuid)
-
+  /**
+   * Полное пересоздание прайса точки как «удалить весь прайс-лист и залить заново»:
+   * удаляет ВСЕ товары и группы Эвотор (не только связанные с 6.7), очищает только
+   * локальные связи/трекинг и выгружает каталог 6.7 заново. Local `products` не трогает.
+   */
+  async wipeCloudAndResync(storeUuid: string): Promise<{
+    listed: number
+    deleted: number
+    groups: number
+    groupsDeleted: number
+    deleteErrors: string[]
+    linksCleared: number
+    pushed: number
+    pushErrors: string[]
+    extrasFailed: number
+  }> {
+    this.ensureSchema()
+    const wipe = await this.deleteAllRemote(storeUuid)
+    if (wipe.deleteErrors.length > 0) {
+      return {
+        listed: wipe.listed,
+        deleted: wipe.deleted,
+        groups: wipe.groups,
+        groupsDeleted: wipe.groupsDeleted,
+        deleteErrors: wipe.deleteErrors.slice(0, 20),
+        linksCleared: 0,
+        pushed: 0,
+        pushErrors: [],
+        extrasFailed: 0,
+      }
+    }
+    const linksCleared = Number(
+      this.db.prepare('DELETE FROM product_store_links WHERE store_uuid=?').run(storeUuid).changes ?? 0,
+    )
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM evotor_products WHERE store_uuid=?').run(storeUuid)
+      this.db.prepare(`DELETE FROM evotor_outbox WHERE store_uuid=? AND entity='PRODUCT'`).run(storeUuid)
+      this.db.prepare('UPDATE evotor_stores SET catalog_paused=0 WHERE store_uuid=?').run(storeUuid)
+    })()
     const push = await this.pushToStore(storeUuid)
     return {
-      listed,
-      deleted,
-      deleteErrors: deleteErrors.slice(0, 20),
+      listed: wipe.listed,
+      deleted: wipe.deleted,
+      groups: wipe.groups,
+      groupsDeleted: wipe.groupsDeleted,
+      deleteErrors: [],
       linksCleared,
       pushed: push.pushed,
       pushErrors: push.errors.slice(0, 20),
@@ -733,49 +792,35 @@ export class ProductPushService {
     listed: number
     deleted: number
     groups: number
+    groupsDeleted: number
     deleteErrors: string[]
   }> {
     this.ensureSchema()
     if (!this.api(storeUuid).isConfigured) {
-      return { listed: 0, deleted: 0, groups: 0, deleteErrors: ['[list] GET products status=0 EVOTOR_API_TOKEN not set'] }
+      return { listed: 0, deleted: 0, groups: 0, groupsDeleted: 0, deleteErrors: ['[list] GET products status=0 EVOTOR_API_TOKEN not set'] }
     }
-    let remote: Record<string, unknown>[] = []
-    try {
-      remote = await this.remoteProducts(storeUuid)
-    } catch (e) {
-      return { listed: 0, deleted: 0, groups: 0, deleteErrors: [`list: ${String(e).slice(0, 200)}`] }
+    const wipe = await this.deleteAllRemote(storeUuid)
+    const listFailed = wipe.deleteErrors.some((e) => e.startsWith('list:'))
+    if (!listFailed) {
+      this.db.transaction(() => {
+        this.db.prepare('DELETE FROM product_store_links WHERE store_uuid=?').run(storeUuid)
+        this.db.prepare('DELETE FROM evotor_products WHERE store_uuid=?').run(storeUuid)
+        this.db.prepare(`DELETE FROM evotor_outbox WHERE store_uuid=? AND entity='PRODUCT' AND status IN ('PENDING','DONE')`).run(storeUuid)
+        // Чеки продолжают опрашиваться, но каталог сам не вернётся: пауза снимается только явной выгрузкой.
+        this.db.prepare('UPDATE evotor_stores SET catalog_paused=1 WHERE store_uuid=?').run(storeUuid)
+      })()
+      log.warn('evotor catalog purged', {
+        store: shortId(storeUuid), listed: wipe.listed, deleted: wipe.deleted,
+        groups: wipe.groups, groupsDeleted: wipe.groupsDeleted, errors: wipe.deleteErrors.length,
+      })
     }
-    const ids = remote.map((r) => remoteId(r)).filter((id): id is string => Boolean(id))
-    const groups = remote.filter((r) => r.group === true || r.is_group === true || r.isGroup === true).length
-    const deleteErrors: string[] = []
-    let deleted = 0
-    if (ids.length) {
-      try {
-        await this.api(storeUuid).deleteCloudProducts(storeUuid, ids)
-        deleted = ids.length
-      } catch (e) {
-        // По одному: одна «занятая» позиция не должна блокировать остальные
-        for (const id of ids) {
-          try {
-            await this.api(storeUuid).deleteCloudProducts(storeUuid, [id])
-            deleted++
-          } catch (e2) {
-            deleteErrors.push(`${id.slice(0, 8)}: ${String(e2).slice(0, 160)}`)
-          }
-        }
-      }
+    return {
+      listed: wipe.listed,
+      deleted: wipe.deleted,
+      groups: wipe.groups,
+      groupsDeleted: wipe.groupsDeleted,
+      deleteErrors: wipe.deleteErrors.slice(0, 20),
     }
-    this.db.transaction(() => {
-      this.db.prepare('DELETE FROM product_store_links WHERE store_uuid=?').run(storeUuid)
-      this.db.prepare(`DELETE FROM evotor_products WHERE store_uuid=? AND (variant='' OR variant IS NULL)`).run(storeUuid)
-      this.db.prepare(`DELETE FROM evotor_outbox WHERE store_uuid=? AND entity='PRODUCT' AND status IN ('PENDING','DONE')`).run(storeUuid)
-      // Чеки продолжают опрашиваться, но каталог сам не вернётся: пауза снимается только явной выгрузкой.
-      this.db.prepare('UPDATE evotor_stores SET catalog_paused=1 WHERE store_uuid=?').run(storeUuid)
-    })()
-    log.warn('evotor catalog purged', {
-      store: shortId(storeUuid), listed: remote.length, deleted, groups, errors: deleteErrors.length,
-    })
-    return { listed: remote.length, deleted, groups, deleteErrors: deleteErrors.slice(0, 20) }
   }
 
   /** Точка на паузе автовыгрузки каталога (прайс удалён вручную). */
@@ -794,6 +839,123 @@ export class ProductPushService {
     try {
       this.db.prepare('UPDATE evotor_stores SET catalog_paused=0 WHERE store_uuid=?').run(storeUuid)
     } catch { /* old DB */ }
+  }
+
+  /**
+   * Диагностика дублей без изменений: товары/группы Эвотор и локальные товары.
+   * Нужна перед «полным пересозданием» и после него, чтобы не гадать по экрану кассы.
+   */
+  async findDuplicates(storeUuid: string): Promise<{
+    storeUuid: string
+    remoteProducts: number
+    remoteGroups: number
+    hasDuplicates: boolean
+    duplicateRemoteProducts: { key: string; kind: 'article' | 'name'; items: { id: string; name: string; articleNumber: string | null; price: number | null }[] }[]
+    duplicateRemoteGroups: { name: string; items: { id: string; name: string; parentId: string | null }[] }[]
+    duplicateLocalProducts: { key: string; kind: 'name' | 'group_size'; items: { id: number; name: string; price: number; groupId: number | null; variantLabel: string | null; available: number }[] }[]
+    zeroPriceRemote: { id: string; name: string; price: number | null }[]
+    remoteUnlinked: { id: string; name: string; articleNumber: string | null }[]
+    localWithoutLink: { id: number; name: string; price: number }[]
+  }> {
+    this.ensureSchema()
+    const remote = await this.remoteProducts(storeUuid)
+    let remoteGroups: Record<string, unknown>[] = []
+    try { remoteGroups = await this.remoteGroups(storeUuid) } catch { /* groups endpoint may be unavailable */ }
+    const isGroup = (r: Record<string, unknown>) => r.group === true || r.is_group === true || r.isGroup === true
+    const norm = (v: unknown) => String(v ?? '').normalize('NFKC').toLocaleLowerCase('ru-RU')
+      .replace(/ё/g, 'е')
+      .replace(/(\d)\s*(мл|ml|г|g)(?=\s|$)/g, '$1 $2')
+      .replace(/\s+/g, ' ').trim()
+    const articleOf = (r: Record<string, unknown>) => {
+      const a = remoteArticleNumber(r)
+      return a ? a.trim().toLowerCase() : null
+    }
+    const productItems = remote.filter((r) => !isGroup(r))
+    const byArticle = new Map<string, Record<string, unknown>[]>()
+    const byName = new Map<string, Record<string, unknown>[]>()
+    for (const r of productItems) {
+      const a = articleOf(r)
+      if (a) byArticle.set(a, [...(byArticle.get(a) ?? []), r])
+      const n = norm(r.name)
+      if (n) byName.set(n, [...(byName.get(n) ?? []), r])
+    }
+    const mapItem = (r: Record<string, unknown>) => ({
+      id: remoteId(r) ?? '',
+      name: String(r.name ?? ''),
+      articleNumber: remoteArticleNumber(r),
+      price: remoteNumber(r.price ?? r.priceOut ?? r.price_out),
+    })
+    const duplicateRemoteProducts: { key: string; kind: 'article' | 'name'; items: { id: string; name: string; articleNumber: string | null; price: number | null }[] }[] = []
+    for (const [key, list] of byArticle) if (list.length > 1) duplicateRemoteProducts.push({ key, kind: 'article', items: list.map(mapItem) })
+    for (const [key, list] of byName) if (list.length > 1) duplicateRemoteProducts.push({ key, kind: 'name', items: list.map(mapItem) })
+
+    const groupsByName = new Map<string, Record<string, unknown>[]>()
+    for (const g of remoteGroups) {
+      const n = norm(g.name)
+      if (n) groupsByName.set(n, [...(groupsByName.get(n) ?? []), g])
+    }
+    const duplicateRemoteGroups = [...groupsByName.entries()]
+      .filter(([, list]) => list.length > 1)
+      .map(([name, list]) => ({
+        name,
+        items: list.map((g) => ({
+          id: remoteId(g) ?? '',
+          name: String(g.name ?? ''),
+          parentId: typeof g.parent_id === 'string' ? g.parent_id : (typeof g.parentId === 'string' ? g.parentId : null),
+        })),
+      }))
+
+    const local = this.db.prepare(`
+      SELECT id, name, price, group_id AS groupId, variant_label AS variantLabel, COALESCE(available,1) AS available
+      FROM products WHERE COALESCE(is_group,0)=0
+    `).all() as { id: number; name: string; price: number; groupId: number | null; variantLabel: string | null; available: number }[]
+    const localByName = new Map<string, typeof local>()
+    const localByGroupSize = new Map<string, typeof local>()
+    for (const p of local) {
+      const n = norm(p.name)
+      if (n) localByName.set(n, [...(localByName.get(n) ?? []), p])
+      if (p.groupId != null) {
+        const k = `${p.groupId}:${norm(p.variantLabel ?? p.name)}`
+        localByGroupSize.set(k, [...(localByGroupSize.get(k) ?? []), p])
+      }
+    }
+    const mapLocal = (p: { id: number; name: string; price: number; groupId: number | null; variantLabel: string | null; available: number }) => p
+    const duplicateLocalProducts: { key: string; kind: 'name' | 'group_size'; items: { id: number; name: string; price: number; groupId: number | null; variantLabel: string | null; available: number }[] }[] = []
+    for (const [key, list] of localByName) if (list.length > 1) duplicateLocalProducts.push({ key, kind: 'name', items: list.map(mapLocal) })
+    for (const [key, list] of localByGroupSize) if (list.length > 1) duplicateLocalProducts.push({ key, kind: 'group_size', items: list.map(mapLocal) })
+
+    const links = new Set((this.db.prepare(
+      `SELECT evotor_uuid FROM product_store_links WHERE store_uuid=? AND evotor_uuid IS NOT NULL`,
+    ).all(storeUuid) as { evotor_uuid: string }[]).map((r) => r.evotor_uuid))
+    const localIdsWithLink = new Set((this.db.prepare(
+      `SELECT product_id FROM product_store_links WHERE store_uuid=? AND evotor_uuid IS NOT NULL AND TRIM(evotor_uuid) <> ''`,
+    ).all(storeUuid) as { product_id: number }[]).map((r) => Number(r.product_id)))
+    const remoteUnlinked = productItems
+      .filter((r) => {
+        const id = remoteId(r)
+        return !id || !links.has(id)
+      })
+      .map((r) => ({ id: remoteId(r) ?? '', name: String(r.name ?? ''), articleNumber: remoteArticleNumber(r) }))
+    const localWithoutLink = local
+      .filter((p) => !localIdsWithLink.has(Number(p.id)))
+      .map((p) => ({ id: Number(p.id), name: String(p.name), price: Number(p.price) }))
+    const zeroPriceRemote = productItems
+      .map(mapItem)
+      .filter((x) => x.price == null || x.price === 0)
+      .map((x) => ({ id: x.id, name: x.name, price: x.price }))
+    const hasDuplicates = duplicateRemoteProducts.length > 0 || duplicateRemoteGroups.length > 0 || duplicateLocalProducts.length > 0
+    return {
+      storeUuid,
+      remoteProducts: productItems.length,
+      remoteGroups: remoteGroups.length,
+      hasDuplicates,
+      duplicateRemoteProducts,
+      duplicateRemoteGroups,
+      duplicateLocalProducts,
+      zeroPriceRemote,
+      remoteUnlinked,
+      localWithoutLink: localWithoutLink.slice(0, 200),
+    }
   }
 
   async verifyStore(storeUuid: string): Promise<{ drift: { productId: number; evotorUuid: string; issue: string }[]; count: number }> {

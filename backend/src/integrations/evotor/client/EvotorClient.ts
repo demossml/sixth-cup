@@ -154,6 +154,22 @@ export class EvotorClient {
     return { deleted: unique.length, batches: results.length }
   }
 
+  /**
+   * DELETE /stores/{id}/product-groups?id=uuid1,uuid2 (Cloud API: до 100 групп в запросе).
+   * Удаляет группы товаров/модификаций; товары нужно удалять раньше групп.
+   */
+  async deleteCloudProductGroups(storeId: string, groupIds: string[]): Promise<unknown> {
+    if (!groupIds.length) return { deleted: 0, batches: 0 }
+    const unique = [...new Set(groupIds.filter(Boolean))]
+    const results: unknown[] = []
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100)
+      const q = chunk.map(encodeURIComponent).join(',')
+      results.push(await this.requestJson(`${evotorPaths.v2ProductGroups(storeId)}?id=${q}`, 'DELETE', undefined, 'delete-groups'))
+    }
+    return { deleted: unique.length, batches: results.length }
+  }
+
 
   /** Legacy v1 bulk product write retained only for explicit recovery tooling. */
   async postProducts(storeId: string, products: Record<string, unknown>[]): Promise<unknown> {

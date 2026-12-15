@@ -14,6 +14,17 @@ const LEVEL: Record<string, { tone: Tone; label: string }> = {
   ok: { tone: 'ok', label: 'Работает' }, warn: { tone: 'warn', label: 'Давно не опрашивалась' }, bad: { tone: 'bad', label: 'Проблема' }, off: { tone: 'neutral', label: 'Выключена' },
 }
 type Drift = { drift: { productId: number; evotorUuid: string; issue: string }[]; count: number }
+type Duplicates = {
+  hasDuplicates: boolean
+  remoteProducts: number
+  remoteGroups: number
+  duplicateRemoteProducts: { key: string; kind: string; items: { id: string; name: string; articleNumber: string | null; price: number | null }[] }[]
+  duplicateRemoteGroups: { name: string; items: { id: string; name: string; parentId: string | null }[] }[]
+  duplicateLocalProducts: { key: string; kind: string; items: { id: number; name: string; price: number; available: number }[] }[]
+  zeroPriceRemote: { id: string; name: string; price: number | null }[]
+  remoteUnlinked: { id: string; name: string; articleNumber: string | null }[]
+  localWithoutLink: { id: number; name: string; price: number }[]
+}
 type Employee = { uuid: string; name: string | null; role: string | null; storeUuid: string | null }
 type TokenRow = { id: number; label: string; tokenHint: string; active: boolean; storeUuids: string[]; createdAt: number; updatedAt: number }
 
@@ -29,6 +40,7 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
   const toast = useToast()
   const [busy, setBusy] = useState('')
   const [drift, setDrift] = useState<Drift | null>(null)
+  const [dupes, setDupes] = useState<Duplicates | null>(null)
   const [wipe, setWipe] = useState(false)
   const [purge, setPurge] = useState(false)
   const run = async (key: string, fn: () => Promise<string>) => {
@@ -107,7 +119,13 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
           <Button size="sm" variant="secondary" loading={busy === 'sync'} onClick={() => run('sync', async () => { const r = await api<{ ok: boolean; pulled: unknown; failed: number }>(`/evotor/stores/${s.uuid}/sync`, { method: 'POST' }); return r.ok ? 'Каталог синхронизирован' : `Синхронизация с ошибками: ${r.failed}` })}>Синхронизировать каталог</Button>
           <Button size="sm" variant="secondary" loading={busy === 'push'} onClick={() => run('push', async () => { const r = await api<{ ok: boolean; failed: number }>(`/evotor/stores/${s.uuid}/push-products`, { method: 'POST' }); return r.ok ? 'Товары выгружены' : `Выгружено с ошибками: ${r.failed}` })}>Выгрузить товары</Button>
           <Button size="sm" variant="secondary" loading={busy === 'drift'} onClick={() => run('drift', async () => { const r = await api<Drift>(`/evotor/stores/${s.uuid}/products/drift`); setDrift(r); return r.drift.length ? `Расхождений: ${r.drift.length}` : 'Расхождений нет' })}>Проверить расхождения</Button>
-          <Button size="sm" variant="secondary" onClick={() => setWipe(true)}>Пересоздать каталог…</Button>
+          <Button size="sm" variant="secondary" loading={busy === 'dupes'} onClick={() => run('dupes', async () => {
+            const r = await api<Duplicates>(`/evotor/stores/${s.uuid}/products/duplicates`)
+            setDupes(r)
+            const n = r.duplicateRemoteProducts.length + r.duplicateRemoteGroups.length + r.duplicateLocalProducts.length
+            return r.hasDuplicates ? `Найдено групп дублей: ${n}` : 'Дублей не найдено'
+          })}>Проверить дубли</Button>
+          <Button size="sm" variant="secondary" onClick={() => setWipe(true)}>Очистить и залить весь прайс…</Button>
           <Button
             size="sm"
             variant="danger"
@@ -115,6 +133,26 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
           >
             Удалить прайс-лист…
           </Button>
+        </div>
+      )}
+      {dupes && (
+        <div className="mt-2 rounded-lg border border-line bg-surface-2/40 p-2 text-xs text-ink-secondary">
+          <div className="font-semibold text-ink">
+            Дубли: товары {dupes.duplicateRemoteProducts.length}, группы {dupes.duplicateRemoteGroups.length}, локально {dupes.duplicateLocalProducts.length}
+            {' '}(в Эвоторе товаров {dupes.remoteProducts}, групп {dupes.remoteGroups})
+          </div>
+          {dupes.duplicateRemoteProducts.slice(0, 10).map((g) => (
+            <div key={`${g.kind}:${g.key}`}>Эвотор {g.kind}={g.key}: {g.items.map((x) => x.name).join(' / ')}</div>
+          ))}
+          {dupes.duplicateRemoteGroups.slice(0, 10).map((g) => (
+            <div key={`grp:${g.name}`}>Группа «{g.name}»: {g.items.length} шт.</div>
+          ))}
+          {dupes.duplicateLocalProducts.slice(0, 10).map((g) => (
+            <div key={`loc:${g.kind}:${g.key}`}>6.7 {g.kind}={g.key}: {g.items.map((x) => `#${x.id} ${x.name}`).join(' / ')}</div>
+          ))}
+          {(dupes.zeroPriceRemote.length > 0 || dupes.remoteUnlinked.length > 0) && (
+            <div>В Эвоторе: с нулевой/пустой ценой {dupes.zeroPriceRemote.length}, без связи с 6.7 {dupes.remoteUnlinked.length}</div>
+          )}
         </div>
       )}
       {drift && drift.count > 0 && (
@@ -154,11 +192,12 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
         onConfirm={() => { void run('wipe', async () => {
           // Двойной клик по «Пересоздать» запускал два wipe параллельно: удаление и выгрузка
           // гонялись за одни товары, Эвотор отвечал 400. Сервер тоже отдаёт 409 на второй вызов.
-          const r = await api<{ ok: boolean; partial?: boolean; pushed?: number; pushErrors?: string[] }>(`/evotor/stores/${s.uuid}/wipe-catalog`, { method: 'POST' })
-          if (r.ok) return 'Каталог пересоздан'
-          return `Пересоздан с ошибками: ${r.pushErrors?.length ?? 0} из ${(r.pushErrors?.length ?? 0) + (r.pushed ?? 0)}`
+          const r = await api<{ ok: boolean; partial?: boolean; pushed?: number; pushErrors?: string[]; deleteErrors?: string[] }>(`/evotor/stores/${s.uuid}/wipe-catalog`, { method: 'POST' })
+          if (r.ok) return 'Прайс-лист очищен и залит заново'
+          const errs = (r.pushErrors?.length ?? 0) + (r.deleteErrors?.length ?? 0)
+          return `Пересоздан с ошибками: ${errs} из ${(r.pushed ?? 0) + errs}`
         }).finally(() => setWipe(false)) }}>
-        Товары нашего каталога на точке «{s.name}» будут удалены в Эвотор и выгружены заново.
+        В Эвотор будут удалены <b>все товары и группы</b> точки «{s.name}» — как «удалить полный прайс-лист и залить заново» в 1С — затем весь каталог 6.7 выгрузится заново. Каталог 6.7 не пострадает.
       </ConfirmDialog>
     </Card>
   )

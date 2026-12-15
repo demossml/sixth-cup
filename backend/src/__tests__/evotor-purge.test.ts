@@ -40,7 +40,7 @@ function storeRow(paused = 0) {
 }
 
 function fakeClient(opts: { failId?: string; listError?: boolean } = {}) {
-  const calls: { deleted: string[] } = { deleted: [] }
+  const calls: { deleted: string[]; deletedGroups: string[] } = { deleted: [], deletedGroups: [] }
   const client = {
     isConfigured: true,
     getStores: async () => ({ items: [{ uuid: STORE, name: 'Бухгалтерион' }] }),
@@ -49,13 +49,16 @@ function fakeClient(opts: { failId?: string; listError?: boolean } = {}) {
       return [
         { id: 'p1', name: 'Латте', articleNumber: 'sc-990' },
         { id: 'p2', name: 'Круассан' },
-        { id: 'g1', name: 'Напитки', group: true },
       ]
     },
+    getCloudProductGroups: async () => ({ items: [{ id: 'g1', name: 'Напитки' }] }),
     deleteCloudProducts: async (_store: string, ids: string[]) => {
-      if (opts.failId && ids.length === 3) throw new Error('status=400 batch')
       if (opts.failId && ids.includes(opts.failId)) throw new Error(`status=400 ${opts.failId}`)
       calls.deleted.push(...ids)
+      return { deleted: ids.length }
+    },
+    deleteCloudProductGroups: async (_store: string, ids: string[]) => {
+      calls.deletedGroups.push(...ids)
       return { deleted: ids.length }
     },
   }
@@ -76,11 +79,13 @@ describe('purgeCloudCatalog (сервис)', () => {
     const svc = new ProductPushService(db, client)
     const r = await svc.purgeCloudCatalog(STORE)
 
-    expect(r.deleted).toBe(3)
-    expect(r.listed).toBe(3)
+    expect(r.deleted).toBe(2)
+    expect(r.listed).toBe(2)
     expect(r.groups).toBe(1)
+    expect(r.groupsDeleted).toBe(1)
     expect(r.deleteErrors).toEqual([])
-    expect(calls.deleted.sort()).toEqual(['g1', 'p1', 'p2'])
+    expect(calls.deleted.sort()).toEqual(['p1', 'p2'])
+    expect(calls.deletedGroups.sort()).toEqual(['g1'])
 
     expect(db.prepare('SELECT COUNT(*) AS n FROM product_store_links WHERE store_uuid=?').get(STORE)).toEqual({ n: 0 })
     const prods = db.prepare(`SELECT COUNT(*) AS n FROM evotor_products WHERE store_uuid=?`).get(STORE) as { n: number }
@@ -98,8 +103,31 @@ describe('purgeCloudCatalog (сервис)', () => {
   it('частичный отказ: остальные позиции удаляются, ошибка попадает в список', async () => {
     const { client } = fakeClient({ failId: 'p2' })
     const r = await new ProductPushService(db, client).purgeCloudCatalog(STORE)
-    expect(r.deleted).toBe(2)
+    expect(r.deleted).toBe(1)
     expect(r.deleteErrors.join(' ')).toContain('p2')
+  })
+
+  it('wipe удаляет все товары и группы, включая несвязанные, и запускает полную выгрузку', async () => {
+    db.prepare('DELETE FROM product_store_links').run()
+    db.prepare('DELETE FROM evotor_products').run()
+    db.prepare('DELETE FROM evotor_outbox').run()
+    db.prepare('DELETE FROM products').run()
+    const calls: { deleted: string[]; groups: string[] } = { deleted: [], groups: [] }
+    const client = {
+      isConfigured: true,
+      getProducts: async () => [{ id: 'p1', name: 'Латте', articleNumber: 'sc-990' }, { id: 'orphan', name: 'Старый дубль', price: 0 }],
+      getCloudProductGroups: async () => ({ items: [{ id: 'g1', name: 'Напитки' }] }),
+      deleteCloudProducts: async (_s: string, ids: string[]) => { calls.deleted.push(...ids); return { deleted: ids.length } },
+      deleteCloudProductGroups: async (_s: string, ids: string[]) => { calls.groups.push(...ids); return { deleted: ids.length } },
+    } as any
+    const r = await new ProductPushService(db, client).wipeCloudAndResync(STORE)
+    expect(r.deleteErrors).toEqual([])
+    expect(r.deleted).toBe(2)
+    expect(r.groupsDeleted).toBe(1)
+    expect(calls.deleted.sort()).toEqual(['orphan', 'p1'])
+    expect(calls.groups).toEqual(['g1'])
+    expect(db.prepare('SELECT COUNT(*) AS n FROM product_store_links WHERE store_uuid=?').get(STORE)).toEqual({ n: 0 })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM evotor_products WHERE store_uuid=?').get(STORE)).toEqual({ n: 0 })
   })
 
   it('ошибка списка: ничего не удалено и пауза не ставится', async () => {

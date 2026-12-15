@@ -16,8 +16,13 @@ A pending task's future `next_at` is preserved by repeated enqueue. Product-writ
 
 Use **Эвотор → Sync магазины / каталог** for a manual reconciliation. The response includes `ok`, per-store `pushed`, product-write `failed`, `extrasFailed`, and sample errors. `ok=false` / HTTP 502 means at least one product write failed; extras limitations alone do not mean product sync failed.
 
-The wipe-catalog operation is now a selective cleanup: it deletes remote products linked to 6.7 or carrying an `sc-{id}` article number, not every SKU in the store. It then clears this store's local links and resynchronizes. Do not invoke wipe from a background tick. Review the returned listed/deleted/created/extrasFailed counts and errors.
+The wipe-catalog operation is a full price-list replacement like 1C: it lists all remote products and product groups, deletes ALL of them (including orphan/duplicate SKUs), clears this store's local links/tracking, and pushes the full 6.7 catalog again. Do not invoke wipe from a background tick. Review the returned listed/deleted/groups/groupsDeleted/pushed/extrasFailed counts and errors. If any remote delete fails, local links are not cleared and push is aborted so duplicates are not created; retry after fixing the error.
 
 ## Polling
 
 Document polling remains independent. Catalog work respects outbox readiness, so a pending item with future `next_at` is not pushed every poll tick. Hourly reconciliation and manual admin sync remain available.
+
+
+## Проверка дублей
+
+`GET /api/admin/evotor/stores/:storeUuid/products/duplicates` — read-only диагностика: дубли товаров по `article_number`/имени в Эвоторе, дубли групп, локальные дубли по имени/`group_id + вариант`, товары с нулевой/пустой ценой, несвязанные товары Эвотора и локальные товары без связи. Ничего не удаляет.

@@ -77,3 +77,10 @@ For a new 6.7 product the first CREATE request contains no Evotor product UUID. 
 - снимает паузу любая явная операция: «Выгрузить товары», «Синхронизировать каталог», «Пересоздать каталог».
 
 Флаг `catalog_paused` добавляется автоматически в `migrateEvotorSchema` (как `sync_enabled`), отдельной SQL-миграции нет.
+
+
+## Полная замена прайса и проверка дублей
+
+- `GET /api/admin/evotor/stores/:storeUuid/products/duplicates` — диагностика дублей и несвязанных позиций (read-only).
+- `POST /api/admin/evotor/stores/:storeUuid/wipe-catalog` — полная замена: удалить **все** товары и группы в Эвотор (`DELETE /stores/{id}/products` и `/product-groups`), очистить локальные связи/трекинг и залить каталог 6.7 заново. При ошибке удаления локальные связи не чистятся и выгрузка не стартует.
+- `POST /api/admin/evotor/stores/:storeUuid/purge-catalog` (`confirm: "удалить"`) — только полное удаление прайса с паузой автовыгрузки; повторная выгрузка отдельной кнопкой.

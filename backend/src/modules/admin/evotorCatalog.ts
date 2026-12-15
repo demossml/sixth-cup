@@ -327,6 +327,15 @@ export const adminEvotorCatalog = new Hono()
     }
   })
 
+  .get('/evotor/stores/:storeUuid/products/duplicates', async (c) => {
+    const storeUuid = c.req.param('storeUuid')
+    try {
+      return c.json(await new ProductPushService(db, clientFor(storeUuid)).findDuplicates(storeUuid))
+    } catch (e) {
+      throw bad(String(e), 502)
+    }
+  })
+
   
   .post('/evotor/stores/:storeUuid/wipe-catalog', async (c) => {
     const storeUuid = c.req.param('storeUuid')
@@ -364,6 +373,8 @@ export const adminEvotorCatalog = new Hono()
           storeUuid,
           listed: result.listed,
           deleted: result.deleted,
+          groups: result.groups,
+          groupsDeleted: result.groupsDeleted,
           deleteErrors: result.deleteErrors,
           linksCleared: result.linksCleared,
           pushed: result.pushed,
@@ -423,6 +434,7 @@ export const adminEvotorCatalog = new Hono()
           listed: result.listed,
           deleted: result.deleted,
           groups: result.groups,
+          groupsDeleted: result.groupsDeleted,
           errors: result.deleteErrors,
           catalogPaused: true,
           hint: ok
