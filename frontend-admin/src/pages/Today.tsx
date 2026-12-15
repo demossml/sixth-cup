@@ -97,7 +97,7 @@ export default function Today() {
             <KpiTile label="Валовая прибыль" value={d.today.marginPct == null ? '—' : `${fmtKop(d.today.grossProfitKop)} ₽`} sub={d.today.marginPct == null ? 'себестоимость неполная' : `маржа ${fmtPct(d.today.marginPct)} · покрытие ${fmtPct(d.today.costCoveragePct)}`} tone={d.today.marginPct == null ? 'warn' : 'ok'} />
             <KpiTile label="Гости / карта" value={fmtPct(d.guests.identifiedPct)} sub={`${fmtNum(d.guests.newCards)} новых · ${fmtNum(d.guests.returningCards)} вернувшихся`} />
             <KpiTile label="Очередь / предзаказы" value={fmtNum((d.queue?.activePreorders ?? 0) + (d.queue?.activeKitchen ?? 0))} sub={`просрочено: ${fmtNum(d.queue?.overdue ?? 0)}`} tone={(d.queue?.overdue ?? 0) > 0 ? 'bad' : 'neutral'} />
-            <KpiTile label="Касса сейчас" value={d.cash.shift ? `Смена ${d.cash.shift.sessionNumber ?? '—'}` : 'Смена не открыта'} sub={`наличные ${fmtKop(d.cash.today.sales.cashKop)} ₽ · безнал ${fmtKop(d.cash.today.sales.cardKop + d.cash.today.sales.otherKop)} ₽`} tone={d.cash.alerts.length ? 'warn' : 'neutral'} />
+            <KpiTile label="Касса сейчас" value={d.cash.shift ? `Смена ${d.cash.shift.sessionNumber ?? '—'}` : 'Смена не открыта'} sub={`наличные ${fmtKop(d.cash.sales.cashKop)} ₽ · безнал ${fmtKop(d.cash.sales.cardKop + d.cash.sales.otherKop)} ₽`} tone={d.cash.alerts.length ? 'warn' : 'neutral'} />
           </div>
 
           <div className="today-alerts">
@@ -175,10 +175,10 @@ export default function Today() {
               <Card>
                 <div className="card-head"><div><div className="card-title">Касса и дисциплина</div><div className="card-sub">{d.cash.shift ? `Смена ${d.cash.shift.sessionNumber ?? '—'} · ${d.cash.shift.openedByName ?? 'сотрудник не указан'}` : 'Смена не открыта'}</div></div><div className="right"><button type="button" className="card-link" onClick={() => openAnalytics('cash')}>Касса →</button></div></div>
                 <div className="today-list">
-                  <div className="today-row"><span>Наличные</span><b>{fmtKop(d.cash.today.sales.cashKop)} ₽</b></div>
-                  <div className="today-row"><span>Безнал / прочее</span><b>{fmtKop(d.cash.today.sales.cardKop + d.cash.today.sales.otherKop)} ₽</b></div>
-                  <div className="today-row"><span>Возвраты</span><b>{fmtKop(d.cash.today.refunds.totalKop)} ₽</b></div>
-                  <div className="today-row"><span>Выплаты</span><b>{fmtKop(d.cash.today.cashOutcomeKop)} ₽</b></div>
+                  <div className="today-row"><span>Наличные</span><b>{fmtKop(d.cash.sales.cashKop)} ₽</b></div>
+                  <div className="today-row"><span>Безнал / прочее</span><b>{fmtKop(d.cash.sales.cardKop + d.cash.sales.otherKop)} ₽</b></div>
+                  <div className="today-row"><span>Возвраты</span><b>{fmtKop(d.cash.refunds.totalKop)} ₽</b></div>
+                  <div className="today-row"><span>Выплаты</span><b>{fmtKop(d.cash.cashOutcomeKop)} ₽</b></div>
                   <div className="today-row"><span>Остаток при закрытии</span><b>{d.cash.shift?.cashCloseKop == null ? '—' : `${fmtKop(d.cash.shift.cashCloseKop)} ₽`}</b></div>
                   <div className="today-row"><span>Расхождение</span><b>{d.cash.shift?.discrepancyKop == null ? (d.cash.shift?.openingFloatKop == null ? 'нет остатка на начало' : '—') : `${fmtKop(d.cash.shift.discrepancyKop)} ₽`}</b></div>
                   {d.cash.payouts.slice(0, 2).map((o) => <div className="today-row" key={o.docId}><span className="truncate">Выплата: {o.receiver ?? 'получатель не указан'}</span><span className="mono">{fmtKop(Math.abs(o.totalKop))} ₽</span></div>)}
