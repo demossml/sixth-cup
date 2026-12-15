@@ -22,6 +22,7 @@ import { useActiveOrder } from '../lib/useActiveOrder'
 import { banLeftSec, banText } from '../lib/orderBanner'
 import { benefitLabel, fetchQuote, type BenefitChoice, type QuoteResponse } from '../lib/menuConfig'
 import { useNow } from '../lib/useNow'
+import { usePwaUpdateBlock } from '../lib/usePwaUpdate'
 
 /**
  * Состав заказа отдельным экраном (как в макете): точка выдачи, бонусы, строки с составом,
@@ -30,6 +31,7 @@ import { useNow } from '../lib/useNow'
  * Бонусы PWA не списывает — касса применяет их при оплате; здесь только показываем, что доступно.
  */
 export default function CartPage() {
+  usePwaUpdateBlock('cart')
   const [params] = useSearchParams()
   const queryChannel = params.get('pay')
   const payChannel: 'card' | 'sbp' | null = queryChannel === 'card' || queryChannel === 'sbp' ? queryChannel : null

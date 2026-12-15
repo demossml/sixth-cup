@@ -1,20 +1,40 @@
-import { defineConfig } from 'vite'
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+
+const BUILD_AT = new Date().toISOString()
+const BUILD_ID = process.env.VITE_BUILD_ID || `${pkg.version}-${process.env.GITHUB_SHA?.slice(0, 8) || 'local'}-${Date.now().toString(36)}`
+
+/** Публичный /version.json: страховочная проверка версии помимо service worker. */
+const versionJsonPlugin: Plugin = {
+  name: 'sixth-cup-version-json',
+  writeBundle(options) {
+    const dir = resolve(options.dir ?? 'dist')
+    writeFileSync(resolve(dir, 'version.json'), JSON.stringify({ version: pkg.version, buildId: BUILD_ID, builtAt: BUILD_AT }, null, 2) + '\n')
+  },
+}
 
 export default defineConfig({
   // Версия и дата сборки вшиваются в бандл: экран «О приложении» обещал версию,
   // но показывать было нечего (аудит PWA 15.11.2026).
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+    __APP_BUILD__: JSON.stringify(BUILD_AT.slice(0, 10)),
+    __APP_BUILD_ID__: JSON.stringify(BUILD_ID),
+    __APP_BUILD_AT__: JSON.stringify(BUILD_AT),
   },
   optimizeDeps: { include: ['phaser'] },
   plugins: [
     react(),
+    versionJsonPlugin,
     VitePWA({
       registerType: 'autoUpdate',
+      // Регистрацию делает наш управляемый клиент (lib/pwaUpdate.ts): проверка сразу при старте,
+      // iOS-события foreground/pageshow/focus, guard на controllerchange и баннер обновления.
+      injectRegister: false,
       devOptions: { enabled: true },
       manifest: {
         name: '6.7 Coffee',

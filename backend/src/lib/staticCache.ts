@@ -38,6 +38,7 @@ export function cacheControlForFile(rel: string): string {
   const path = rel.replace(/^\/+/, '')
   const ext = (path.split('.').pop() ?? '').toLowerCase()
   if (ext === 'html') return NO_CACHE
+  if (path === 'version.json') return NO_CACHE
   if (isServiceWorkerFile(path)) return NO_CACHE
   if (ext === 'webmanifest') return MANIFEST
   // Hashed assets: и `assets/*`, и любые файлы с хэшем в имени (шрифты, картинки сборки).

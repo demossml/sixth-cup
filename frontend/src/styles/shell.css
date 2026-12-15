@@ -781,3 +781,8 @@ html[data-sheet="open"] .nav-pill {
   .app-sheet { transition: none; }
   html[data-sheet="open"] .app-sheet { transform: none; filter: none; }
 }
+
+/* Плашка обновления PWA: над нижней навигацией, не перекрывает safe-area. */
+.pwa-update-above-nav {
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}

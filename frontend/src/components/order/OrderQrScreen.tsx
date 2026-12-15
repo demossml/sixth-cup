@@ -7,6 +7,7 @@ import { clearOrderRef } from '../../lib/preorderApi'
 import { X } from '../../lib/icons'
 import { useApp } from '../../lib/app'
 import { mediaUrl } from '../../lib/media'
+import { usePwaUpdateBlock } from '../../lib/usePwaUpdate'
 
 const STEPS = [
   { key: 'draft', label: 'Отправлен' },
@@ -46,6 +47,7 @@ type Props = {
  * payload заказа не должен уходить третьим лицам. Статус опрашивается раз в 5 с.
  */
 export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoyalty, onStatusChange }: Props) {
+  usePwaUpdateBlock('order-qr')
   const [order, setOrder] = useState<OrderOut | null>(initial ?? null)
   const { dir } = useApp()
   // Точка выдачи с фото и ориентиром: гость ищет глазами, а не по координатам.

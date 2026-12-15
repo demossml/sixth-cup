@@ -25,6 +25,7 @@ const GamePage = lazy(() => import('./pages/GamePage'))
 import { ensureGuest } from './lib/ensureGuest'
 import { useApp } from './lib/app'
 import InstallBanner from './components/InstallBanner'
+import PwaUpdateBanner from './components/PwaUpdateBanner'
 import MenuSheet from './components/menu/MenuSheet'
 import { useSwipeUp } from './lib/useSwipeUp'
 import { loadCart } from './lib/preorderApi'
@@ -141,6 +142,7 @@ function Layout() {
     <div className="app-frame">
       <div className={`app-sheet ${tint ? 'page-tint' : ''}`}>
         <Outlet />
+        <PwaUpdateBanner />
         <InstallBanner variant="fixed" />
         <nav aria-label="Основное меню" className="nav-pill">
           {NAV.map((entry) => {

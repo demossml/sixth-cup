@@ -31,6 +31,11 @@ describe('service worker и оболочка', () => {
     expect(cacheControlForFile('index.html')).toBe('no-cache')
   })
 
+  it('version.json — no-cache: страховочная проверка версии', () => {
+    expect(cacheControlForFile('version.json')).toBe('no-cache')
+    expect(cacheControlForFile('/version.json')).toBe('no-cache')
+  })
+
   it('манифест — час, не сутки', () => {
     expect(cacheControlForFile('manifest.webmanifest')).toBe('public, max-age=3600')
   })
