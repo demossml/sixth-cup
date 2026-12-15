@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
-import { MATCH_LABEL, STATUS_LABEL, employeeFirstName, minuteText, templateHoursForDay } from './types'
+import { MATCH_LABEL, STATUS_LABEL, actualsForCell, employeeFirstName, minuteText, templateHoursForDay } from './types'
 import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type ReplaceReasonPayload } from './ReplaceReasonDialog'
 
 export default function ShiftDrawer({
@@ -19,6 +19,7 @@ export default function ShiftDrawer({
   const day = selected?.day ?? ''
   const plan = useMemo<Plan | undefined>(() => selected && ts ? ts.planned.find((p) => p.staffId === selected.staffId && p.day === day) : undefined, [ts?.planned, selected, day])
   const rec = useMemo<Recon | undefined>(() => selected && ts ? ts.reconciliation.find((r) => r.staffId === selected.staffId && r.day === day) : undefined, [ts?.reconciliation, selected, day])
+  const cellActual = useMemo(() => selected && ts ? actualsForCell(ts, selected.staffId, day) : [], [ts, selected, day])
   const [status, setStatus] = useState('work')
   const [start, setStart] = useState('09:00')
   const [end, setEnd] = useState('18:00')
@@ -48,17 +49,17 @@ export default function ShiftDrawer({
     setOvInclude(true)
   }, [selected?.staffId, day, ts?.templateStatus?.template?.version])
 
-  const effNames = (rec?.actual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ') || (rec?.rawActual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ')
+  const effNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || (rec?.rawActual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ')
   useEffect(() => {
-    const hit = rec?.actual?.[0] ?? rec?.rawActual?.[0]
+    const hit = cellActual[0] ?? rec?.rawActual?.[0]
     const uuid = hit?.employeeUuid
     const found = uuid ? ts?.employees.find((e) => e.evotorEmployeeUuid === uuid || `staff:${e.id}` === uuid) : undefined
     setQuickStaffId(found?.id ?? selected?.staffId ?? 0)
-  }, [selected?.staffId, day, rec?.actual, rec?.rawActual, ts?.employees])
+  }, [selected?.staffId, day, cellActual, rec?.rawActual, ts?.employees])
 
   const dayOverrides = overrides.filter((o) => o.business_day === day && o.status === 'active')
   const rawRows = rec?.rawActual ?? []
-  const effRows = rec?.actual ?? []
+  const effRows = cellActual
   const employees = ts?.employees ?? []
 
   return (

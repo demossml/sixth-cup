@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer } from '../ui/kit'
 import type { Actual, Employee, Plan, Recon, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, employeeFirstName, planText } from './types'
+import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, actualsForCell, employeeFirstName, employeeForActual, employeeIdentity, planText } from './types'
 import { dowMon, monthGrid } from './calendarOps'
 
 const COLORS = ['#2f6bff', '#1b8f5a', '#a855f7', '#e68a00', '#0f8b8d', '#c2417a', '#7c5cff', '#bd4b4b']
@@ -23,6 +23,17 @@ function compactTime(plan: Plan | undefined) {
 }
 function firstName(emp: Employee) { return employeeFirstName(emp) }
 
+type CalEntry = {
+  emp: Employee
+  displayEmp: Employee
+  plan: Plan | undefined
+  rec: Recon | undefined
+  cellActual: Actual[]
+  mm: string
+  hasActual: boolean
+  unknown?: boolean
+}
+
 export default function TimesheetCalendar({
   ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onQuickAdd, onDragMove,
 }: {
@@ -32,6 +43,7 @@ export default function TimesheetCalendar({
   onDragMove: (staffId: number, fromDay: string, toDay: string) => void;
 }) {
   const [dayOpen, setDayOpen] = useState<string | null>(null)
+  useEffect(() => { setDayOpen(null) }, [month, ts.storeUuid])
   const cells = useMemo(() => monthGrid(month), [month])
   const planMap = useMemo(() => new Map(ts.planned.map((p) => [`${p.staffId}|${p.day}`, p])), [ts.planned])
   const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
@@ -43,19 +55,43 @@ export default function TimesheetCalendar({
     if (['absent', 'replacement', 'unscheduled', 'off_but_worked', 'partial', 'unknown_employee', 'open_shift'].includes(rec.match)) return rec.match
     return ''
   }
-  const entriesFor = (day: string) => {
-    const list = ts.employees.map((emp) => {
+  const entriesFor = (day: string): CalEntry[] => {
+    const list: CalEntry[] = []
+    const planIdentities = new Set<string>()
+    const consumedByPlan = new Set<number>()
+    for (const p of ts.planned.filter((x) => x.day === day)) {
+      const e = ts.employees.find((x) => x.id === p.staffId)
+      if (e) {
+        planIdentities.add(employeeIdentity(e))
+        for (const a of actualsForCell(ts, e.id, day)) if (a.overrideId != null) consumedByPlan.add(a.overrideId)
+      }
+    }
+    for (const emp of ts.employees) {
       const plan = planMap.get(`${emp.id}|${day}`)
       const rec = recMap.get(`${emp.id}|${day}`)
+      const cellActual = actualsForCell(ts, emp.id, day)
       const mm = mismatch(rec)
-      const hasActual = (rec?.actualMinutes ?? 0) > 0 || (rec?.actual?.length ?? 0) > 0
-      if (!plan && !rec) return null
-      if (onlyDiff && !mm && !(plan && (plan.status === 'work' || plan.status === 'approved') && !hasActual)) return null
-      return { emp, plan, rec, mm, hasActual }
-    }).filter(Boolean) as Array<{ emp: Employee; plan: Plan | undefined; rec: Recon | undefined; mm: string; hasActual: boolean }>
+      const hasActual = cellActual.length > 0 || (rec?.actualMinutes ?? 0) > 0 || (rec?.actual?.length ?? 0) > 0
+      if (!plan && !rec && !cellActual.length) continue
+      if (!plan && rec?.match === 'unscheduled' && cellActual.some((a) => a.rawEmployeeUuid && a.rawEmployeeUuid !== employeeIdentity(emp) && planIdentities.has(a.rawEmployeeUuid))) continue
+      if (!plan && cellActual.length > 0 && cellActual.every((a) => a.overrideId != null && consumedByPlan.has(a.overrideId))) continue
+      if (onlyDiff && !mm && !(plan && (plan.status === 'work' || plan.status === 'approved') && !hasActual)) continue
+      const effEmp = employeeForActual(ts, cellActual[0]) ?? undefined
+      const displayEmp = effEmp && effEmp.id !== emp.id ? effEmp : emp
+      list.push({ emp, displayEmp, plan, rec, cellActual, mm, hasActual })
+    }
+    for (const rec of ts.reconciliation.filter((r) => r.day === day && r.staffId == null)) {
+      const name = rec.employeeName || 'Сотрудник не определён'
+      const synthetic: Employee = {
+        id: -1 - list.length, name, firstName: name, role: '', position: '', storeUuid: null,
+        evotorEmployeeUuid: rec.evotorEmployeeUuid,
+      }
+      if (onlyDiff && !mismatch(rec)) continue
+      list.push({ emp: synthetic, displayEmp: synthetic, plan: undefined, rec, cellActual: rec.actual ?? [], mm: mismatch(rec) || 'unknown_employee', hasActual: true, unknown: true })
+    }
     return list.sort((a, b) => {
       const as = a.plan?.start ?? '', bs = b.plan?.start ?? ''
-      return as.localeCompare(bs) || firstName(a.emp).localeCompare(firstName(b.emp))
+      return as.localeCompare(bs) || firstName(a.displayEmp).localeCompare(firstName(b.displayEmp))
     })
   }
   const dayEntries = dayOpen ? entriesFor(dayOpen) : []
@@ -94,32 +130,33 @@ export default function TimesheetCalendar({
                   <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={dayLocked} onClick={() => onQuickAdd(day)}>+</button>
                 </div>
                 <div className="ts-daychips">
-                  {visible.map(({ emp, plan, rec, mm, hasActual }) => {
-                    const color = employeeColor(emp, ts.employees)
+                  {visible.map(({ emp, displayEmp, plan, rec, cellActual, mm, hasActual, unknown }) => {
+                    const color = employeeColor(displayEmp, ts.employees)
                     const isSel = selected?.staffId === emp.id && selected?.day === day
                     const chipText = compactTime(plan)
-                    const fact = rec?.actual?.length ? rec.actual.map((a: Actual) => a.employeeName).filter(Boolean)[0] : null
-                    const fullTitle = `${emp.name} · ${plan ? planText(plan) : 'Факт'}${fact ? ' · факт: ' + fact : ''}${mm ? ' · ' + MATCH_LABEL[mm] : ''}`
+                    const fact = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ') || null
+                    const fullTitle = `${emp.name}${plan ? ' · план: ' + planText(plan) : ''}${fact ? ' · факт: ' + fact : ''}${mm ? ' · ' + MATCH_LABEL[mm] : ''}`
                     return (
                       <button
-                        key={emp.id}
+                        key={`${unknown ? 'u' : 'e'}-${emp.id}`}
                         type="button"
-                        className={`ts-chip ${dayLocked ? 'locked' : ''}`}
-                        draggable={!dayLocked}
+                        className={`ts-chip ${dayLocked ? 'locked' : ''} ${unknown ? 'unknown' : ''} ${displayEmp.id !== emp.id ? 'replaced' : ''}`}
+                        draggable={!dayLocked && !unknown}
+                        disabled={unknown}
                         style={{ background: `${color}16`, color, borderColor: `${color}44`, outline: isSel ? '2px solid #2f6bff' : undefined }}
                         title={fullTitle}
                         aria-label={fullTitle}
                         onDragStart={(e) => {
-                          if (dayLocked) { e.preventDefault(); return }
+                          if (dayLocked || unknown) { e.preventDefault(); return }
                           e.dataTransfer.setData('text/staffId', String(emp.id))
                           e.dataTransfer.setData('text/day', day)
                         }}
-                        onClick={() => onSelectCell(emp.id, day)}
+                        onClick={() => { if (!unknown) onSelectCell(emp.id, day) }}
                       >
                         <span className="dot" style={{ background: color }} />
-                        <span className="ts-chip-name">{firstName(emp)}</span>
+                        <span className="ts-chip-name">{firstName(displayEmp)}</span>
                         <span className="ts-chip-time">{chipText}</span>
-                        {hasActual && <span className="ts-chip-mark ts-chip-fact" title="Есть факт Эвтора">●</span>}
+                        {hasActual && <span className="ts-chip-mark ts-chip-fact" title="Есть факт Эвотора">●</span>}
                         {mm && <span className="ts-chip-mark" title={MATCH_LABEL[mm]}>{mm === 'absent' ? '!' : mm === 'replacement' ? '⇄' : '▲'}</span>}
                       </button>
                     )
@@ -137,14 +174,15 @@ export default function TimesheetCalendar({
           {dayOpen && (
             <Button size="sm" variant="secondary" disabled={locked || (lockedDays || []).includes(dayOpen)} onClick={() => { const d = dayOpen; setDayOpen(null); onQuickAdd(d) }}>Добавить смену</Button>
           )}
-          {dayEntries.map(({ emp, plan, rec, mm, hasActual }) => {
-            const color = employeeColor(emp, ts.employees)
-            const fact = rec?.actual?.length ? rec.actual.map((a) => a.employeeName).filter(Boolean).join(', ') : ''
+          {dayEntries.map(({ emp, displayEmp, plan, rec, cellActual, mm, hasActual, unknown }) => {
+            const color = employeeColor(displayEmp, ts.employees)
+            const fact = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ') || ''
             return (
-              <button key={emp.id} type="button" onClick={() => { if (dayOpen) onSelectCell(emp.id, dayOpen); setDayOpen(null) }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: '1px solid #e3e5ea', borderRadius: 8, padding: 8, background: '#fff', cursor: 'pointer' }}>
+              <button key={`d-${unknown ? 'u' : 'e'}-${emp.id}`} type="button" disabled={unknown} onClick={() => { if (!unknown && dayOpen) onSelectCell(emp.id, dayOpen); setDayOpen(null) }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: '1px solid #e3e5ea', borderRadius: 8, padding: 8, background: '#fff', cursor: unknown ? 'default' : 'pointer', opacity: unknown ? 0.8 : 1 }}>
                 <span className="dot" style={{ width: 8, height: 8, borderRadius: '50%', background: color, flex: 'none' }} />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <b title={emp.name}>{firstName(emp)}</b>
+                  <b title={emp.name}>{firstName(displayEmp)}</b>
+                  {displayEmp.id !== emp.id && <span style={{ fontSize: 11, color: '#667085' }}> (план: {firstName(emp)})</span>}
                   <span style={{ display: 'block', fontSize: 11, color: '#667085' }}>План: {plan ? planText(plan) : '—'} · Факт: {fact || (hasActual ? 'есть' : 'нет')}{mm ? ` · ${MATCH_LABEL[mm]}` : ''}</span>
                 </span>
               </button>

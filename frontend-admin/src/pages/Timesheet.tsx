@@ -48,11 +48,13 @@ export default function Timesheet() {
   const [assignDay, setAssignDay] = useState<string | null>(null)
   const [clearOpen, setClearOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [gridResetKey, setGridResetKey] = useState(0)
 
   useEffect(() => { if (!storeUuid && storeList.length) setStoreUuid(storeList[0].uuid) }, [storeList, storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_store', storeUuid) } catch { /* */ } }, [storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_month', month) } catch { /* */ } }, [month])
   useEffect(() => { try { localStorage.setItem('ts_view', view) } catch { /* */ } }, [view])
+  useEffect(() => { setSelected(null); setDrawerOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
 
   const q = storeUuid ? `storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : ''
   const ts = useApi<TSResp>(storeUuid ? `/timesheet?${q}` : null)
@@ -84,7 +86,7 @@ export default function Timesheet() {
   const overrides = overridesApi.data?.overrides ?? []
   const activeOverrides = overrides.filter((o) => o.status === 'active')
 
-  const reloadAll = () => { ts.reload(); templates.reload(); overridesApi.reload(); periodsApi.reload() }
+  const reloadAll = (resetGrid = false) => { ts.reload(); templates.reload(); overridesApi.reload(); periodsApi.reload(); if (resetGrid) setGridResetKey((k) => k + 1) }
   const resyncDirectory = async () => {
     setBusy('sync')
     try {
@@ -95,18 +97,18 @@ export default function Timesheet() {
         push('Синхронизация с Эвотор завершена')
       }
       await new Promise((r) => setTimeout(r, 300))
-      reloadAll()
+      reloadAll(true)
     } catch (e) {
       push(e instanceof Error ? e.message : 'Не удалось синхронизировать', 'bad')
     } finally { setBusy('') }
   }
 
-  const saveCells = async (updates: CellUpdate[]): Promise<boolean> => {
+  const saveCells = async (updates: CellUpdate[], resetGrid = false): Promise<boolean> => {
     if (!storeUuid) return false
     setBusy('cells')
     try {
       await api('/timesheet', { method: 'PUT', body: { storeUuid, updates } })
-      reloadAll()
+      reloadAll(resetGrid)
       return true
     } catch (e) {
       push(e instanceof Error ? e.message : 'Не удалось сохранить', 'bad')
@@ -129,12 +131,12 @@ export default function Timesheet() {
     setAssignDay(day)
   }
   const addShift = async (staffId: number, day: string, start: string, end: string) => {
-    const ok = await saveCells([{ staffId, day, status: 'work', start, end, label: null }])
+    const ok = await saveCells([{ staffId, day, status: 'work', start, end, label: null }], true)
     if (ok) { setSelected({ staffId, day }); setAssignDay(null); push(`Смена добавлена: ${start}–${end}`) }
   }
   const addSelectedPlan = async (start: string, end: string) => {
     if (!selected) return
-    const ok = await saveCells([{ staffId: selected.staffId, day: selected.day, status: 'work', start, end, label: null }])
+    const ok = await saveCells([{ staffId: selected.staffId, day: selected.day, status: 'work', start, end, label: null }], true)
     if (ok) push(`Смена поставлена: ${start}–${end}`)
   }
   const deleteSelectedPlan = async () => {
@@ -147,21 +149,41 @@ export default function Timesheet() {
     setBusy('delete')
     try {
       await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: selected.staffId, day: selected.day, reason } })
-      push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll()
+      push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll(true)
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad') } finally { setBusy('') }
+  }
+
+  const deleteCells = async (cells: Array<{ staffId: number; day: string }>): Promise<boolean> => {
+    if (!storeUuid || !cells.length) return false
+    let reason: string | null = null
+    if (cells.some((c) => locked || lockedDays.includes(c.day))) {
+      reason = window.prompt('Среди выбранных дней есть закрытые/проведённые. Укажите причину удаления плана:')
+      if (!reason || !reason.trim()) return false
+    }
+    setBusy('delete')
+    try {
+      for (const c of cells) {
+        await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: c.staffId, day: c.day, reason } })
+      }
+      push(`Удалено дней плана: ${cells.length}`)
+      reloadAll(true)
+      return true
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); return false } finally { setBusy('') }
   }
 
   const dragMove = async (staffId: number, fromDay: string, toDay: string) => {
     if (locked || !canWrite) { push('Период закрыт или нет прав на изменение', 'bad'); return }
+    if (lockedDays.includes(fromDay) || lockedDays.includes(toDay)) { push('День закрыт или проведён', 'bad'); return }
     const src = planMap.get(`${staffId}|${fromDay}`)
     if (!src) return
     const dst = planMap.get(`${staffId}|${toDay}`)
     if (dst && dst.status === 'work') { push('В этот день уже есть смена. Откройте редактор и измените вручную.', 'bad'); return }
-    const ok = await saveCells([
-      { staffId, day: fromDay, status: 'off', start: null, end: null, label: null },
-      { staffId, day: toDay, status: src.status, start: src.start, end: src.end, label: src.label },
-    ])
-    if (ok) { setSelected({ staffId, day: toDay }); push('Смена перенесена') }
+    setBusy('cells')
+    try {
+      await api('/timesheet', { method: 'PUT', body: { storeUuid, updates: [{ staffId, day: toDay, status: src.status, start: src.start, end: src.end, label: src.label }] } })
+      await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId, day: fromDay } })
+      setSelected({ staffId, day: toDay }); push('Смена перенесена'); reloadAll(true)
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка переноса', 'bad') } finally { setBusy('') }
   }
 
   const savePlan = async (plan: { status: string; start: string | null; end: string | null; label: string | null }) => {
@@ -198,7 +220,7 @@ export default function Timesheet() {
     try {
       const r = await api<{ count: number; skippedLocked?: number; skippedExisting?: number }>('/timesheet/copy', { method: 'POST', body: { storeUuid, fromMonth: previousMonth(month), toMonth: month, overwrite: false } })
       push(`Скопировано: ${r.count}${r.skippedLocked ? `, закрытых пропущено: ${r.skippedLocked}` : ''}${r.skippedExisting ? `, уже заполнено: ${r.skippedExisting}` : ''}`)
-      reloadAll()
+      reloadAll(true)
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
   const postPeriod = async () => {
@@ -235,13 +257,13 @@ export default function Timesheet() {
     setBusy('actual')
     try {
       await api('/timesheet/actual/replace', { method: 'POST', body: { storeUuid, day: input.day, staffId: input.staffId, effectiveStaffId: input.effectiveStaffId, minutesOverride: input.minutesOverride, mode: 'all_day', reason: input.reason?.trim() || 'Замена фактического сотрудника', reasonCode: input.reasonCode ?? null, reasonDetail: input.reasonDetail ?? null } })
-      push('Факт заменён'); reloadAll()
+      push('Факт заменён'); reloadAll(true)
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
-  const matchActual = async (day: string) => {
+  const matchActual = async (day: string, overrideIds?: number[]) => {
     if (!storeUuid) return
     setBusy('actual')
-    try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day } }); push('Факт возвращён как в Эвоторе'); reloadAll() }
+    try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day, overrideIds: overrideIds?.length ? overrideIds : undefined } }); push('Факт возвращён как в Эвоторе'); reloadAll() }
     catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
   const pStatusLabel = (st: string) => st === 'posted' ? 'Проведён' : st === 'closed' ? 'Закрыт' : st === 'reopened' ? 'Открыт' : 'Черновик'
@@ -380,6 +402,8 @@ export default function Timesheet() {
                   ts={ts.data} locked={locked || !canWrite} lockedDays={lockedDays} selected={selected} onlyDiff={onlyDiff}
                   onSelectCell={(staffId, day) => { setSelected({ staffId, day }); setDrawerOpen(false) }}
                   onSaveUpdates={saveCells}
+                  resetKey={gridResetKey}
+                  onDeleteCells={deleteCells}
                 />
               )}
               {ts.data.reconciliation.some((r) => r.match !== 'ok' && r.match !== 'off' && r.match !== 'expected' && r.match !== 'no_plan') && (
@@ -412,12 +436,12 @@ export default function Timesheet() {
       />
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       {storeUuid && ts.data && <AddShiftDialog open={assignDay != null} day={assignDay || ''} employees={ts.data.employees} defaultStart={assignDay ? templateHoursFor(assignDay).start : '09:00'} defaultEnd={assignDay ? templateHoursFor(assignDay).end : '18:00'} onClose={() => setAssignDay(null)} onSave={(staffId, start, end) => addShift(staffId, assignDay || '', start, end)} />}
-      {storeUuid && ts.data && <ClearPlanDialog open={clearOpen} storeUuid={storeUuid} month={month} employees={ts.data.employees} defaultStaffId={selected?.staffId} defaultDay={selected?.day || null} onClose={() => setClearOpen(false)} onDone={(m) => { push(m); reloadAll() }} />}
-      {storeUuid && <DayOverrideDialog open={dayOpen} storeUuid={storeUuid} month={month} defaultDay={selected?.day || month + '-01'} onClose={() => setDayOpen(false)} onDone={(m) => { push(m); reloadAll() }} />}
+      {storeUuid && ts.data && <ClearPlanDialog open={clearOpen} storeUuid={storeUuid} month={month} employees={ts.data.employees} defaultStaffId={selected?.staffId} defaultDay={selected?.day || null} onClose={() => setClearOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
+      {storeUuid && <DayOverrideDialog open={dayOpen} storeUuid={storeUuid} month={month} defaultDay={selected?.day || month + '-01'} onClose={() => setDayOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
       <ReopenDialog open={reopenOpen} periodId={period?.id ?? null} periodKey={period?.key ?? month} posted={isMonthPosted} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
       <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(); push('История из Эвотора загружена') }} />
-      {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll() }} />}
+      {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll(true) }} />}
     </section>
   )
 }

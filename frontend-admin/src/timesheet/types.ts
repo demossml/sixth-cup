@@ -12,6 +12,7 @@ export type Actual = {
   startedAt: number | null; endedAt: number | null; minutes: number; openUuid?: string | null; closeUuid?: string | null;
   openName?: string | null; closeName?: string | null; corrected?: boolean; overrideId?: number | null;
   overrideReason?: string | null; payrollInclude?: boolean; startedAtText?: string | null; endedAtText?: string | null;
+  rawEmployeeUuid?: string | null; rawEmployeeName?: string | null;
 }
 export type Recon = {
   staffId: number | null; evotorEmployeeUuid: string | null; employeeName: string; day: string; planStatus: string | null;
@@ -80,6 +81,35 @@ export function templateHoursForDay(template: TemplateStatus['template'] | null 
     start: td?.status === 'work' && td.start ? td.start : (template?.workdayStart || '09:00'),
     end: td?.status === 'work' && td.end ? td.end : (template?.workdayEnd || '18:00'),
   }
+}
+
+export function employeeIdentity(emp: Employee): string {
+  return emp.evotorEmployeeUuid || `staff:${emp.id}`
+}
+
+export function actualsForCell(ts: TSResp, staffId: number, day: string): Actual[] {
+  const emp = ts.employees.find((e) => e.id === staffId)
+  const ids = new Set<string>([`staff:${staffId}`])
+  if (emp?.evotorEmployeeUuid) ids.add(emp.evotorEmployeeUuid)
+  const dayActual = ts.actual.filter((a) => a.day === day)
+  const direct = dayActual.filter((a) =>
+    (a.employeeUuid != null && ids.has(a.employeeUuid)) ||
+    (a.rawEmployeeUuid != null && ids.has(a.rawEmployeeUuid)) ||
+    (a.openUuid != null && ids.has(a.openUuid)) ||
+    (a.closeUuid != null && ids.has(a.closeUuid)),
+  )
+  if (direct.length) return direct
+  const hasPlan = ts.planned.some((p) => p.staffId === staffId && p.day === day)
+  if (hasPlan) {
+    const manual = dayActual.filter((a) => !a.rawEmployeeUuid)
+    if (manual.length === 1) return manual
+  }
+  return []
+}
+
+export function employeeForActual(ts: TSResp, a: Actual | undefined): Employee | undefined {
+  if (!a?.employeeUuid) return undefined
+  return ts.employees.find((e) => employeeIdentity(e) === a.employeeUuid)
 }
 
 export const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']

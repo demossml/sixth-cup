@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Plan, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, cellCode, employeeFirstName, matchTone, planText } from './types'
+import { DAY_NAMES, MATCH_LABEL, actualsForCell, cellCode, employeeFirstName, matchTone, planText } from './types'
 import { dayKey, daysInMonth, dowMon } from './calendarOps'
 import { inRect, nextCoord, normalizeRect, parseCellInput, parseTSV, serializeTSV, pushUndo, type CellCoord, type Rect, type UndoEntry } from './gridOps'
 import { employeeColor } from './TimesheetCalendar'
@@ -12,11 +12,13 @@ function initials(name: string) {
 }
 
 export default function TimesheetGrid({
-  ts, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onSaveUpdates,
+  ts, locked, lockedDays = [], selected, onlyDiff, resetKey = 0, onSelectCell, onSaveUpdates, onDeleteCells,
 }: {
   ts: TSResp; locked: boolean; lockedDays?: string[]; selected: { staffId: number; day: string } | null; onlyDiff: boolean;
+  resetKey?: number;
   onSelectCell: (staffId: number, day: string) => void;
   onSaveUpdates: (updates: CellUpdate[]) => Promise<boolean>;
+  onDeleteCells?: (cells: Array<{ staffId: number; day: string }>) => Promise<boolean>;
 }) {
   const n = daysInMonth(ts.month)
   const employees = useMemo(() => ts.employees, [ts.employees])
@@ -31,6 +33,7 @@ export default function TimesheetGrid({
   const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
   const rect = normalizeRect(anchor, focus)
 
+  useEffect(() => { setUndo([]); setRedo([]); setEditing(null) }, [resetKey, ts.month, ts.storeUuid])
   useEffect(() => {
     if (!selected) return
     const r = employees.findIndex((e) => e.id === selected.staffId)
@@ -142,10 +145,13 @@ export default function TimesheetGrid({
   }
   const clear = async () => {
     if (locked) return
-    const updates: CellUpdate[] = []
+    const cells: Array<{ staffId: number; day: string }> = []
     for (let r = rect.r1; r <= rect.r2; r++) for (let c = rect.c1; c <= rect.c2; c++) {
-      updates.push({ staffId: employees[r].id, day: dayOf(c), status: 'off', start: null, end: null, label: null })
+      cells.push({ staffId: employees[r].id, day: dayOf(c) })
     }
+    if (!cells.length) return
+    if (onDeleteCells) { await onDeleteCells(cells); return }
+    const updates: CellUpdate[] = cells.map((x) => ({ ...x, status: 'off', start: null, end: null, label: null }))
     await commit(updates)
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -214,7 +220,8 @@ export default function TimesheetGrid({
                 const inSel = inRect(rect, r, c)
                 const isFocus = focus.r === r && focus.c === c
                 const isEditing = editing?.r === r && editing?.c === c
-                const actualNames = rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ')
+                const cellActual = actualsForCell(ts, emp.id, day)
+            const actualNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ')
                 return (
                   <td
                     key={c}

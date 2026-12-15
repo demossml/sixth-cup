@@ -14,6 +14,7 @@ export default function ClearPlanDialog({
   const [staffId, setStaffId] = useState<number>(defaultStaffId ?? employees[0]?.id ?? 0)
   const [day, setDay] = useState(defaultDay || `${month}-01`)
   const [reason, setReason] = useState('')
+  const [includeOverrides, setIncludeOverrides] = useState(false)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -21,7 +22,7 @@ export default function ClearPlanDialog({
     setStaffId(defaultStaffId ?? employees[0]?.id ?? 0)
     setDay(defaultDay || `${month}-01`)
     setScope(defaultStaffId && defaultDay ? 'cell' : 'month')
-    setReason(''); setErr('')
+    setReason(''); setErr(''); setIncludeOverrides(false)
   }, [open, month, defaultStaffId, defaultDay, employees])
   const submit = async () => {
     setBusy(true); setErr('')
@@ -33,6 +34,7 @@ export default function ClearPlanDialog({
           staffId: (scope === 'cell' || scope === 'employee_month') ? staffId : null,
           day: (scope === 'cell' || scope === 'day') ? day : null,
           reason: reason.trim() || null,
+          includeOverrides,
         },
       })
       onDone(`Очищено дней плана: ${r.deleted}${r.lockedDays?.length ? ` (закрытых дней: ${r.lockedDays.length}, причина зафиксирована)` : ''}`)
@@ -59,6 +61,10 @@ export default function ClearPlanDialog({
         {(scope === 'cell' || scope === 'day') && (
           <Field label="День"><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} min={`${month}-01`} max={`${month}-31`} /></Field>
         )}
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+          <input type="checkbox" checked={includeOverrides} onChange={(e) => setIncludeOverrides(e.target.checked)} />
+          Также удалить корректировки факта за эти дни (вернуть факт Эвотора)
+        </label>
         <Field label="Причина (обязательна для закрытых/проведённых дней)">
           <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Например: ошибочно заполнили, пересобираем месяц" />
         </Field>

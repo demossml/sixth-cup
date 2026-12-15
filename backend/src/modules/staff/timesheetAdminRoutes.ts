@@ -137,6 +137,7 @@ export const staffTimesheetAdminRoutes = new Hono()
       scope: z.enum(['cell', 'day', 'employee_month', 'month']),
       staffId: z.number().int().nullable().optional(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
       reason: z.string().max(500).nullable().optional(),
+      includeOverrides: z.boolean().optional(),
     })),
     (c) => c.json(deletePlan(db, { ...c.req.valid('json'), by: roleOf(c) })))
   .get('/timesheet/day', (c) => {
@@ -603,5 +604,7 @@ export const staffTimesheetAdminRoutes = new Hono()
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       sourceRef: z.string().max(200).nullable().optional(),
+      overrideId: z.number().int().positive().nullable().optional(),
+      overrideIds: z.array(z.number().int().positive()).max(100).nullable().optional(),
     })),
     (c) => c.json(matchDayActual(db, { ...c.req.valid('json'), by: roleOf(c) })))

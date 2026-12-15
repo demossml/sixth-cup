@@ -2,6 +2,7 @@
  * Табель: план, факт Эвотор, ручные корректировки факта, шаблоны, ставки и зарплата.
  * Сырые факты cash_shifts/cash_operations не изменяются; overrides применяются поверх.
  */
+import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { addDays, dayStartMs, diffDays, dowOfDay, localParts } from '../admin/analyticsV2/time'
 import { getDayStartHour } from '../admin/analyticsV2/settings'
@@ -279,17 +280,20 @@ function applyOverrides(
   } catch { return raw }
   const bySession = new Map<string, OverrideRow>()
   const bySalesDay = new Map<string, OverrideRow>()
-  const manual: OverrideRow[] = []
+  const manualByDay = new Map<string, OverrideRow>()
   for (const o of overrides) {
     if (o.source_kind === 'cash_shift' && o.source_ref) bySession.set(o.source_ref, o)
     else if (o.source_kind === 'sales_docs' && o.source_ref) bySession.set(`sales:${o.source_ref}`, o)
     else if (o.source_kind === 'sales_docs' && !o.source_ref) bySalesDay.set(o.business_day, o)
-    else if (o.source_kind === 'manual' || o.source_kind === 'hours') manual.push(o)
+    else if (o.source_kind === 'manual' || o.source_kind === 'hours') manualByDay.set(o.business_day, o)
   }
+  const manual = [...manualByDay.values()]
+  const manualDays = new Set(manualByDay.keys())
   const out: RawActual[] = []
   const handledSession = new Set<string>()
   const handledSalesDay = new Set<string>()
   for (const r of raw) {
+    if (manualDays.has(r.day)) continue
     if (r.sourceKind === 'cash_shift' && r.sourceRef && bySession.has(r.sourceRef)) {
       if (handledSession.has(r.sourceRef)) continue
       handledSession.add(r.sourceRef)
@@ -463,7 +467,7 @@ export function buildTimesheet(
       const rawRows = rawByKey.get(`${e.id}|${day}`) ?? []
       const actualMinutes = eff.reduce((s, r) => s + (r.minutes || 0), 0)
       const rawMinutes = rawRows.reduce((s, r) => s + (r.minutes || 0), 0)
-      const overrideMinutes = actualMinutes - rawMinutes
+      const overrideMinutes = eff.length ? actualMinutes - rawMinutes : 0
       const payrollInclude = eff.some((r) => r.payrollInclude !== false)
       const planStatus = plan?.status ?? null
       const plannedMin = plan ? planMinutes(plan.status, plan.start, plan.end) : 0
@@ -732,8 +736,16 @@ export function saveOverride(
   if (input.minutesOverride != null && (!Number.isFinite(Number(input.minutesOverride)) || Number(input.minutesOverride) < 0 || Number(input.minutesOverride) > 1440)) throw bad('minutesOverride must be 0..1440', 400)
   const now = Date.now()
   const sourceKind = input.sourceKind || (input.sourceRef ? 'cash_shift' : 'manual')
+  if ((sourceKind === 'cash_shift' || sourceKind === 'sales_docs') && !String(input.sourceRef ?? '').trim()) {
+    throw bad(`sourceRef required for ${sourceKind}`, 400)
+  }
   const tx = db.transaction(() => {
-    if (sourceKind !== 'manual' && sourceKind !== 'hours') {
+    if (sourceKind === 'manual' || sourceKind === 'hours') {
+      try {
+        db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND source_kind IN ('manual','hours') AND status='active'`)
+          .run(now, input.storeUuid, input.day)
+      } catch { /* */ }
+    } else {
       try {
         db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND source_kind=? AND COALESCE(source_ref,'')=COALESCE(?,'') AND status='active'`)
           .run(now, input.storeUuid, input.day, sourceKind, input.sourceRef ?? null)
@@ -941,31 +953,90 @@ export function overrideDay(
   return { ok: true, day: input.day, mode: input.mode, count: updates.length, employees: existing.length }
 }
 
+function reviseLockedPeriodSnapshots(
+  db: Database.Database,
+  storeUuid: string,
+  periods: Array<Record<string, unknown>>,
+  deleted: Array<{ staffId: number; day: string }>,
+  reason: string,
+  actor: string,
+) {
+  const deletedKeys = new Set(deleted.map((d) => `${Number(d.staffId)}|${d.day}`))
+  for (const period of periods) {
+    const periodId = Number(period.id)
+    const snapId = period.current_snapshot_id != null ? Number(period.current_snapshot_id) : null
+    if (!snapId) continue
+    const snap = db.prepare(`SELECT payload_json FROM timesheet_period_snapshots WHERE id=?`).get(snapId) as { payload_json: string } | undefined
+    if (!snap) continue
+    let payload: Record<string, any>
+    try { payload = JSON.parse(snap.payload_json) } catch { continue }
+    const planned = Array.isArray(payload?.timesheet?.planned) ? payload.timesheet.planned : []
+    if (!planned.length) continue
+    const nextPlanned = planned.filter((p: any) => !deletedKeys.has(`${Number(p.staffId)}|${String(p.day)}`))
+    if (nextPlanned.length === planned.length) continue
+    payload.timesheet.planned = nextPlanned
+    if (Array.isArray(payload.timesheet.reconciliation)) {
+      payload.timesheet.reconciliation = payload.timesheet.reconciliation.map((r: any) => {
+        if (!deletedKeys.has(`${Number(r.staffId)}|${String(r.day)}`)) return r
+        return { ...r, planStatus: null, plannedStart: null, plannedEnd: null, plannedMinutes: 0, match: r.actualMinutes > 0 ? 'unscheduled' : 'no_plan' }
+      })
+    }
+    const json = JSON.stringify(payload)
+    const hash = createHash('sha256').update(json).digest('hex')
+    const prevRev = Number(period.revision) || 0
+    const nextRev = prevRev + 1
+    const now = Date.now()
+    const tx = db.transaction(() => {
+      let newId: number
+      const exists = db.prepare(`SELECT id FROM timesheet_period_snapshots WHERE period_id=? AND revision=?`).get(periodId, nextRev) as { id: number } | undefined
+      if (exists) {
+        db.prepare(`UPDATE timesheet_period_snapshots SET payload_json=?, payload_hash=?, created_at=?, created_by=? WHERE id=?`).run(json, hash, now, actor, exists.id)
+        newId = exists.id
+      } else {
+        const ins = db.prepare(`INSERT INTO timesheet_period_snapshots(period_id, revision, payload_json, payload_hash, created_at, created_by) VALUES(?,?,?,?,?,?)`).run(periodId, nextRev, json, hash, now, actor)
+        newId = Number(ins.lastInsertRowid)
+      }
+      db.prepare(`UPDATE timesheet_periods SET revision=?, current_snapshot_id=?, updated_at=? WHERE id=?`).run(nextRev, newId, now, periodId)
+      auditTimesheet(db, {
+        storeUuid, periodKey: String(period.period_key ?? ''), entityType: 'period', entityId: periodId,
+        action: 'period.snapshot_revise', reason: reason || null, actor,
+        before: { snapshotId: snapId, revision: prevRev }, after: { snapshotId: newId, revision: nextRev, deletedPlan: deleted },
+        at: now,
+      })
+    })
+    tx()
+  }
+}
+
 export function deletePlan(
   db: Database.Database,
-  input: { storeUuid: string; month: string; scope: 'cell' | 'day' | 'employee_month' | 'month'; staffId?: number | null; day?: string | null; reason?: string | null; by: string },
+  input: { storeUuid: string; month: string; scope: 'cell' | 'day' | 'employee_month' | 'month'; staffId?: number | null; day?: string | null; reason?: string | null; includeOverrides?: boolean; by: string },
 ) {
   if (!input.storeUuid || !validMonth(input.month)) throw bad('storeUuid/month required', 400)
   const b = monthBounds(input.month)
-  const staffFilter = `(sd.store_uuid=? OR sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)))`
+  const storeScope = `(sd.store_uuid=? OR (sd.store_uuid IS NULL AND sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?))))`
   let rows: Array<{ staff_id: number; day: string; status: string; start_hm: string | null; end_hm: string | null; label: string | null; source: string | null }> = []
   if (input.scope === 'cell') {
     if (!input.staffId || !input.day || !validDay(input.day)) throw bad('staffId/day required', 400)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day=?`).all(input.staffId, input.day) as any
+    activeStoreStaff(db, input.storeUuid, input.staffId)
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day=? AND ${storeScope}`).all(input.staffId, input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else if (input.scope === 'day') {
     if (!input.day || !validDay(input.day)) throw bad('day required', 400)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day=? AND ${staffFilter}`).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day=? AND ${storeScope}`).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else if (input.scope === 'employee_month') {
     if (!input.staffId) throw bad('staffId required', 400)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day>=? AND sd.day<=?`).all(input.staffId, b.start, b.end) as any
+    activeStoreStaff(db, input.storeUuid, input.staffId)
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day>=? AND sd.day<=? AND ${storeScope}`).all(input.staffId, b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else {
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND ${staffFilter}`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND ${storeScope}`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
   }
   if (!rows.length) return { ok: true, deleted: 0, lockedDays: [], requiresReason: false }
   const locked = new Map<string, string>()
+  const lockedPeriods = new Map<number, Record<string, unknown>>()
   for (const day of [...new Set(rows.map((r) => String(r.day)))]) {
-    const p = findLockingPeriod(db, input.storeUuid, day)
-    if (p) locked.set(day, p.period_key)
+    const periodRows = db.prepare(`SELECT * FROM timesheet_periods WHERE store_uuid=? AND period_start<=? AND period_end>=? AND status IN ('closed','posted')`).all(input.storeUuid, day, day) as Array<Record<string, unknown>>
+    if (periodRows.length) locked.set(day, String(periodRows[0].period_key ?? ''))
+    for (const pr of periodRows) lockedPeriods.set(Number(pr.id), pr)
   }
   const reason = (input.reason || '').trim()
   if (locked.size > 0 && reason.length < 3) throw bad('deletion_requires_reason', 400)
@@ -983,6 +1054,17 @@ export function deletePlan(
     }
   })
   tx()
+  if (input.includeOverrides) {
+    const days = [...new Set(rows.map((r) => String(r.day)))]
+    const revert = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND status='active'`)
+    for (const day of days) {
+      const r = revert.run(now, input.storeUuid, day)
+      if (Number(r.changes) > 0) auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: day, action: 'override.delete_for_plan_delete', after: { day, reverted: Number(r.changes) }, reason: reason || null, actor: input.by, at: now })
+    }
+  }
+  if (lockedPeriods.size) {
+    reviseLockedPeriodSnapshots(db, input.storeUuid, [...lockedPeriods.values()], rows.map((r) => ({ staffId: Number(r.staff_id), day: String(r.day) })), reason, input.by)
+  }
   return { ok: true, deleted: rows.length, lockedDays: [...locked.keys()], requiresReason: locked.size > 0 }
 }
 
@@ -1009,8 +1091,9 @@ export function replaceDayActual(
   if (!validDay(input.day)) throw bad('day must be YYYY-MM-DD', 400)
   assertWritable(db, input.storeUuid, input.day)
   if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
-  activeStoreStaff(db, input.storeUuid, input.staffId)
+  const selected = activeStoreStaff(db, input.storeUuid, input.staffId)
   const eff = activeStoreStaff(db, input.storeUuid, input.effectiveStaffId)
+  const selectedIdentity = employeeIdentity(selected.id, selected.uuid)
   const mode = input.mode === 'session' ? 'session' : 'all_day'
   if (input.minutesOverride != null && (!Number.isFinite(Number(input.minutesOverride)) || Number(input.minutesOverride) < 0 || Number(input.minutesOverride) > 1440)) {
     throw bad('minutesOverride must be 0..1440', 400)
@@ -1018,7 +1101,10 @@ export function replaceDayActual(
   const reason = (input.reason?.trim() || (input.reasonCode === 'worked_under_other_login' ? 'Работал не под своим паролем' : input.reasonCode === 'employee_replacement' ? 'Менял сотрудника' : input.reasonCode === 'other' && input.reasonDetail?.trim() ? input.reasonDetail.trim() : 'Замена фактического сотрудника')).slice(0, 300)
   const month = input.day.slice(0, 7)
   const ts = buildTimesheet(db, { storeUuid: input.storeUuid, month })
-  const raw = ts.rawActual.filter((r) => r.day === input.day && (mode === 'all_day' || (input.sourceRef && String(r.sourceRef ?? '') === String(input.sourceRef))))
+  const dayRaw = ts.rawActual.filter((r) => r.day === input.day)
+  const raw = mode === 'session'
+    ? dayRaw.filter((r) => input.sourceRef && String(r.sourceRef ?? '') === String(input.sourceRef))
+    : dayRaw.filter((r) => r.employeeUuid === selectedIdentity || r.rawEmployeeUuid === selectedIdentity || r.openUuid === selectedIdentity || r.closeUuid === selectedIdentity)
   const groups = new Map<string, { sourceKind: string; sourceRef: string | null; rawMinutes: number }>()
   for (const r of raw) {
     const key = `${r.sourceKind}|${r.sourceRef ?? ''}`
@@ -1069,14 +1155,17 @@ export function replaceDayActual(
   return { ok: true, day: input.day, count: created.length, overrides: created }
 }
 
-export function matchDayActual(db: Database.Database, input: { storeUuid: string; day: string; sourceRef?: string | null; by: string }) {
+export function matchDayActual(db: Database.Database, input: { storeUuid: string; day: string; sourceRef?: string | null; overrideId?: number | null; overrideIds?: number[] | null; by: string }) {
   if (!validDay(input.day)) throw bad('day must be YYYY-MM-DD', 400)
   assertWritable(db, input.storeUuid, input.day)
   if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
   const now = Date.now()
   const params: unknown[] = [input.storeUuid, input.day]
   let where = `store_uuid=? AND business_day=? AND status='active'`
-  if (input.sourceRef) { where += ` AND source_ref=?`; params.push(input.sourceRef) }
+  const ids = (input.overrideIds ?? []).map(Number).filter((x) => Number.isInteger(x) && x > 0)
+  if (ids.length) { where += ` AND id IN (${ids.map(() => '?').join(',')})`; params.push(...ids) }
+  else if (input.overrideId) { where += ` AND id=?`; params.push(Number(input.overrideId)) }
+  else if (input.sourceRef) { where += ` AND source_ref=?`; params.push(input.sourceRef) }
   const r = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE ${where}`).run(now, ...params)
   auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: `${input.day}`, action: 'override.match', after: { day: input.day, count: Number(r.changes), sourceRef: input.sourceRef ?? null }, actor: input.by, at: now })
   return { ok: true, reverted: Number(r.changes) }
