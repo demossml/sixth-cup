@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, Drawer } from '../ui/kit'
+import { useMemo } from 'react'
 import type { Actual, Employee, Plan, Recon, TSResp } from './types'
 import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, actualsForCell, employeeFirstName, employeeForActual, employeeIdentity, planText } from './types'
 import { dowMon, monthGrid } from './calendarOps'
@@ -35,15 +34,13 @@ type CalEntry = {
 }
 
 export default function TimesheetCalendar({
-  ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onQuickAdd, onDragMove,
+  ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onOpenDay, onDragMove,
 }: {
   ts: TSResp; month: string; locked: boolean; lockedDays?: string[]; selected: { staffId: number; day: string } | null;
   onlyDiff: boolean; onSelectCell: (staffId: number, day: string) => void;
-  onQuickAdd: (day: string, staffId?: number) => void;
+  onOpenDay: (day: string) => void;
   onDragMove: (staffId: number, fromDay: string, toDay: string) => void;
 }) {
-  const [dayOpen, setDayOpen] = useState<string | null>(null)
-  useEffect(() => { setDayOpen(null) }, [month, ts.storeUuid])
   const cells = useMemo(() => monthGrid(month), [month])
   const planMap = useMemo(() => new Map(ts.planned.map((p) => [`${p.staffId}|${p.day}`, p])), [ts.planned])
   const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
@@ -94,7 +91,6 @@ export default function TimesheetCalendar({
       return as.localeCompare(bs) || firstName(a.displayEmp).localeCompare(firstName(b.displayEmp))
     })
   }
-  const dayEntries = dayOpen ? entriesFor(dayOpen) : []
 
   return (
     <div className="ts-calwrap">
@@ -115,6 +111,7 @@ export default function TimesheetCalendar({
                 key={day}
                 className={`ts-day ${isToday ? 'today' : ''} ${dow >= 5 ? 'wknd' : ''} ${dayLocked ? 'day-locked' : ''}`}
                 data-day={day}
+                onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) onOpenDay(day) }}
                 onDragOver={(e) => { if (!dayLocked) { e.preventDefault(); e.currentTarget.classList.add('drop') } }}
                 onDragLeave={(e) => e.currentTarget.classList.remove('drop')}
                 onDrop={(e) => {
@@ -127,7 +124,7 @@ export default function TimesheetCalendar({
               >
                 <div className="ts-daynum">
                   <span>{cell.day}</span>
-                  <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={dayLocked} onClick={() => onQuickAdd(day)}>+</button>
+                  <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={dayLocked} onClick={() => onOpenDay(day)}>+</button>
                 </div>
                 <div className="ts-daychips">
                   {visible.map(({ emp, displayEmp, plan, rec, cellActual, mm, hasActual, unknown }) => {
@@ -161,36 +158,14 @@ export default function TimesheetCalendar({
                       </button>
                     )
                   })}
-                  {hidden > 0 && <button type="button" className="ts-more" onClick={() => setDayOpen(day)}>+ Ещё {hidden}</button>}
-                  {entries.length > 0 && hidden <= 0 && <button type="button" className="ts-day-more" onClick={() => setDayOpen(day)}>Все смены</button>}
+                  {hidden > 0 && <button type="button" className="ts-more" onClick={() => onOpenDay(day)}>+ Ещё {hidden}</button>}
+                  {entries.length > 0 && hidden <= 0 && <button type="button" className="ts-day-more" onClick={() => onOpenDay(day)}>Все смены</button>}
                 </div>
               </div>
             )
           })}
         </div>
       </div>
-      <Drawer open={dayOpen != null} onClose={() => setDayOpen(null)} title={dayOpen ? `Смены · ${dayOpen}` : 'Смены дня'}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {dayOpen && (
-            <Button size="sm" variant="secondary" disabled={locked || (lockedDays || []).includes(dayOpen)} onClick={() => { const d = dayOpen; setDayOpen(null); onQuickAdd(d) }}>Добавить смену</Button>
-          )}
-          {dayEntries.map(({ emp, displayEmp, plan, rec, cellActual, mm, hasActual, unknown }) => {
-            const color = employeeColor(displayEmp, ts.employees)
-            const fact = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ') || ''
-            return (
-              <button key={`d-${unknown ? 'u' : 'e'}-${emp.id}`} type="button" disabled={unknown} onClick={() => { if (!unknown && dayOpen) onSelectCell(emp.id, dayOpen); setDayOpen(null) }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: '1px solid #e3e5ea', borderRadius: 8, padding: 8, background: '#fff', cursor: unknown ? 'default' : 'pointer', opacity: unknown ? 0.8 : 1 }}>
-                <span className="dot" style={{ width: 8, height: 8, borderRadius: '50%', background: color, flex: 'none' }} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <b title={emp.name}>{firstName(displayEmp)}</b>
-                  {displayEmp.id !== emp.id && <span style={{ fontSize: 11, color: '#667085' }}> (план: {firstName(emp)})</span>}
-                  <span style={{ display: 'block', fontSize: 11, color: '#667085' }}>План: {plan ? planText(plan) : '—'} · Факт: {fact || (hasActual ? 'есть' : 'нет')}{mm ? ` · ${MATCH_LABEL[mm]}` : ''}</span>
-                </span>
-              </button>
-            )
-          })}
-          {!dayEntries.length && <div style={{ fontSize: 12, color: '#667085' }}>На этот день смен нет.</div>}
-        </div>
-      </Drawer>
     </div>
   )
 }

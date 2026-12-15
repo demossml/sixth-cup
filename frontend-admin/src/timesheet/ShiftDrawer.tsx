@@ -109,8 +109,9 @@ export default function ShiftDrawer({
             {plan && onDeletePlan && <Button variant="danger" disabled={busy === 'plan'} onClick={() => void onDeletePlan()}>Удалить смену</Button>}
           </div>
 
-          <div style={{ borderTop: '1px solid var(--c-line, #e3e5ea)', paddingTop: 12 }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Факт и корректировка</h3>
+          <details className="ts-advanced">
+            <summary>Дополнительно: технические поля и ручная корректировка</summary>
+            <div style={{ borderTop: '1px solid var(--c-line, #e3e5ea)', paddingTop: 8 }}>
             <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--c-ink-2, #667085)' }}>
               <div>Сырой факт Эвтор: <b>{rawRows.length ? rawRows.map((a) => `${a.employeeName ?? '—'} ${a.minutes} мин (${a.sourceKind}${a.sourceRef ? ':' + a.sourceRef : ''})`).join('; ') : 'нет'}</b></div>
               <div>Эффективный факт: <b>{effRows.length ? effRows.map((a) => `${a.employeeName ?? '—'} ${minuteText(a.minutes)}`).join('; ') : 'нет'}</b></div>
@@ -167,7 +168,8 @@ export default function ShiftDrawer({
                 ))}
               </div>
             )}
-          </div>
+            </div>
+          </details>
         </div>
       )}
     </Drawer>

@@ -60,3 +60,16 @@ table.ts-grid td.cell.weekend { background: #fafbfc; }
 .ts-grid-emp { display: flex; align-items: center; gap: 6px; }
 .ts-avatar { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 9px; flex: none; }
 .ts-overflow { overflow-x: auto; }
+
+.ts-morewrap { position: relative; display: inline-flex; }
+.ts-moremenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 80; min-width: 230px; background: #fff; border: 1px solid #e3e5ea; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 5px; display: flex; flex-direction: column; gap: 2px; }
+.ts-moremenu .st-btn { justify-content: flex-start; width: 100%; }
+.ts-advanced { border-top: 1px solid var(--c-line, #e3e5ea); padding-top: 10px; }
+.ts-advanced > summary { cursor: pointer; font-size: 12px; color: #667085; font-weight: 650; user-select: none; }
+.ts-advanced[open] > summary { margin-bottom: 8px; }
+@media (max-width: 760px) {
+  .ts-top { align-items: stretch; }
+  .ts-top > * { max-width: 100%; }
+  .ts-toolbar { flex-wrap: wrap; }
+  .ts-cal { min-width: 760px; }
+}
