@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api, download } from '../api/client'
 import { useApi } from '../api/useApi'
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, Spinner, useToast } from '../ui/kit'
@@ -9,11 +10,12 @@ import type { Me, PeriodListResp } from '../timesheet/types'
 
 type StoreRow = { uuid: string; name: string }
 type RateRow = { id: number; staffId: number; employeeName: string | null; hourlyRateKop: number; effectiveFrom: string; effectiveTo: string | null }
-type PayrollRow = { staffId: number; employeeName: string; role: string; plannedMinutes: number; rawActualMinutes: number; overrideMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; warnings: string[] }
+type PayrollDeduction = { id: number; kind: string; amountKop: number; reason: string; basisDoc?: string | null; businessDate: string; targetPeriodKey: string; warnings?: string[] }
+type PayrollRow = { staffId: number; employeeName: string; role: string; plannedMinutes: number; rawActualMinutes: number; overrideMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; grossAmountKop?: number | null; deductionsKop?: number; netAmountKop?: number | null; deductions?: PayrollDeduction[]; warnings: string[] }
 type PayrollResp = {
   storeUuid: string; month: string; period: string; periodKey: string; periodStart: string; periodEnd: string;
   status: string; revision?: number; fromSnapshot?: boolean; approvedAt: number | null;
-  rows: PayrollRow[]; totals: { plannedMinutes: number; rawActualMinutes: number; effectiveMinutes: number; amountKop: number | null }
+  rows: PayrollRow[]; totals: { plannedMinutes: number; rawActualMinutes: number; effectiveMinutes: number; amountKop: number | null; grossAmountKop?: number | null; deductionsKop?: number; netAmountKop?: number | null }
 }
 const STATUS_LABEL: Record<string, string> = { draft: 'Черновик', reopened: 'Открыт для правок', closed: 'Закрыт', posted: 'Проведён', approved: 'Закрыт' }
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'brand' | 'neutral'> = { draft: 'brand', reopened: 'brand', closed: 'warn', posted: 'ok', approved: 'warn' }
@@ -24,6 +26,7 @@ function periodKeyOf(month: string, period: '1' | '2' | 'all') { return period =
 
 export default function Payroll() {
   const { push } = useToast()
+  const nav = useNavigate()
   const storesApi = useApi<{ stores: StoreRow[] }>('/evotor/stores')
   const meApi = useApi<Me>('/me')
   const storeList = storesApi.data?.stores ?? []
@@ -82,6 +85,7 @@ export default function Payroll() {
         subtitle="Расчёт за 1–15 и 16–конец месяца по эффективным фактическим часам и часовой ставке."
         actions={(
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
             <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('csv')}>CSV</Button>
             <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('xlsx')}>XLSX</Button>
             <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('t13')}>Т-13</Button>
@@ -112,7 +116,9 @@ export default function Payroll() {
               {payroll.data.fromSnapshot && <Badge tone="neutral">снимок</Badge>}
               <span>План: {hours(payroll.data.totals.plannedMinutes)} ч</span>
               <span>В расчёте: {hours(payroll.data.totals.effectiveMinutes)} ч</span>
-              <span>К выплате: <b>{rub(payroll.data.totals.amountKop)}</b></span>
+              <span>Начислено: {rub(payroll.data.totals.grossAmountKop ?? payroll.data.totals.amountKop)}</span>
+              <span>Удержания: {rub(payroll.data.totals.deductionsKop ?? 0)}</span>
+              <span>К выплате: <b>{rub(payroll.data.totals.netAmountKop ?? payroll.data.totals.amountKop)}</b></span>
               <div style={{ flex: 1 }} />
               {!locked && canClose && <Button loading={busy === 'close'} onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
               {status === 'closed' && canPost && <Button loading={busy === 'post'} onClick={() => void post()}>Провести</Button>}
@@ -123,7 +129,7 @@ export default function Payroll() {
           <Card pad={false} className="overflow-auto">
             <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12 }}>
               <thead><tr>
-                {['Сотрудник', 'План', 'Факт Эвотор', 'Корректировка', 'В расчёте', 'Ставка ₽/час', 'Сумма', 'Предупреждения'].map((h) => <th key={h} style={{ textAlign: h === 'Сотрудник' ? 'left' : 'right', padding: '8px 10px' }}>{h}</th>)}
+                {['Сотрудник', 'План', 'Факт Эвотор', 'Корректировка', 'В расчёте', 'Ставка ₽/час', 'Начислено', 'Удержания', 'К выплате', 'Предупреждения'].map((h) => <th key={h} style={{ textAlign: h === 'Сотрудник' ? 'left' : 'right', padding: '8px 10px' }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {payroll.data.rows.map((r) => (
@@ -134,7 +140,9 @@ export default function Payroll() {
                     <td style={{ padding: '7px 10px', textAlign: 'right' }}>{r.overrideMinutes ? `${r.overrideMinutes > 0 ? '+' : ''}${hours(r.overrideMinutes)}` : '—'}</td>
                     <td style={{ padding: '7px 10px', textAlign: 'right' }}><b>{hours(r.effectiveMinutes)}</b></td>
                     <td style={{ padding: '7px 10px', textAlign: 'right' }}>{r.hourlyRateKop != null ? (r.hourlyRateKop / 100).toLocaleString('ru-RU') : '—'}</td>
-                    <td style={{ padding: '7px 10px', textAlign: 'right' }}><b>{rub(r.amountKop)}</b></td>
+                    <td style={{ padding: '7px 10px', textAlign: 'right' }}>{rub(r.grossAmountKop ?? r.amountKop)}</td>
+                    <td style={{ padding: '7px 10px', textAlign: 'right' }}>{r.deductions?.length ? <span title={r.deductions.map((d) => `${d.kind}: ${d.reason}`).join('\n')}>{rub(r.deductionsKop ?? 0)}</span> : '—'}</td>
+                    <td style={{ padding: '7px 10px', textAlign: 'right' }}><b>{rub(r.netAmountKop ?? r.amountKop)}</b></td>
                     <td style={{ padding: '7px 10px', textAlign: 'right', color: 'var(--c-fg-secondary)' }}>{r.warnings.join('; ')}</td>
                   </tr>
                 ))}
@@ -144,17 +152,12 @@ export default function Payroll() {
         </>
       )}
       <Card className="mt-3">
-        <h2 className="mb-2 font-semibold">Оклады за час</h2>
-        <div className="flex flex-wrap gap-2 items-end mb-3">
-          <Field label="Сотрудник"><Select value={rateStaffId} onChange={(e) => setRateStaffId(e.target.value)}><option value="">Выберите</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
-          <Field label="₽ за час"><Input value={rateRub} onChange={(e) => setRateRub(e.target.value)} placeholder="350" /></Field>
-          <Field label="С какого дня"><Input type="date" value={rateFrom} onChange={(e) => setRateFrom(e.target.value)} /></Field>
-          <Button loading={busy === 'rate'} disabled={!storeUuid || !rateStaffId || !rateRub} onClick={saveRate}>Сохранить ставку</Button>
-        </div>
-        {ratesApi.loading && !ratesApi.data && <Spinner />}
-        <div className="grid gap-1 text-sm">
-          {(ratesApi.data?.rates ?? []).map((r) => <div key={r.id}>{r.employeeName ?? `#${r.staffId}`}: <b>{(r.hourlyRateKop / 100).toLocaleString('ru-RU')} ₽/час</b> · с {r.effectiveFrom}{r.effectiveTo ? ` по ${r.effectiveTo}` : ''}</div>)}
-          {!ratesApi.loading && !(ratesApi.data?.rates ?? []).length && <span className="text-ink-secondary">Ставки ещё не заданы.</span>}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Ставки и взыскания</h2>
+            <div className="text-xs text-ink-secondary">Ставка за час и взыскания меняются в настройках табеля с предпросмотром и подтверждением. Сотрудники синхронизируются из Эвотора.</div>
+          </div>
+          <Button variant="secondary" onClick={() => nav('/timesheet/settings')}>Открыть настройки табеля</Button>
         </div>
       </Card>
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}

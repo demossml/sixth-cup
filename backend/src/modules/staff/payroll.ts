@@ -5,6 +5,7 @@ import { addDays, diffDays } from '../admin/analyticsV2/time'
 import { buildTimesheet, monthBounds, parseHM, validDay, validMonth } from './timesheet'
 import { periodBoundsFor, periodKindFromPayroll } from './timesheetLocks'
 import { auditTimesheet } from './timesheetAudit'
+import { deductionWarningsForAmount, deductionsForPeriod, periodKeysForPayroll } from './timesheetDeductions'
 
 export type PayrollPeriod = '1' | '2' | 'all'
 
@@ -22,6 +23,7 @@ export function listPayRates(db: Database.Database, storeUuid: string, staffId?:
     SELECT r.id, r.store_uuid AS storeUuid, r.staff_id AS staffId, r.evotor_employee_uuid AS evotorEmployeeUuid,
            r.hourly_rate_kop AS hourlyRateKop, r.effective_from AS effectiveFrom, r.effective_to AS effectiveTo,
            r.created_by AS createdBy, r.created_at AS createdAt, r.updated_at AS updatedAt,
+           r.change_mode AS changeMode, r.reason,
            s.name AS employeeName
     FROM staff_pay_rates r LEFT JOIN staff_members s ON s.id=r.staff_id
     WHERE r.store_uuid=? ${staffId ? 'AND r.staff_id=?' : ''}
@@ -155,17 +157,46 @@ export function computePayroll(
   })
   const periodKeyNew = periodBoundsFor(input.month, periodKindFromPayroll(period)).key
   const statusRow = db.prepare(`SELECT status, closed_by AS approvedBy, closed_at AS approvedAt, updated_at AS updatedAt, revision FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, periodKeyNew) as { status: string; approvedBy: string | null; approvedAt: number | null; updatedAt: number; revision: number } | undefined
-  const totalPlanned = rows.reduce((s, r) => s + r.plannedMinutes, 0)
-  const totalRaw = rows.reduce((s, r) => s + r.rawActualMinutes, 0)
-  const totalEffective = rows.reduce((s, r) => s + r.effectiveMinutes, 0)
-  const totalAmount = rows.some((r) => r.amountKop == null) ? null : rows.reduce((s, r) => s + (r.amountKop ?? 0), 0)
+  const periodKeys = periodKeysForPayroll(input.month, period)
+  const allDeductions = deductionsForPeriod(db, input.storeUuid, periodKeys)
+  const rowsWithDeductions = rows.map((r) => {
+    const deductions = allDeductions.filter((d) => d.staffId === r.staffId)
+    const deductionsKop = deductions.reduce((s, d) => s + d.amountKop, 0)
+    const grossAmountKop = r.amountKop
+    const netAmountKop = grossAmountKop == null ? null : grossAmountKop - deductionsKop
+    const dedCodes = deductionWarningsForAmount(deductions, grossAmountKop)
+    const dedLabels = dedCodes.map((code) => {
+      if (code === 'fine_legal_warning') return 'Взыскание типа «штраф»: проверьте основание по ТК РФ'
+      if (code === 'fine_without_basis') return 'Штраф без документа-основания'
+      if (code === 'deduction_without_basis') return 'Взыскание без документа-основания'
+      if (code === 'deductions_exceed_20_percent') return 'Удержания больше 20% начисленной суммы'
+      if (code === 'deductions_exceed_gross') return 'Удержания больше начисленной суммы'
+      return code
+    })
+    const warnings = [...new Set([...r.warnings, ...dedLabels])]
+    return { ...r, grossAmountKop, deductionsKop, netAmountKop, deductions, warnings }
+  })
+  if (period === 'all') {
+    // В месячном итоге одно удержание может относиться к half1/half2; не считаем его дважды в сумме.
+    // Список оставляем полным для прозрачности, суммы считаем по строкам (у каждого deduction один target key).
+    // rowsWithDeductions уже содержит ровно один экземпляр каждого deduction.
+  }
+  const totalPlanned = rowsWithDeductions.reduce((s, r) => s + r.plannedMinutes, 0)
+  const totalRaw = rowsWithDeductions.reduce((s, r) => s + r.rawActualMinutes, 0)
+  const totalEffective = rowsWithDeductions.reduce((s, r) => s + r.effectiveMinutes, 0)
+  const totalAmount = rowsWithDeductions.some((r) => r.amountKop == null) ? null : rowsWithDeductions.reduce((s, r) => s + (r.amountKop ?? 0), 0)
+  const totalDeductions = rowsWithDeductions.reduce((s, r) => s + r.deductionsKop, 0)
+  const totalNet = rowsWithDeductions.some((r) => r.netAmountKop == null) ? null : rowsWithDeductions.reduce((s, r) => s + (r.netAmountKop ?? 0), 0)
   return {
     storeUuid: input.storeUuid, month: input.month, period, periodKey: pb.key, periodStart: pb.start, periodEnd: pb.end,
     status: statusRow?.status ?? 'draft',
     revision: statusRow?.revision ?? 0,
     approvedBy: statusRow?.approvedBy ?? null, approvedAt: statusRow?.approvedAt ?? null,
-    rows,
-    totals: { plannedMinutes: totalPlanned, rawActualMinutes: totalRaw, effectiveMinutes: totalEffective, amountKop: totalAmount },
+    rows: rowsWithDeductions,
+    totals: {
+      plannedMinutes: totalPlanned, rawActualMinutes: totalRaw, effectiveMinutes: totalEffective,
+      amountKop: totalAmount, grossAmountKop: totalAmount, deductionsKop: totalDeductions, netAmountKop: totalNet,
+    },
   }
 }
 

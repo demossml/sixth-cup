@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api, download } from '../api/client'
 import { useApi } from '../api/useApi'
 import { Badge, Button, Card, EmptyState, ErrorBox, PageHeader, Select, Spinner, useToast } from '../ui/kit'
@@ -16,6 +17,7 @@ import '../timesheet/timesheet.css'
 
 export default function Timesheet() {
   const { push } = useToast()
+  const nav = useNavigate()
   const storesApi = useApi<{ stores: StoreRow[] }>('/evotor/stores')
   const meApi = useApi<Me>('/me')
   const storeList = storesApi.data?.stores ?? []
@@ -60,6 +62,17 @@ export default function Timesheet() {
   const activeOverrides = overrides.filter((o) => o.status === 'active')
 
   const reloadAll = () => { ts.reload(); templates.reload(); overridesApi.reload(); periodsApi.reload() }
+  const resyncDirectory = async () => {
+    setBusy('sync')
+    try {
+      await api('/evotor/sync-directory', { method: 'POST', body: '{}' })
+      push('Синхронизация с Эвотор завершена')
+      await new Promise((r) => setTimeout(r, 300))
+      reloadAll()
+    } catch (e) {
+      push(e instanceof Error ? e.message : 'Не удалось синхронизировать', 'bad')
+    } finally { setBusy('') }
+  }
 
   const saveCells = async (updates: CellUpdate[]): Promise<boolean> => {
     if (!storeUuid) return false
@@ -207,6 +220,7 @@ export default function Timesheet() {
           {!locked && ts.data && (
             <div className="ts-toolbar" style={{ marginBottom: 10 }}>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setTplOpen(true)}>Шаблон недели</Button>}
+              <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => void copyPrev()} loading={busy === 'copy'}>Копировать прошлый месяц</Button>}
               {canWrite && <Button size="sm" variant="secondary" onClick={() => void publish()}>Опубликовать для кассы</Button>}
               <Button size="sm" variant="secondary" onClick={() => exportPeriod('csv')}>CSV</Button>
@@ -221,6 +235,7 @@ export default function Timesheet() {
               {isMonthClosed && <Button size="sm" variant="secondary" onClick={() => exportPeriod('xlsx')}>XLSX</Button>}
               {isMonthClosed && <Button size="sm" variant="secondary" onClick={() => exportPeriod('t13')}>Т-13</Button>}
               {isMonthPosted && <Button size="sm" variant="secondary" onClick={() => exportPeriod('xlsx')}>Экспорт snapshot</Button>}
+              <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canReopenThis && <Button size="sm" variant="danger" onClick={() => setReopenOpen(true)}>Открыть для исправления…</Button>}
               {period && <Button size="sm" variant="secondary" onClick={() => setHistoryId(period.id)}>История</Button>}
             </div>
@@ -231,7 +246,7 @@ export default function Timesheet() {
           {ts.data && (
             <Card pad={false}>
               {ts.data.employees.length === 0 ? (
-                <EmptyState title="Сотрудники ещё не синхронизированы" text="Они появятся автоматически после синхронизации с Эвотор. Ручное заведение не требуется." />
+                <EmptyState title="Сотрудники ещё не синхронизированы" text="Они появятся автоматически после синхронизации с Эвотор. Ручное заведение не требуется." action={<Button size="sm" variant="secondary" loading={busy === 'sync'} onClick={() => void resyncDirectory()}>Повторить синхронизацию</Button>} />
               ) : view === 'calendar' ? (
                 <TimesheetCalendar
                   ts={ts.data} month={month} locked={locked || !canWrite} selected={selected} onlyDiff={onlyDiff}

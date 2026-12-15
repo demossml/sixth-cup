@@ -43,7 +43,8 @@ function payrollRows(payroll: AnyRow): unknown[][] {
   const rows = Array.isArray(payroll?.rows) ? payroll.rows : []
   return rows.map((r: AnyRow) => [
     r.employeeName ?? '', r.plannedMinutes ?? 0, r.rawActualMinutes ?? 0, r.overrideMinutes ?? 0,
-    r.effectiveMinutes ?? 0, r.hourlyRateKop ?? '', r.amountKop ?? '',
+    r.effectiveMinutes ?? 0, r.hourlyRateKop ?? '', r.grossAmountKop ?? r.amountKop ?? '',
+    r.deductionsKop ?? 0, r.netAmountKop ?? r.amountKop ?? '',
     Array.isArray(r.warnings) ? r.warnings.join('; ') : '',
   ])
 }
@@ -103,7 +104,7 @@ export function buildTimesheetExport(
     const lines = [
       ['Раздел', 'День/Сотрудник', 'План', 'Факт', 'В расчёте', 'Дополнительно'],
       ...rec.map((r) => ['Табель', `${r[0]} / ${r[1]}`, `${r[2] ?? ''} ${r[3] ?? ''}-${r[4] ?? ''}`.trim(), r[7], r[8], `${r[5]} ${r[10] ?? ''}`.trim()]),
-      ...pay.map((r) => ['Зарплата', r[0], `план ${r[1]} мин`, `факт ${r[2]} мин`, `расчёт ${r[4]} мин`, `ставка ${r[5]} сумма ${r[6]}`]),
+      ...pay.map((r) => ['Зарплата', r[0], `план ${r[1]} мин`, `факт ${r[2]} мин`, `расчёт ${r[4]} мин`, `ставка ${r[5]} начислено ${r[6]} удержано ${r[7]} к выплате ${r[8]}`]),
     ]
     return {
       buffer: '\uFEFF' + lines.map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n',
@@ -149,6 +150,17 @@ export function buildTimesheetExport(
     ['Сотрудник', 'План мин', 'Факт Эвотор мин', 'Корректировка мин', 'В расчёте мин', 'Ставка коп/час', 'Сумма коп', 'Предупреждения'],
     ...payrollRows(payload.payroll ?? {}),
   ]), 'Зарплата')
+  const payRows = Array.isArray(payload.payroll?.rows) ? payload.payroll.rows : []
+  const dedRows: unknown[][] = []
+  for (const r of payRows) {
+    for (const d of (Array.isArray(r.deductions) ? r.deductions : [])) {
+      dedRows.push([r.employeeName ?? '', d.businessDate ?? '', d.kind ?? '', d.amountKop ?? '', d.reason ?? '', d.basisDoc ?? '', d.targetPeriodKey ?? '', d.status ?? '', Array.isArray(d.warnings) ? d.warnings.join('; ') : ''])
+    }
+  }
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['Сотрудник', 'Дата', 'Тип', 'Сумма коп', 'Причина', 'Основание', 'Период', 'Статус', 'Предупреждения'],
+    ...dedRows,
+  ]), 'Взыскания')
   const auditRows = Array.isArray(payload.audit) ? payload.audit : []
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
     ['Дата', 'Действие', 'Объект', 'Актор', 'Причина', 'Ревизия'],

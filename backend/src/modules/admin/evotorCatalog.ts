@@ -16,7 +16,7 @@ import {
   listActivePlainTokens,
 } from '../../integrations/evotor/tokenStore'
 import { ensureShowcaseForEvotorStore, refreshEvotorSnapshot } from './storeShowcase'
-import { persistEvotorEmployees, syncEvotorDirectory } from '../../integrations/evotor/directorySync'
+import { ensureEvotorDirectoryFresh, persistEvotorEmployees, syncEvotorDirectory } from '../../integrations/evotor/directorySync'
 
 
 /**
@@ -102,8 +102,9 @@ function enabledStoreUuids(): string[] {
 
 
 export const adminEvotorCatalog = new Hono()
-  .get('/evotor/devices', (c) => {
+  .get('/evotor/devices', async (c) => {
     try {
+      await ensureEvotorDirectoryFresh(db).catch(() => null)
       const rows = db.prepare(`
         SELECT d.device_uuid AS deviceUuid, d.store_uuid AS storeUuid, d.name, d.evotor_user_id AS evotorUserId,
                d.device_model AS deviceModel, d.serial_number AS serialNumber, d.timezone_offset AS timezoneOffset,
@@ -128,6 +129,7 @@ export const adminEvotorCatalog = new Hono()
   .get('/evotor/stores', async (c) => {
     try {
       ensureStoresSchema()
+      await ensureEvotorDirectoryFresh(db).catch(() => null)
       const items = await fetchAllStoresFromCloud()
       const now = Date.now()
       // Do NOT overwrite sync_enabled on refresh from Cloud

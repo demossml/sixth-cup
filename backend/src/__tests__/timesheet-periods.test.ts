@@ -21,7 +21,7 @@ const ADMIN = { 'X-Admin-Token': 'test-admin', 'content-type': 'application/json
 const MGR = { 'X-Admin-Token': 'mgr-token', 'content-type': 'application/json' }
 const ACC = { 'X-Admin-Token': 'acc-token', 'content-type': 'application/json' }
 const STORE = '8f1c1a52-6666-4c4c-9c9c-000000000001'
-const call = async (method: string, path: string, body?: unknown, headers = ADMIN) => {
+const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = ADMIN) => {
   const r = await app.request(`/api/admin${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   return { status: r.status, body: (await r.json().catch(() => ({}))) as any, res: r }
 }
@@ -37,7 +37,7 @@ describe('timesheet periods lifecycle and permissions', () => {
     db.prepare(`INSERT INTO staff_store_links(staff_id,store_uuid,evotor_employee_uuid,created_at) VALUES(?,?,?,?)`).run(staffId, STORE, 'emp-period-1', now)
     const put = await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId, day: '2026-12-01', status: 'work', start: '09:00', end: '18:00' }] })
     expect(put.status).toBe(200)
-    expect((await call('PUT', '/staff/' + staffId + '/pay-rate', { storeUuid: STORE, hourlyRateKop: 20000, effectiveFrom: '2026-12-01' })).status).toBe(200)
+    expect((await call('PUT', '/staff/' + staffId + '/pay-rate', { storeUuid: STORE, hourlyRateKop: 20000, effectiveFrom: '2026-12-01', confirm: true, reason: 'test rate' })).status).toBe(200)
 
     const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
     expect(pre.status).toBe(200)

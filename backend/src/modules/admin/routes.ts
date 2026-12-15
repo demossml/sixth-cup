@@ -383,14 +383,16 @@ export const adminRoutes = new Hono()
       canReopen: role === 'owner' || role === 'manager',
       canReopenPosted: role === 'owner',
       canPayroll: role === 'owner' || role === 'manager' || role === 'accountant',
+      canRates: role === 'owner' || role === 'manager',
+      canDeductions: role === 'owner' || role === 'manager',
       canExport: true,
       aiEnabled: ai.enabled,
       aiReady: ai.ready,
       aiModel: ai.model,
       permissions: role === 'owner'
-        ? ['read', 'write', 'content', 'analytics', 'ai', 'reset', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.reopen_posted', 'timesheet.export']
+        ? ['read', 'write', 'content', 'analytics', 'ai', 'reset', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.reopen_posted', 'timesheet.export', 'timesheet.rates', 'timesheet.deductions']
         : role === 'manager'
-          ? ['read', 'write', 'content', 'analytics', 'ai', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.export']
+          ? ['read', 'write', 'content', 'analytics', 'ai', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.export', 'timesheet.rates', 'timesheet.deductions']
           : role === 'accountant'
             ? ['read', 'analytics', 'timesheet.read', 'payroll.read', 'timesheet.export']
             : ['read', 'timesheet.read', 'timesheet.export'],

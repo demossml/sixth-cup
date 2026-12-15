@@ -101,6 +101,7 @@ const TITLES: Record<string, string> = {
   '/inventory': 'Инвентаризация',
   '/staff': 'Сотрудники',
   '/timesheet': 'Табель',
+  '/timesheet/settings': 'Настройки табеля',
   '/payroll': 'Зарплата',
   '/app-users': 'Логины',
   '/marketing': 'Контент',

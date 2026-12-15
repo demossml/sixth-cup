@@ -9,6 +9,15 @@ import { EvotorClient } from './client/EvotorClient'
 import { listActivePlainTokens } from './tokenStore'
 import { ensureShowcaseForEvotorStore } from '../../modules/admin/storeShowcase'
 
+export type DirectorySyncState = {
+  lastSyncedAt: number | null
+  ok: boolean
+  error: string | null
+  stores: number
+  devices: number
+  employees: number
+}
+
 export type DirectorySyncResult = {
   ok: boolean
   tokens: number
@@ -213,6 +222,48 @@ export function persistEvotorEmployees(db: Database.Database, items: Row[]): num
   return count
 }
 
+function recordDirectorySyncState(db: Database.Database, result: DirectorySyncResult): void {
+  try {
+    db.prepare(`INSERT INTO evotor_directory_sync_state(id,last_synced_at,last_ok,last_error,stores,devices,employees,updated_at)
+      VALUES(1,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET last_synced_at=excluded.last_synced_at,last_ok=excluded.last_ok,
+        last_error=excluded.last_error,stores=excluded.stores,devices=excluded.devices,employees=excluded.employees,updated_at=excluded.updated_at`)
+      .run(result.syncedAt, result.ok ? 1 : 0, result.errors.length ? result.errors.join('; ').slice(0, 500) : null,
+        result.stores, result.devices, result.employees, Date.now())
+  } catch { /* state table may not exist in minimal tests */ }
+}
+
+export function getDirectorySyncState(db: Database.Database): DirectorySyncState {
+  try {
+    const r = db.prepare(`SELECT last_synced_at,last_ok,last_error,stores,devices,employees FROM evotor_directory_sync_state WHERE id=1`).get() as
+      { last_synced_at: number | null; last_ok: number; last_error: string | null; stores: number; devices: number; employees: number } | undefined
+    if (r) return { lastSyncedAt: r.last_synced_at, ok: r.last_ok === 1, error: r.last_error, stores: Number(r.stores), devices: Number(r.devices), employees: Number(r.employees) }
+  } catch { /* optional */ }
+  return { lastSyncedAt: null, ok: false, error: null, stores: 0, devices: 0, employees: 0 }
+}
+
+let directorySyncInflight: Promise<DirectorySyncResult> | null = null
+
+/** Automatic background/on-demand directory sync for admin pages. No manual employee setup. */
+export async function ensureEvotorDirectoryFresh(
+  db: Database.Database,
+  opts: { maxAgeMs?: number; force?: boolean } = {},
+): Promise<DirectorySyncResult | null> {
+  // Keep unit tests deterministic unless explicitly enabled; production always syncs.
+  if (process.env.VITEST && process.env.EVOTOR_AUTO_SYNC_IN_TESTS !== '1' && !opts.force) return null
+  const maxAge = opts.maxAgeMs ?? 5 * 60 * 1000
+  if (!opts.force) {
+    const state = getDirectorySyncState(db)
+    // Re-sync immediately if never synced or employees were never loaded.
+    if (state.lastSyncedAt && state.ok && Date.now() - state.lastSyncedAt < maxAge && state.employees > 0) return null
+  }
+  if (directorySyncInflight) return directorySyncInflight
+  const tokens = listActivePlainTokens(db)
+  if (!tokens.length) return null
+  directorySyncInflight = syncEvotorDirectory(db, { tokens }).finally(() => { directorySyncInflight = null })
+  return directorySyncInflight
+}
+
 export async function syncEvotorDirectory(
   db: Database.Database,
   opts: {
@@ -280,5 +331,6 @@ export async function syncEvotorDirectory(
   tx()
   result.ok = result.errors.length === 0
   result.syncedAt = Date.now()
+  recordDirectorySyncState(db, result)
   return result
 }

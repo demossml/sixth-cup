@@ -2,14 +2,19 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import { db } from '../../db'
+import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directorySync'
 import { bad } from '../../lib/errors'
 import {
   applyTemplate, buildTimesheet, copyMonth, listOverrides, listTemplates, monthBounds,
   publishMonth, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
-  computePayroll, getPayroll, listPayRates, savePayRate, type PayrollPeriod,
+  computePayroll, getPayroll, listPayRates, type PayrollPeriod,
 } from './payroll'
+import { applyPayRateChange, listPaySettings, previewPayRateChange, setDefaultPayRate } from './payRateChanges'
+import {
+  cancelDeduction, createDeduction, DEDUCTION_KINDS, listDeductions, updateDeduction,
+} from './timesheetDeductions'
 import { ensurePeriodRow, periodBoundsFor, periodKindFromPayroll } from './timesheetLocks'
 import {
   closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
@@ -54,8 +59,9 @@ const templateDaySchema = z.object({
 })
 
 export const staffTimesheetAdminRoutes = new Hono()
-  .get('/timesheet', (c) => {
+  .get('/timesheet', async (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
+    await ensureEvotorDirectoryFresh(db).catch(() => null)
     const month = c.req.query('month') || ''
     if (!validMonth(month)) throw bad('month must be YYYY-MM', 400)
     const staffIdRaw = Number(c.req.query('staffId') || 0)
@@ -252,11 +258,21 @@ export const staffTimesheetAdminRoutes = new Hono()
   .put('/staff/:id/pay-rate',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), hourlyRateKop: z.number().int().min(1).max(100_000_000),
-      effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      mode: z.enum(['from_date', 'from_period_start', 'from_open_payroll_start']).optional(),
+      periodStartKind: z.string().max(20).optional(),
+      confirm: z.boolean().optional(),
+      reason: z.string().max(500).optional(),
     })),
     (c) => {
       const p = c.req.valid('json')
-      return c.json(savePayRate(db, { ...p, staffId: Number(c.req.param('id')), by: roleOf(c) }))
+      const effectiveDate = p.effectiveDate || p.effectiveFrom || ''
+      if (!validDay(effectiveDate)) throw bad('effectiveDate must be YYYY-MM-DD', 400)
+      return c.json(applyPayRateChange(db, {
+        storeUuid: p.storeUuid, staffId: Number(c.req.param('id')), hourlyRateKop: p.hourlyRateKop,
+        effectiveDate, mode: p.mode, periodStartKind: p.periodStartKind, confirm: p.confirm, reason: p.reason, by: roleOf(c),
+      }))
     })
   .get('/payroll', (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
@@ -267,15 +283,17 @@ export const staffTimesheetAdminRoutes = new Hono()
     if (c.req.query('format') === 'csv') {
       const payrollRows = data.rows as Array<{
         employeeName: string; plannedMinutes: number; rawActualMinutes: number; overrideMinutes: number;
-        effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; warnings: string[];
+        effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null;
+        grossAmountKop?: number | null; deductionsKop?: number; netAmountKop?: number | null; warnings: string[];
       }>
       const rows = payrollRows.map((r) => [
         r.employeeName, r.plannedMinutes, r.rawActualMinutes, r.overrideMinutes, r.effectiveMinutes,
-        r.hourlyRateKop ?? '', r.amountKop ?? '', r.warnings.join('; '),
+        r.hourlyRateKop ?? '', r.grossAmountKop ?? r.amountKop ?? '', r.deductionsKop ?? 0,
+        r.netAmountKop ?? r.amountKop ?? '', r.warnings.join('; '),
       ])
       return csvResponse(`payroll-${storeUuid}-${data.periodKey}.csv`, [
         'Сотрудник', 'План мин', 'Факт Эвотор мин', 'Корректировка мин', 'В расчёте мин',
-        'Ставка коп/час', 'Сумма коп', 'Предупреждения',
+        'Ставка коп/час', 'Начислено коп', 'Удержания коп', 'К выплате коп', 'Предупреждения',
       ], rows)
     }
     return c.json({ ok: true, ...data })
@@ -381,3 +399,76 @@ export const staffTimesheetAdminRoutes = new Hono()
       .all(...(periodKey ? [storeUuid, periodKey, limit] : [storeUuid, limit]))
     return c.json({ ok: true, audit: rows })
   })
+  .get('/pay-settings', async (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    await ensureEvotorDirectoryFresh(db).catch(() => null)
+    return c.json({ ok: true, ...listPaySettings(db, storeUuid) })
+  })
+  .put('/pay-settings/default-rate',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80),
+      defaultHourlyRateKop: z.number().int().min(1).max(100_000_000).nullable(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      return c.json(setDefaultPayRate(db, { ...p, by: roleOf(c) }))
+    })
+  .post('/pay-rates/preview-change',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), staffId: z.number().int(),
+      hourlyRateKop: z.number().int().min(1).max(100_000_000),
+      effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      mode: z.enum(['from_date', 'from_period_start', 'from_open_payroll_start']).default('from_date'),
+      periodStartKind: z.string().max(20).optional(),
+    })),
+    (c) => c.json(previewPayRateChange(db, c.req.valid('json'))))
+  .get('/timesheet/deductions', (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    const month = (c.req.query('month') || '').trim() || null
+    const staffId = Number(c.req.query('staffId') || 0)
+    const status = (c.req.query('status') || '').trim() || null
+    return c.json({ ok: true, ...listDeductions(db, { storeUuid, month, staffId: staffId > 0 ? staffId : null, status }) })
+  })
+  .post('/timesheet/deductions',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), staffId: z.number().int(),
+      amountKopecks: z.number().int().min(1).max(100_000_000).optional(),
+      amountKop: z.number().int().min(1).max(100_000_000).optional(),
+      kind: z.enum(['fine', 'depremirovanie', 'material_damage', 'other']),
+      reason: z.string().min(3).max(500), basisDoc: z.string().max(300).nullable().optional(),
+      businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      targetPeriodKey: z.string().max(20).nullable().optional(),
+      employeeAckAt: z.number().int().nullable().optional(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      const amountKop = p.amountKopecks ?? p.amountKop
+      if (!amountKop) throw bad('amountKopecks required', 400)
+      return c.json(createDeduction(db, { ...p, amountKop, by: roleOf(c) }))
+    })
+  .patch('/timesheet/deductions/:id',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80),
+      amountKopecks: z.number().int().min(1).max(100_000_000).optional(),
+      amountKop: z.number().int().min(1).max(100_000_000).optional(),
+      kind: z.enum(['fine', 'depremirovanie', 'material_damage', 'other']).optional(),
+      reason: z.string().min(3).max(500).optional(), basisDoc: z.string().max(300).nullable().optional(),
+      businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      targetPeriodKey: z.string().max(20).nullable().optional(),
+      employeeAckAt: z.number().int().nullable().optional(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      const patch = {
+        ...p,
+        amountKop: p.amountKopecks ?? p.amountKop,
+        by: roleOf(c),
+      }
+      return c.json(updateDeduction(db, Number(c.req.param('id')), patch))
+    })
+  .post('/timesheet/deductions/:id/cancel',
+    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), reason: z.string().min(3).max(500) })),
+    (c) => {
+      const p = c.req.valid('json')
+      return c.json(cancelDeduction(db, Number(c.req.param('id')), { ...p, by: roleOf(c) }))
+    })

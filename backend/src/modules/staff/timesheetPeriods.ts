@@ -12,6 +12,7 @@ import {
   ensurePeriodRow, periodBoundsFor, periodKindFromPayroll, type PeriodKind, type PeriodRow,
 } from './timesheetLocks'
 import { buildTimesheetExport, type ExportFormat, type PeriodSnapshotPayload } from './timesheetExport'
+import { deductionWarningsForAmount } from './timesheetDeductions'
 
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
@@ -99,6 +100,22 @@ export function preflightPeriod(db: Database.Database, period: PeriodRow) {
       if (!inRange(d.day)) continue
       if (d.effectiveMinutes > 0 && d.hourlyRateKop == null) add(blockers, 'rate_missing', 'Не задана ставка при наличии фактических часов', d.day, row.staffId, row.employeeName)
       if (d.effectiveMinutes > 1440) add(blockers, 'hours_over_24', 'Больше 24 часов в день', d.day, row.staffId, row.employeeName)
+    }
+  }
+  for (const row of payroll.rows as Array<{ staffId: number; employeeName: string; grossAmountKop?: number | null; deductions?: Array<{ amountKop: number; kind: string; basisDoc?: string | null; warnings?: string[] }> }>) {
+    const ded = row.deductions ?? []
+    if (!ded.length) continue
+    const codes = deductionWarningsForAmount(ded, row.grossAmountKop ?? null)
+    for (const code of codes) {
+      const strict = process.env.TIMESHEET_DEDUCTION_STRICT === '1'
+      const blocking = strict && ['fine_without_basis', 'deduction_without_basis', 'deductions_exceed_20_percent', 'deductions_exceed_gross'].includes(code)
+      const list = blocking ? blockers : warnings
+      const msg = code === 'fine_legal_warning' ? 'Взыскание типа «штраф»: проверьте основание по ТК РФ'
+        : code === 'fine_without_basis' ? 'Штраф без документа-основания'
+        : code === 'deduction_without_basis' ? 'Взыскание без документа-основания'
+        : code === 'deductions_exceed_20_percent' ? 'Удержания больше 20% начисленной суммы'
+        : code === 'deductions_exceed_gross' ? 'Удержания больше начисленной суммы' : code
+      add(list, `deduction_${code}`, msg, null, row.staffId, row.employeeName)
     }
   }
   try {
@@ -191,11 +208,15 @@ export function postPeriod(
   const storedPath = join(outDir, storedName)
   try { writeFileSync(storedPath, exported.buffer) } catch { /* export can still be regenerated on demand */ }
   const now = input.now ?? Date.now()
-  const amount = (payload.payroll as { totals?: { amountKop?: number | null } } | undefined)?.totals?.amountKop ?? null
+  const pt = (payload.payroll as { totals?: { amountKop?: number | null; grossAmountKop?: number | null; deductionsKop?: number | null; netAmountKop?: number | null } } | undefined)?.totals
+  const gross = pt?.grossAmountKop ?? pt?.amountKop ?? null
+  const deductions = pt?.deductionsKop ?? 0
+  const net = pt?.netAmountKop ?? gross
+  const amount = net
   const r = db.prepare(`
-    INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, export_path, created_at, created_by, posted_at)
-    VALUES(?,?,?,?,?, 'posted', ?,?,?,?,?)
-  `).run(period.id, snap.id, period.store_uuid, period.period_key, amount, format, storedName, now, input.actor, now)
+    INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, export_path, created_at, created_by, posted_at, gross_amount_kop, deductions_kop, net_amount_kop)
+    VALUES(?,?,?,?,?, 'posted', ?,?,?,?,?,?,?,?)
+  `).run(period.id, snap.id, period.store_uuid, period.period_key, amount, format, storedName, now, input.actor, now, gross, deductions, net)
   const postingId = Number(r.lastInsertRowid)
   db.prepare(`UPDATE timesheet_periods SET status='posted', posted_at=?, posted_by=?, updated_at=? WHERE id=?`).run(now, input.actor, now, period.id)
   auditTimesheet(db, {

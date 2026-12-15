@@ -8,6 +8,7 @@ import { db } from './db'
 import { evotorConfig } from './config'
 import { ProductPushService } from './integrations/evotor/sync/ProductPushService'
 import { anyTokenConfigured } from './integrations/evotor/tokenStore'
+import { ensureEvotorDirectoryFresh } from './integrations/evotor/directorySync'
 import { installProcessErrorHooks, log, shortId } from './lib/logBuffer'
 
 installProcessErrorHooks()
@@ -98,6 +99,7 @@ if (evotorConfig.enabled || anyTokenConfigured(db)) {
       console.error('[evotor] hourly sync failed', String(e))
     }
   }
+  void ensureEvotorDirectoryFresh(db, { force: true }).catch((e) => console.error('[evotor] directory sync failed', String(e)))
   void tick()
   setInterval(() => void tick(), Math.max(15, evotorConfig.pollIntervalSec) * 1000)
   setInterval(() => void hourly(), 3_600_000)

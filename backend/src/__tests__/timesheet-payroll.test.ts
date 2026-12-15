@@ -54,7 +54,7 @@ describe('timesheet plan/fact, override and payroll', () => {
     expect(peter.actualMinutes).toBe(480)
     expect(peter.actual[0].corrected).toBe(true)
 
-    expect((await admin('PUT', '/staff/2/pay-rate', { storeUuid: STORE, hourlyRateKop: 30000, effectiveFrom: '2026-12-01' })).status).toBe(200)
+    expect((await admin('PUT', '/staff/2/pay-rate', { storeUuid: STORE, hourlyRateKop: 30000, effectiveFrom: '2026-12-01', confirm: true, reason: 'test rate' })).status).toBe(200)
     const payroll = await admin('GET', `/payroll?storeUuid=${STORE}&month=2026-12&period=1`)
     expect(payroll.status).toBe(200)
     const row = payroll.body.rows.find((r: any) => r.staffId === 2)
