@@ -9,6 +9,7 @@ import {
   evotorUserIdFromReq, salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
 } from './service'
 import { buildTimesheet } from './timesheet'
+import { endBreak, getBreakState, getShiftSummary, getShiftTeam, logShiftOp, startBreak } from './shiftReports'
 
 function parseJsonArr(s: string | null | undefined): unknown[] {
   try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -28,86 +29,15 @@ export const staffDeviceRoutes = new Hono()
   .get('/shift/summary', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const deviceUuid = deviceUuidFrom(c)
-    const staff = staffForDevice(deviceUuid, storeUuid, storeId, evotorUserIdFromReq(c))
-    const start = new Date(); start.setHours(0, 0, 0, 0)
-    const since = start.getTime()
-    const sales = salesSummary(storeUuid, since)
-    const avg = sales.receiptsCount > 0 ? Math.round(sales.revenueKopecks / sales.receiptsCount) : 0
-    const hourly = hourlySales(storeUuid, since).map((h) => ({
-      hour: h.hour,
-      revenueKopecks: h.revenueKopecks,
-      // Android 4.9.8 ShiftApi expects revenueRub
-      revenueRub: Math.round((h.revenueKopecks || 0) / 100),
-    }))
-    const top = topProducts(storeUuid, since, 3)
-    return c.json({
-      ok: true,
-      status: 'open',
-      employeeName: staff?.name ?? null,
-      role: staff?.role ?? null,
-      openedAt: null,
-      plannedEndAt: null,
-      receiptsCount: sales.receiptsCount,
-      revenueKopecks: sales.revenueKopecks,
-      avgCheckKopecks: avg,
-      cashKopecks: null,
-      cardKopecks: null,
-      drinksSharePct: null,
-      foodSharePct: null,
-      hourly,
-      top,
-      // --- aliases for cashier APK 4.9.8 (BACKEND-API.md) ---
-      receipts: sales.receiptsCount,
-      revenueRub: Math.round((sales.revenueKopecks || 0) / 100),
-      avgReceiptRub: Math.round((avg || 0) / 100),
-    })
+    const sessionNumber = (c.req.query('sessionNumber') || '').trim() || null
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
+    return c.json(getShiftSummary(db, { storeUuid, sessionNumber, staff }))
   })
 
   .get('/shift/team', (c) => {
     const storeUuid = storeUuidFrom(c)
-    const storeId = storeIdForUuid(storeUuid)
-    let members: Array<{ id: string; name: string; role: string; status: string; receiptsCount: number | null; revenueKopecks: number | null }> = []
-    if (storeUuid) {
-      try {
-        const tz = timeZoneForStore(storeUuid)
-        const today = dayKey(new Date(), tz)
-        const ts = buildTimesheet(db, { storeUuid, month: today.slice(0, 7) })
-        const empById = new Map(ts.employees.map((e) => [e.id, e]))
-        for (const r of ts.reconciliation.filter((x) => x.day === today && x.staffId != null)) {
-          const actualRows = r.actual
-          const receipts = actualRows.reduce((s, a) => s + (a.receiptsCount ?? 0), 0)
-          const revenue = actualRows.reduce((s, a) => s + (a.revenueKop ?? 0), 0)
-          const status = r.match === 'open_shift' || r.actualMinutes > 0 ? 'on_shift'
-            : r.planStatus === 'work' || r.planStatus === 'approved' ? 'planned' : 'off'
-          members.push({
-            id: String(r.staffId), name: r.employeeName, role: r.staffId != null ? (empById.get(r.staffId)?.role ?? '') : '',
-            status, receiptsCount: receipts || null, revenueKopecks: revenue || null,
-          })
-        }
-      } catch { /* fallback ниже */ }
-    }
-    if (!members.length) {
-      members = listStaff(storeUuid, storeId).map((s) => ({
-        id: String(s.id), name: s.name, role: s.role, status: 'off' as const,
-        receiptsCount: null as number | null, revenueKopecks: null as number | null,
-      }))
-    }
-    // Android 4.9.8: people[] + receipts + revenueRub
-    const people = members.map((m) => ({
-      id: m.id,
-      name: m.name,
-      role: m.role,
-      status: m.status,
-      receipts: m.receiptsCount,
-      revenueRub: m.revenueKopecks != null ? Math.round(m.revenueKopecks / 100) : null,
-    }))
-    return c.json({
-      ok: true,
-      shiftLabel: null,
-      members,
-      people,
-    })
+    const sessionNumber = (c.req.query('sessionNumber') || '').trim() || null
+    return c.json(getShiftTeam(db, { storeUuid, sessionNumber }))
   })
 
   .get('/timesheet', (c) => {
@@ -366,39 +296,11 @@ export const staffDeviceRoutes = new Hono()
   })
 
 
-  /** Android 4.9.8 path; same data as GET /shift/breaks.recommendation */
   .get('/breaks/recommendation', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
-    const day = localTimeParts(new Date(), timeZoneForStore(storeUuid)).day
-    if (!staff) {
-      return c.json({ ok: true, from: null, to: null, reason: null, status: 'none' })
-    }
-    try {
-      const row = db.prepare(`
-        SELECT status, rec_start, rec_end, rec_hint
-        FROM staff_breaks WHERE staff_id=? AND day=?
-      `).get(staff.id, day) as {
-        status: string; rec_start: string | null; rec_end: string | null; rec_hint: string | null
-      } | undefined
-      if (!row?.rec_start) {
-        return c.json({ ok: true, from: null, to: null, reason: null, status: row?.status ?? 'none' })
-      }
-      return c.json({
-        ok: true,
-        from: row.rec_start,
-        to: row.rec_end,
-        reason: row.rec_hint,
-        status: row.status,
-        recommendation: {
-          start: row.rec_start, end: row.rec_end, hint: row.rec_hint,
-          from: row.rec_start, to: row.rec_end, reason: row.rec_hint,
-        },
-      })
-    } catch {
-      return c.json({ ok: true, from: null, to: null, reason: null, status: 'none' })
-    }
+    return c.json(getBreakState(db, { storeUuid, staff }))
   })
 
   .post('/shift/breaks/start', evotorIdentity, (c) => {
@@ -406,21 +308,7 @@ export const staffDeviceRoutes = new Hono()
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     if (!staff) throw bad('Staff not linked', 400)
-    const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
-    const day = parts.day
-    const hm = parts.hm
-    const ts = Date.now()
-    db.prepare(`
-      INSERT INTO staff_breaks(staff_id, day, status, actual_start, updated_at)
-      VALUES(?,?, 'active', ?, ?)
-      ON CONFLICT(staff_id, day) DO UPDATE SET status='active', actual_start=excluded.actual_start, actual_end=NULL, actual_minutes=NULL, updated_at=excluded.updated_at
-    `).run(staff.id, day, hm, ts)
-    return c.json({
-      ok: true,
-      status: 'active',
-      recommendation: null,
-      actual: { start: hm, end: null, minutes: null },
-    })
+    return c.json(startBreak(db, staff, storeUuid))
   })
 
   .post('/shift/breaks/end', evotorIdentity, (c) => {
@@ -428,23 +316,33 @@ export const staffDeviceRoutes = new Hono()
     const storeId = storeIdForUuid(storeUuid)
     const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     if (!staff) throw bad('Staff not linked', 400)
-    const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
-    const day = parts.day
-    const hm = parts.hm
-    const row = db.prepare(`SELECT actual_start FROM staff_breaks WHERE staff_id=? AND day=?`).get(staff.id, day) as { actual_start: string | null } | undefined
-    let minutes: number | null = null
-    if (row?.actual_start) {
-      const [sh, sm] = row.actual_start.split(':').map(Number)
-      minutes = Math.max(0, parts.minutes - (sh * 60 + sm))
-    }
-    db.prepare(`
-      UPDATE staff_breaks SET status='done', actual_end=?, actual_minutes=?, updated_at=?
-      WHERE staff_id=? AND day=?
-    `).run(hm, minutes, Date.now(), staff.id, day)
-    return c.json({
-      ok: true,
-      status: 'done',
-      recommendation: null,
-      actual: { start: row?.actual_start ?? null, end: hm, minutes },
-    })
+    return c.json(endBreak(db, staff, storeUuid))
+  })
+
+  .post('/shift/ops-log', evotorIdentity, zValidator('json', z.object({
+    type: z.enum(['in', 'out', 'collection']),
+    sumKopecks: z.number().int().positive().optional(),
+    sumRub: z.number().positive().optional(),
+    comment: z.string().max(200).optional(),
+    sessionNumber: z.union([z.string(), z.number()]).optional(),
+    at: z.number().optional(),
+    clientId: z.string().max(120).optional(),
+  })), (c) => {
+    const storeUuid = storeUuidFrom(c)
+    if (!storeUuid) throw bad('store_required', 400)
+    const storeId = storeIdForUuid(storeUuid)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
+    const p = c.req.valid('json')
+    const sumKopecks = p.sumKopecks ?? (p.sumRub != null ? Math.round(p.sumRub * 100) : 0)
+    return c.json(logShiftOp(db, {
+      storeUuid,
+      deviceUuid: deviceUuidFrom(c),
+      staffId: staff?.id ?? null,
+      sessionNumber: p.sessionNumber != null ? String(p.sessionNumber) : null,
+      type: p.type,
+      sumKopecks,
+      comment: p.comment?.trim() || null,
+      clientId: p.clientId?.trim() || null,
+      now: p.at ? (p.at < 1e12 ? p.at * 1000 : p.at) : Date.now(),
+    }))
   })
