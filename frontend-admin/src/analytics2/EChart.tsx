@@ -1,23 +1,37 @@
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts/core'
-import { BarChart, HeatmapChart, LineChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
+import { BarChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts'
+import { AriaComponent, GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
-echarts.use([BarChart, LineChart, HeatmapChart, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer])
+echarts.use([
+  BarChart, LineChart, HeatmapChart, ScatterChart,
+  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent,
+  MarkLineComponent, MarkAreaComponent, AriaComponent, CanvasRenderer,
+])
 
-export function EChart({ option, height = 280 }: { option: Record<string, unknown>; height?: number }) {
+export function EChart({
+  option, height = 280, ariaLabel = 'График', className, onPointClick,
+}: {
+  option: Record<string, unknown>
+  height?: number
+  ariaLabel?: string
+  className?: string
+  onPointClick?: (params: { name?: string; dataIndex?: number; seriesName?: string; value?: unknown }) => void
+}) {
   const el = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
+  const clickRef = useRef(onPointClick)
+  clickRef.current = onPointClick
   useEffect(() => {
     if (!el.current) return
     const c = echarts.init(el.current)
     chart.current = c
     const ro = new ResizeObserver(() => c.resize())
     ro.observe(el.current)
+    c.on('click', (p) => clickRef.current?.(p as never))
     return () => { ro.disconnect(); c.dispose(); chart.current = null }
   }, [])
   useEffect(() => { chart.current?.setOption(option, true) }, [option])
-  // minWidth/overflow: канвас не должен диктовать ширину карточки (иначе при сужении окна страница «залипает» широкой)
-  return <div ref={el} style={{ width: '100%', height, minWidth: 0, overflow: 'hidden' }} role="img" aria-label="График" />
+  return <div ref={el} className={className} style={{ width: '100%', height, minWidth: 0, overflow: 'hidden' }} role="img" aria-label={ariaLabel} />
 }

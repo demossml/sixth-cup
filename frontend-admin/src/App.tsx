@@ -18,7 +18,6 @@ const Cash = lazy(() => import('./pages/Cash'))
 const Marketing = lazy(() => import('./pages/Marketing'))
 const Referrals = lazy(() => import('./pages/Referrals'))
 const Loyalty = lazy(() => import('./pages/Loyalty'))
-const Compare = lazy(() => import('./pages/Compare'))
 const BusinessEvents = lazy(() => import('./pages/BusinessEvents'))
 const Assistant = lazy(() => import('./pages/Assistant'))
 const System = lazy(() => import('./pages/System'))
@@ -35,7 +34,6 @@ const MenuLayouts = lazy(() => import('./pages/MenuLayouts'))
 const MenuLayoutEditor = lazy(() => import('./pages/MenuLayoutEditor'))
 const Purchases = lazy(() => import('./pages/Purchases'))
 const Inventory = lazy(() => import('./pages/Inventory'))
-const Analytics = lazy(() => import('./pages/Analytics'))
 const Analytics2 = lazy(() => import('./analytics2/Analytics2'))
 const Help = lazy(() => import('./pages/Help'))
 const HomeSections = lazy(() => import('./pages/HomeSections'))
@@ -44,6 +42,12 @@ const PaymentMethods = lazy(() => import('./pages/PaymentMethods'))
 // P2-5: просмотр макета по ссылке — публичная страница, вне входа в админку.
 const MenuShare = lazy(() => import('./pages/MenuShare'))
 
+
+
+function LegacyAnalyticsRedirect() {
+  const loc = useLocation()
+  return <Navigate to={{ pathname: '/analytics', search: loc.search }} replace />
+}
 
 function Login({ onOk }: { onOk: (m: Meta) => void }) {
   const [mode, setMode] = useState<'admin' | 'staff'>('admin')
@@ -209,9 +213,9 @@ export default function App() {
             <Route path="payment-methods" element={<PaymentMethods />} />
             <Route path="referrals" element={<Referrals />} />
             <Route path="loyalty" element={<Loyalty />} />
-            <Route path="analytics" element={<Analytics />} />
-            <Route path="analytics-v2" element={<Analytics2 />} />
-            <Route path="compare" element={<Compare />} />
+            <Route path="analytics" element={<Analytics2 />} />
+            <Route path="analytics-v2" element={<LegacyAnalyticsRedirect />} />
+            <Route path="compare" element={<Navigate to="/analytics" replace />} />
             <Route path="events" element={<BusinessEvents />} />
             <Route path="assistant" element={<Assistant />} />
             <Route path="system" element={<System />} />

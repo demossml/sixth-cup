@@ -1,9 +1,7 @@
-/** Чистые построители опций ECharts (без React) — легко проверять тестами. Деньги в копейках → на оси рубли. */
-import type { HeatResp, SeriesResp } from './types'
+/** Чистые построители опций ECharts (без React). Деньги в копейках → на оси рубли. */
+import type { HeatResp, HourlyResp, MenuMatrixResp, SeriesResp, StaffingResp } from './types'
 
 const rub = (kop: number) => Math.round(kop) / 100
-
-/** Цвета берём из токенов Steel, чтобы графики не жили своей палитрой. */
 const token = (name: string, fallback: string): string => {
   if (typeof document === 'undefined') return fallback
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -19,36 +17,28 @@ export function axisLabel(t: string, grain: string): string {
   return t.slice(8, 10) + '.' + t.slice(5, 7)
 }
 
-export function revenueOption(s: SeriesResp) {
+export function revenueOption(s: SeriesResp, mobile = false) {
   const x = s.points.map((p) => axisLabel(p.t, s.grain))
   const series: Record<string, unknown>[] = [
-    { name: 'Выручка', type: s.grain === 'hour' || s.points.length > 45 ? 'line' : 'bar', data: s.points.map((p) => rub(p.revenue)), smooth: false, showSymbol: false },
+    { name: 'Выручка', type: s.grain === 'hour' || s.points.length > 45 ? 'line' : 'bar', data: s.points.map((p) => rub(p.revenue)), smooth: false, showSymbol: false, barMaxWidth: 18 },
   ]
   if (s.compare) series.push({ name: 'Сравнение', type: 'line', data: s.compare.map((p) => rub(p.revenue)), showSymbol: false, lineStyle: { type: 'dashed' } })
   return {
     animation: false,
-    color: [brandColor()],
-    grid: { left: 48, right: 12, top: 28, bottom: 28 },
-    legend: { top: 0, data: series.map((x) => x.name) },
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: x },
-    yAxis: { type: 'value', axisLabel: { formatter: (v: number) => (v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    color: [brandColor(), mutedColor()],
+    grid: { left: mobile ? 4 : 12, right: mobile ? 8 : 16, top: 34, bottom: mobile ? 26 : 32, containLabel: true },
+    legend: { top: 0, type: 'scroll', textStyle: { fontSize: mobile ? 11 : 12 }, data: series.map((x) => x.name) },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: x, axisLabel: { fontSize: mobile ? 10 : 11, hideOverlap: true } },
+    yAxis: { type: 'value', axisLabel: { fontSize: mobile ? 10 : 11, formatter: (v: number) => (v >= 1000 ? `${v / 1000}k` : String(v)) } },
     series,
   }
 }
 
-/** Линия цели по дню: отдельная серия-константа — рисуется всегда и не зависит от markLine. */
 export function withGoalLine(option: Record<string, unknown>, goalRub: number, points: { revenue: number }[]) {
   if (!(goalRub > 0)) return option
   const series = [...(option.series as Record<string, unknown>[])]
-  series.push({
-    name: 'Цель дня',
-    type: 'line',
-    data: points.map(() => goalRub),
-    showSymbol: false,
-    silent: true,
-    lineStyle: { type: 'dashed', width: 2 },
-  })
+  series.push({ name: 'Цель дня', type: 'line', data: points.map(() => goalRub), showSymbol: false, silent: true, lineStyle: { type: 'dashed', width: 2 } })
   const peak = Math.max(goalRub, ...points.map((p) => Math.round(p.revenue) / 100))
   return {
     ...option,
@@ -58,51 +48,132 @@ export function withGoalLine(option: Record<string, unknown>, goalRub: number, p
   }
 }
 
-export function heatmapOption(h: HeatResp, metric: 'revenue' | 'checks' = 'revenue') {
+export function heatmapOption(h: HeatResp, metric: 'revenue' | 'checks' = 'revenue', mobile = false) {
   const data = h.cells.map((c) => [c.h, c.d, metric === 'revenue' ? rub(c.revenue) : c.checks])
   const max = Math.max(1, ...data.map((d) => d[2]))
   return {
     animation: false,
     color: [brandColor()],
-    grid: { left: 36, right: 12, top: 8, bottom: 48 },
-    tooltip: { position: 'top' },
-    xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, i) => String(i)), splitArea: { show: true } },
-    yAxis: { type: 'category', data: DOW, inverse: true },
-    visualMap: { min: 0, max, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 120 },
-    series: [{ type: 'heatmap', data }],
+    grid: { left: mobile ? 24 : 34, right: mobile ? 4 : 10, top: 8, bottom: mobile ? 38 : 44, containLabel: false },
+    tooltip: { position: 'top', confine: true },
+    xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, i) => String(i)), splitArea: { show: true }, axisLabel: { interval: mobile ? 3 : 1, fontSize: mobile ? 9 : 11 } },
+    yAxis: { type: 'category', data: DOW, inverse: true, axisLabel: { fontSize: mobile ? 10 : 11 } },
+    visualMap: { min: 0, max, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: mobile ? 90 : 120, itemWidth: mobile ? 8 : 10, textStyle: { fontSize: 10 } },
+    series: [{ type: 'heatmap', data, itemStyle: { borderWidth: 1, borderColor: 'var(--surface, #fff)' } }],
   }
 }
 
 export function paretoOption(rows: { name: string; revenue: number; cumShare: number }[]) {
-  const top = rows.slice(0, 20)
-  return {
-    animation: false,
-    color: [brandColor()],
-    grid: { left: 48, right: 40, top: 24, bottom: 80 },
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', data: top.map((r) => r.name), axisLabel: { rotate: 40, interval: 0 } },
-    yAxis: [{ type: 'value' }, { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } }],
-    series: [
-      { name: 'Выручка', type: 'bar', data: top.map((r) => rub(r.revenue)) },
-      { name: 'Накопленная доля', type: 'line', yAxisIndex: 1, data: top.map((r) => r.cumShare), showSymbol: false },
-    ],
-  }
-}
-
-/** Горизонтальные бары: маржа по позициям (рубли) и профиль гостей (штуки). */
-export function hBarOption(rows: { name: string; value: number; extra?: string }[], opts: { money?: boolean; label?: string } = {}) {
   const top = rows.slice(0, 12).reverse()
   return {
     animation: false,
     color: [brandColor()],
-    grid: { left: 8, right: 24, top: 8, bottom: 8, containLabel: true },
+    grid: { left: 4, right: 36, top: 8, bottom: 8, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true },
+    xAxis: { type: 'value', axisLabel: { formatter: (v: number) => (v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    yAxis: { type: 'category', data: top.map((r) => r.name), axisLabel: { width: 120, overflow: 'truncate', fontSize: 11 } },
+    series: [{ name: 'Выручка', type: 'bar', data: top.map((r) => rub(r.revenue)), barMaxWidth: 18 }],
+  }
+}
+
+/** Горизонтальные бары: маржа/рейтинг/оплаты; без поворота подписей. */
+export function hBarOption(rows: { name: string; value: number; extra?: string }[], opts: { money?: boolean; label?: string; mobile?: boolean } = {}) {
+  const limit = opts.mobile ? 5 : 12
+  const top = rows.slice(0, limit).reverse()
+  return {
+    animation: false,
+    color: [brandColor()],
+    grid: { left: 4, right: 24, top: 8, bottom: 8, containLabel: true },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
+      confine: true,
       formatter: (p: { name: string; value: number }[]) => `${p[0].name}<br/>${opts.label ?? ''} ${opts.money ? `${p[0].value.toLocaleString('ru-RU')} ₽` : p[0].value}`,
     },
-    xAxis: { type: 'value', axisLabel: { formatter: (v: number) => (opts.money && v >= 1000 ? `${v / 1000}k` : String(v)) } },
-    yAxis: { type: 'category', data: top.map((r) => r.name), axisLabel: { width: 140, overflow: 'truncate' } },
-    series: [{ type: 'bar', data: top.map((r) => (opts.money ? rub(r.value) : r.value)), barMaxWidth: 18 }],
+    xAxis: { type: 'value', axisLabel: { fontSize: opts.mobile ? 10 : 11, formatter: (v: number) => (opts.money && v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    yAxis: { type: 'category', data: top.map((r) => r.name), axisLabel: { width: opts.mobile ? 90 : 140, overflow: 'truncate', fontSize: opts.mobile ? 10 : 11 } },
+    series: [{ type: 'bar', data: top.map((r) => (opts.money ? rub(r.value) : r.value)), barMaxWidth: opts.mobile ? 14 : 18 }],
+  }
+}
+
+/** Часовой спрос Today/Analytics: бары по часам, сравнение со средним/прошлым, подсветка пиков/простоя. */
+export function hourlyOption(h: HourlyResp, opts: { mobile?: boolean; metric?: HourlyResp['metric'] } = {}) {
+  const mobile = !!opts.mobile
+  const metric = opts.metric ?? h.metric
+  const peak = new Set(h.peakHours)
+  const idle = new Set(h.idleHours)
+  const toVal = (p: { hour: number; value: number; checks: number; cups: number; revenueKop: number; avgCheckKop: number }) => {
+    if (metric === 'revenue') return rub(p.revenueKop)
+    if (metric === 'avg_check') return rub(p.avgCheckKop)
+    if (metric === 'cups') return p.cups
+    return p.checks
+  }
+  const x = h.hours.map((p) => `${p.hour}:00`)
+  const cur = metric === 'revenue' ? h.hours : h.hours
+  const series: Record<string, unknown>[] = [{
+    name: metric === 'checks' ? 'Чеки' : metric === 'cups' ? 'Чашки' : 'Выручка',
+    type: 'bar',
+    data: cur.map((p) => ({
+      value: toVal(p),
+      itemStyle: {
+        color: peak.has(p.hour) ? brandColor() : idle.has(p.hour) ? mutedColor() : 'rgba(43, 107, 255, 0.55)',
+        borderRadius: [3, 3, 0, 0],
+      },
+    })),
+    barMaxWidth: mobile ? 10 : 18,
+  }]
+  if (h.compareHours && metric !== 'avg_check') {
+    series.push({ name: h.meta.compare?.mode === 'same_weekday_avg4' ? 'Обычно' : 'Сравнение', type: 'line', data: h.compareHours.map((p) => toVal(p)), showSymbol: false, lineStyle: { type: 'dashed', width: 2 } })
+  }
+  return {
+    animation: false,
+    color: [brandColor(), mutedColor()],
+    grid: { left: 4, right: mobile ? 8 : 14, top: 34, bottom: mobile ? 24 : 30, containLabel: true },
+    legend: { top: 0, type: 'scroll', textStyle: { fontSize: mobile ? 11 : 12 }, data: series.map((s) => s.name) },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: x, axisLabel: { interval: mobile ? 3 : 1, fontSize: mobile ? 9 : 11, hideOverlap: true } },
+    yAxis: { type: 'value', axisLabel: { fontSize: mobile ? 10 : 11, formatter: (v: number) => (metric === 'revenue' && v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    series,
+  }
+}
+
+/** Меню-инженерия: популярность × маржа; на телефоне UI показывает квадранты списком. */
+export function menuMatrixOption(m: MenuMatrixResp, mobile = false) {
+  const rows = m.rows.filter((r) => r.marginPct != null)
+  const colors: Record<string, string> = { star: '#2bb673', plowhorse: '#f0a020', puzzle: '#2b6bff', dog: '#c5cbd6' }
+  return {
+    animation: false,
+    grid: { left: 10, right: 14, top: 12, bottom: 10, containLabel: true },
+    tooltip: { trigger: 'item', confine: true, formatter: (p: { data: [number, number, number, string, string] }) => `${p.data[4]}<br/>шт: ${p.data[0]} · маржа: ${p.data[1]}% · выручка: ${Math.round(p.data[2])} ₽` },
+    xAxis: { type: 'value', name: 'Штуки', nameLocation: 'middle', nameGap: 24, axisLabel: { fontSize: mobile ? 10 : 11 } },
+    yAxis: { type: 'value', name: 'Маржа, %', axisLabel: { fontSize: mobile ? 10 : 11 } },
+    series: [{
+      type: 'scatter',
+      data: rows.map((r) => [r.qty, r.marginPct ?? 0, rub(r.revenueKop), r.quadrant, r.name]),
+      symbolSize: (d: number[]) => Math.max(8, Math.min(30, Math.sqrt(Math.abs(d[2])) * 1.5)),
+      itemStyle: { color: (p: { data: [number, number, number, string, string] }) => colors[p.data[3]] ?? brandColor() },
+      markLine: {
+        silent: true, symbol: 'none',
+        lineStyle: { type: 'dashed', color: 'var(--line-2, #cbd2dc)' },
+        data: [{ xAxis: m.thresholds.qtyMedian }, { yAxis: m.thresholds.marginMedian }],
+      },
+    }],
+  }
+}
+
+export function staffingOption(s: StaffingResp) {
+  const x = s.hours.map((h) => `${h.hour}:00`)
+  return {
+    animation: false,
+    color: [brandColor(), mutedColor()],
+    grid: { left: 4, right: 10, top: 30, bottom: 24, containLabel: true },
+    legend: { top: 0, type: 'scroll' },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: x, axisLabel: { interval: 3, fontSize: 10 } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { fontSize: 10 } },
+    series: [
+      { name: 'По графику', type: 'bar', data: s.hours.map((h) => h.scheduled ?? 0), barMaxWidth: 12 },
+      { name: 'Рекомендуется', type: 'line', data: s.hours.map((h) => h.recommended ?? 0), showSymbol: false, step: 'end' },
+    ],
   }
 }

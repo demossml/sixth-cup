@@ -9,6 +9,8 @@ import { evotorConfig } from '../../../config'
 import { handlePayback, handleSell, sellInternals } from '../processing/SellHandler'
 import { applyStockForDocument } from '../processing/StockHandler'
 import { ingestSalesDocument } from '../../../modules/admin/analyticsV2/ingest'
+import { ingestCashDocument } from '../cash/cashIngest'
+import { CASH_DOC_TYPES } from '../cash/cashParser'
 import { hasLoyaltySc } from '../loyaltyExtras'
 import { log, shortId } from '../../../lib/logBuffer'
 import { anyTokenConfigured, clientForStore, listActivePlainTokens } from '../tokenStore'
@@ -173,6 +175,17 @@ export class PollService {
     this.processLoyalty(storeUuid, doc, type)
     this.processStock(storeUuid, doc)
     this.processSales(storeUuid, doc)
+    this.processCash(storeUuid, doc)
+  }
+
+  /** Кассовые факты (SELL/PAYBACK) в отдельный слой cash_*; ошибка не меняет статус документа. */
+  private processCash(storeUuid: string, doc: Record<string, unknown>) {
+    try {
+      const r = ingestCashDocument(this.db, storeUuid, doc, { source: 'poll' })
+      if (!r.ok) log.warn('cash ingest skipped', { doc: shortId(String(doc.uuid ?? doc.id ?? ''), 8), reason: r.reason })
+    } catch (e) {
+      log.error(`cash ingest failed: ${String(e).slice(0, 200)}`, { store: shortId(storeUuid) })
+    }
   }
 
   /** Факты продаж для аналитики v2. Ошибка только логируется: статус документа не меняется. */
@@ -442,6 +455,13 @@ export class PollService {
       const cms = closeDateMs(doc)
       maxClose = Math.max(maxClose, cms)
       const business = type === 'SELL' || type === 'PAYBACK' || type === 'CORRECTION'
+      if (CASH_DOC_TYPES.has(type)) {
+        const cr = ingestCashDocument(this.db, storeUuid, doc, { source: 'poll' })
+        if (!cr.ok) {
+          log.warn('cash document ingest failed; retry on next poll', { doc: shortId(id, 8), type, reason: cr.reason })
+          continue
+        }
+      }
       const r = ins.run(
         storeUuid,
         id,

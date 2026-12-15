@@ -55,7 +55,7 @@ export function FilterBar({
   }
 
   const share = async () => {
-    const url = `${window.location.origin}${window.location.pathname}#/analytics-v2?${filtersToQuery(value)}`
+    const url = `${window.location.origin}${window.location.pathname}#/analytics?${filtersToQuery(value)}`
     try {
       await navigator.clipboard.writeText(url)
       toast('Ссылка скопирована')
