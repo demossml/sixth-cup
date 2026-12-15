@@ -74,8 +74,12 @@ function num(value: unknown): number | null {
 }
 
 function employeeName(o: Row): string {
-  const composed = [o.last_name, o.patronymic_name, o.name].map(text).filter(Boolean).join(' ')
-  return (text(o.fullName) ?? (text(o.last_name) ? composed : null) ?? text(o.name) ?? composed ?? text(o.uuid) ?? text(o.id) ?? 'Сотрудник').slice(0, 160)
+  const firstName = text(o.name) ?? text(o.firstName) ?? text(o.first_name)
+  const lastName = text(o.last_name) ?? text(o.lastName)
+  const patronymic = text(o.patronymic_name) ?? text(o.patronymicName)
+  const composed = [lastName, patronymic, firstName].map(text).filter(Boolean).join(' ')
+  const fullName = text(o.fullName) ?? text(o.full_name)
+  return (fullName ?? (lastName ? composed : null) ?? firstName ?? composed ?? text(o.uuid) ?? text(o.id) ?? 'Сотрудник').slice(0, 160)
 }
 
 function employeeStores(o: Row): string[] {

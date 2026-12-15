@@ -59,6 +59,28 @@ const templateDaySchema = z.object({
   end: z.string().max(8).nullable().optional(),
 })
 
+function applyClosedPeriodNames(target: any, old: any) {
+  const byId = new Map<string, string>()
+  const byUuid = new Map<string, string>()
+  for (const e of (old?.employees ?? [])) {
+    if (e?.name) {
+      if (e.id != null) byId.set(String(e.id), String(e.name))
+      if (e.evotorEmployeeUuid) byUuid.set(String(e.evotorEmployeeUuid), String(e.name))
+    }
+  }
+  const nameFor = (staffId: unknown, uuid: unknown): string | undefined => {
+    if (staffId != null && byId.has(String(staffId))) return byId.get(String(staffId))
+    if (uuid) return byUuid.get(String(uuid))
+    return undefined
+  }
+  if (Array.isArray(target.employees)) target.employees = target.employees.map((e: any) => ({ ...e, name: nameFor(e.id, e.evotorEmployeeUuid) ?? e.name }))
+  if (Array.isArray(target.planned)) target.planned = target.planned.map((p: any) => ({ ...p, employeeName: nameFor(p.staffId, p.evotorEmployeeUuid) ?? p.employeeName }))
+  if (Array.isArray(target.reconciliation)) target.reconciliation = target.reconciliation.map((r: any) => ({ ...r, employeeName: nameFor(r.staffId, r.evotorEmployeeUuid) ?? r.employeeName }))
+  for (const key of ['actual', 'rawActual']) {
+    if (Array.isArray(target[key])) target[key] = target[key].map((a: any) => ({ ...a, employeeName: nameFor(null, a.employeeUuid) ?? a.employeeName }))
+  }
+}
+
 export const staffTimesheetAdminRoutes = new Hono()
   .get('/timesheet', async (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
@@ -75,7 +97,16 @@ export const staffTimesheetAdminRoutes = new Hono()
     const pm = ensurePeriodRow(db, storeUuid, month, 'month')
     const live = buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null })
     const ts: any = live
-    const fromSnapshot = false
+    let fromSnapshot = false
+    if (['closed', 'posted'].includes(period.status) && period.current_snapshot_id) {
+      const snap = db.prepare(`SELECT payload_json FROM timesheet_period_snapshots WHERE id=?`).get(period.current_snapshot_id) as { payload_json: string } | undefined
+      if (snap) {
+        try {
+          const parsed = JSON.parse(snap.payload_json) as { timesheet?: any }
+          if (parsed.timesheet) { applyClosedPeriodNames(ts, parsed.timesheet); fromSnapshot = true }
+        } catch { /* ignore malformed old snapshot */ }
+      }
+    }
     let sync = { lastSyncedAt: null as number | null, employees: 0, devices: 0 }
     try {
       const e = db.prepare(`SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM evotor_employees`).get() as { n: number; at: number | null }

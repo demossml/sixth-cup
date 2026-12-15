@@ -258,7 +258,7 @@ export default function Timesheet() {
         subtitle={`${storeName || 'Точка'} · ${monthTitle(month)} · сотрудники и факт из Эвотора`}
         actions={(
           <div className="ts-toolbar">
-            <Button size="sm" variant="secondary" onClick={() => reloadAll()} loading={ts.loading}>Обновить</Button>
+            <Button size="sm" variant="secondary" onClick={() => void resyncDirectory()} loading={busy === 'sync' || ts.loading}>Обновить</Button>
           </div>
         )}
       />

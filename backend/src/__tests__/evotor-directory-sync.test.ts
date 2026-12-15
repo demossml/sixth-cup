@@ -93,6 +93,40 @@ describe('Evotor directory sync and identity', () => {
     expect((await wishes.json()) as any).toMatchObject({ status: 'no_staff', editable: false })
   })
 
+  it('updates renamed employee in open month and keeps old name in closed month snapshot', async () => {
+    const mkClient = (lastName: string, name: string) => ({
+      getStores: async () => ({ items: [{ uuid: STORE, name: 'Кофейня Багратиона', address: 'ул. Багратиона, 1' }] }),
+      getDevices: async () => ({ items: [] }),
+      getEmployees: async () => ({ items: [{ id: 'emp-1', lastName, name, position: 'Кассир', role: 'CASHIER', stores: [STORE] }] }),
+    })
+    const sync = (lastName: string, name: string) => syncEvotorDirectory(db, {
+      tokens: ['test-token'], autoShowcase: false, clientFactory: () => mkClient(lastName, name) as never,
+    })
+    const H = { ...ADMIN, 'content-type': 'application/json' }
+    await sync('Петрова', 'Анна')
+    const open = await app.request(`/api/admin/timesheet?storeUuid=${STORE}&month=2026-12`, { headers: ADMIN })
+    expect(open.status).toBe(200)
+    const openBody = (await open.json()) as any
+    expect(openBody.employees.find((e: any) => e.evotorEmployeeUuid === 'emp-1')?.name).toBe('Петрова Анна')
+
+    const pre = await app.request(`/api/admin/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=month`, { headers: ADMIN })
+    const preBody = (await pre.json()) as any
+    const closed = await app.request('/api/admin/timesheet/periods/close', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ storeUuid: STORE, month: '2026-12', kind: 'month', acceptWarnings: (preBody.warnings ?? []).map((w: any) => w.key) }),
+    })
+    expect(closed.status).toBe(200)
+
+    await sync('Сидорова', 'Анна')
+    const closedView = await app.request(`/api/admin/timesheet?storeUuid=${STORE}&month=2026-12`, { headers: ADMIN })
+    const closedBody = (await closedView.json()) as any
+    expect(closedBody.employees.find((e: any) => e.evotorEmployeeUuid === 'emp-1')?.name).toBe('Петрова Анна')
+
+    const nextOpen = await app.request(`/api/admin/timesheet?storeUuid=${STORE}&month=2027-01`, { headers: ADMIN })
+    const nextBody = (await nextOpen.json()) as any
+    expect(nextBody.employees.find((e: any) => e.evotorEmployeeUuid === 'emp-1')?.name).toBe('Сидорова Анна')
+  })
+
   it('allows Evotor-proxied device request without X-Device-Token or pre-registration row', async () => {
     const res = await app.request('/api/devices/shift/summary', {
       headers: { ...PROXY, 'X-Evotor-Device-UUID': 'unknown-device-from-cloud' },
