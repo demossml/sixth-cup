@@ -7,6 +7,7 @@ export const evotorPaths = {
   /** workApp: stores/search */
   storesSearch: '/api/v1/inventories/stores/search',
   employeesSearch: '/api/v1/inventories/employees/search',
+  devicesSearch: '/api/v1/inventories/devices/search',
   products: (storeId: string) => `/api/v1/inventories/stores/${storeId}/products`,
   productExtras: (storeId: string) => `/api/v1/inventories/stores/${storeId}/products/extras`,
   /** Documents: gtCloseDate & ltCloseDate (ISO-like strings from workApp formatDateWithTime) */

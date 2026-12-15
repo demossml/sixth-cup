@@ -92,12 +92,17 @@ export class EvotorClient {
     throw new EvotorApiError(`[${stage}] ${method} ${pathOrUrl} status=${lastStatus} body=${lastBody.slice(0, 400) || '<empty>'} bodyEmpty=${!lastBody}`, lastStatus, pathOrUrl, method, stage, !lastBody)
   }
 
-  async getStores(): Promise<unknown> {
-    return this.requestJson(evotorPaths.storesSearch)
+  async getStores(cursor?: string): Promise<unknown> {
+    return this.requestJson(`${evotorPaths.storesSearch}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
   }
 
-  async getEmployees(): Promise<unknown> {
-    return this.requestJson(evotorPaths.employeesSearch)
+  async getEmployees(cursor?: string): Promise<unknown> {
+    return this.requestJson(`${evotorPaths.employeesSearch}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+  }
+
+  /** GET /api/v1/inventories/devices/search: список смарт-терминалов из Облака Эвотор. */
+  async getDevices(cursor?: string): Promise<unknown> {
+    return this.requestJson(`${evotorPaths.devicesSearch}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
   }
 
   async getProducts(storeId: string): Promise<unknown> {

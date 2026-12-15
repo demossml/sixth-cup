@@ -16,6 +16,7 @@ import {
   listActivePlainTokens,
 } from '../../integrations/evotor/tokenStore'
 import { ensureShowcaseForEvotorStore, refreshEvotorSnapshot } from './storeShowcase'
+import { persistEvotorEmployees, syncEvotorDirectory } from '../../integrations/evotor/directorySync'
 
 
 /**
@@ -37,14 +38,7 @@ function acquireStoreLock(kind: string, storeUuid: string) {
 }
 
 function persistEmployees(items: Record<string, unknown>[]) {
-  const now = Date.now()
-  const upsert = db.prepare(`INSERT INTO evotor_employees(employee_uuid,name,phone,role,store_uuid,raw_json,updated_at)
-    VALUES(?,?,?,?,?,?,?) ON CONFLICT(employee_uuid) DO UPDATE SET name=excluded.name,phone=excluded.phone,role=excluded.role,store_uuid=excluded.store_uuid,raw_json=excluded.raw_json,updated_at=excluded.updated_at`)
-  for (const o of items) {
-    const uuid = String(o.uuid ?? o.id ?? o.employeeUuid ?? '').trim()
-    if (!uuid) continue
-    upsert.run(uuid, o.name ?? o.fullName ?? null, o.phone ?? null, o.role ?? null, o.storeUuid ?? o.store_id ?? null, JSON.stringify(o), now)
-  }
+  persistEvotorEmployees(db, items)
 }
 
 function asArray(data: unknown): Record<string, unknown>[] {
@@ -108,6 +102,29 @@ function enabledStoreUuids(): string[] {
 
 
 export const adminEvotorCatalog = new Hono()
+  .get('/evotor/devices', (c) => {
+    try {
+      const rows = db.prepare(`
+        SELECT d.device_uuid AS deviceUuid, d.store_uuid AS storeUuid, d.name, d.evotor_user_id AS evotorUserId,
+               d.device_model AS deviceModel, d.serial_number AS serialNumber, d.timezone_offset AS timezoneOffset,
+               d.lat, d.lng, d.first_seen_at AS firstSeenAt, d.last_seen_at AS lastSeenAt, d.synced_at AS syncedAt,
+               d.revoked, s.name AS storeName, s.address AS storeAddress,
+               l.staff_id AS staffId, sm.name AS staffName
+        FROM evotor_devices d
+        LEFT JOIN evotor_stores s ON s.store_uuid=d.store_uuid
+        LEFT JOIN staff_device_link l ON l.device_uuid=d.device_uuid
+        LEFT JOIN staff_members sm ON sm.id=l.staff_id
+        ORDER BY COALESCE(d.last_seen_at, d.synced_at, d.updated_at) DESC, d.device_uuid
+      `).all()
+      return c.json({ devices: rows })
+    } catch (e) {
+      throw bad(String(e), 500)
+    }
+  })
+  .post('/evotor/sync-directory', async (c) => {
+    const result = await syncEvotorDirectory(db)
+    return c.json(result)
+  })
   .get('/evotor/stores', async (c) => {
     try {
       ensureStoresSchema()

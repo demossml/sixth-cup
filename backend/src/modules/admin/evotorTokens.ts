@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { EvotorClient } from '../../integrations/evotor/client/EvotorClient'
+import { syncEvotorDirectory, type DirectorySyncResult } from '../../integrations/evotor/directorySync'
 import {
   createToken,
   deactivateToken,
@@ -12,6 +13,16 @@ import {
   listTokensPublic,
   updateToken,
 } from '../../integrations/evotor/tokenStore'
+
+/** В тестах сеть к Эвотору не дёргаем; в prod токен сразу подтягивает точки/кассы/сотрудников. */
+async function syncAfterTokenChange(): Promise<DirectorySyncResult | null> {
+  if (process.env.VITEST && process.env.EVOTOR_SYNC_IN_TESTS !== '1') return null
+  try {
+    return await syncEvotorDirectory(db)
+  } catch (e) {
+    return { ok: false, tokens: 0, stores: 0, devices: 0, employees: 0, errors: [String(e).slice(0, 180)], syncedAt: Date.now() }
+  }
+}
 
 /** Owner-only Evotor cloud API tokens (multi-cabinet). */
 export const adminEvotorTokens = new Hono()
@@ -29,18 +40,19 @@ export const adminEvotorTokens = new Hono()
         storeUuids: z.array(z.string().min(1).max(80)).default([]),
       }),
     ),
-    (c) => {
+    async (c) => {
       const role = (c as unknown as { get: (k: string) => string }).get('adminRole') || 'owner'
       if (role !== 'owner') throw bad('Insufficient role', 403)
       const body = c.req.valid('json')
       try {
         const row = createToken(db, { ...body, createdBy: role })
+        const sync = await syncAfterTokenChange()
         ;(c as unknown as { set: (k: string, v: unknown) => void }).set('audit', {
           entity: 'evotor_tokens',
           summary: `Токен «${row.label}» создан (${row.tokenHint})`,
-          after: { id: row.id, stores: row.storeUuids.length },
+          after: { id: row.id, stores: row.storeUuids.length, sync: sync?.ok ?? null },
         })
-        return c.json({ token: row })
+        return c.json({ token: row, sync })
       } catch (e) {
         throw bad(String(e), 400)
       }
@@ -57,19 +69,20 @@ export const adminEvotorTokens = new Hono()
         storeUuids: z.array(z.string().min(1).max(80)).optional(),
       }),
     ),
-    (c) => {
+    async (c) => {
       const role = (c as unknown as { get: (k: string) => string }).get('adminRole') || 'owner'
       if (role !== 'owner') throw bad('Insufficient role', 403)
       const id = Number(c.req.param('id'))
       const body = c.req.valid('json')
       const row = updateToken(db, id, body)
       if (!row) throw bad('Token not found', 404)
+      const sync = await syncAfterTokenChange()
       ;(c as unknown as { set: (k: string, v: unknown) => void }).set('audit', {
         entity: 'evotor_tokens',
         summary: `Токен #${id} обновлён`,
-        after: { id, active: row.active, stores: row.storeUuids.length },
+        after: { id, active: row.active, stores: row.storeUuids.length, sync: sync?.ok ?? null },
       })
-      return c.json({ token: row })
+      return c.json({ token: row, sync })
     },
   )
   .delete('/evotor/tokens/:id', (c) => {

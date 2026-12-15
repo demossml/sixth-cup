@@ -3,20 +3,18 @@
  * No demo rows: empty DB ⇒ empty honest responses.
  */
 import { db } from '../../db'
+import { evotorStoreUuidFrom, evotorDeviceUuidFrom, evotorUserIdFrom } from '../../middleware/evotorIdentity'
 
 export function storeUuidFrom(c: { req: { header: (n: string) => string | undefined; query: (n: string) => string | undefined } }) {
-  return (c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || '').slice(0, 80) || null
+  return evotorStoreUuidFrom(c)
 }
 
-export function deviceUuidFrom(c: { req: { header: (n: string) => string | undefined } }) {
-  // Cashier / Evotor Cloud may use different header casing.
-  const raw =
-    c.req.header('X-Evotor-Device-UUID') ||
-    c.req.header('X-Evotor-Device-Uuid') ||
-    c.req.header('X-Device-Uuid') ||
-    c.req.header('X-Evotor-Device-Id') ||
-    ''
-  return raw.slice(0, 80) || null
+export function deviceUuidFrom(c: { req: { header: (n: string) => string | undefined; query?: (n: string) => string | undefined } }) {
+  return evotorDeviceUuidFrom(c as never)
+}
+
+export function evotorUserIdFromReq(c: { req: { header: (n: string) => string | undefined } }) {
+  return evotorUserIdFrom(c as never)
 }
 
 /** Resolve internal store id from Evotor store uuid if present. */
@@ -98,7 +96,26 @@ export function listStaff(storeUuid: string | null, storeId: number | null) {
   }
 }
 
-export function staffForDevice(deviceUuid: string | null, storeUuid: string | null, storeId: number | null) {
+export function staffForDevice(
+  deviceUuid: string | null,
+  storeUuid: string | null,
+  storeId: number | null,
+  evotorUserId?: string | null,
+) {
+  // 1. Evotor Cloud user_id -> синхронизированный сотрудник Эвотора (без ручной привязки).
+  if (evotorUserId) {
+    try {
+      const s = db.prepare(`
+        SELECT sm.id, sm.name, sm.role
+        FROM evotor_employees e
+        JOIN staff_members sm ON sm.evotor_employee_uuid = e.employee_uuid
+        WHERE e.evotor_user_id=? AND sm.active=1
+        LIMIT 1
+      `).get(evotorUserId) as { id: number; name: string; role: string } | undefined
+      if (s) return s
+    } catch { /* кэш Эвотора может быть ещё не синхронизирован */ }
+  }
+  // 2. Явная привязка администратором из списка синхронизированных устройств.
   if (deviceUuid) {
     try {
       const link = db.prepare(`SELECT staff_id AS id FROM staff_device_link WHERE device_uuid=?`).get(deviceUuid) as { id: number } | undefined
@@ -108,8 +125,8 @@ export function staffForDevice(deviceUuid: string | null, storeUuid: string | nu
       }
     } catch { /* no table yet mid-migrate */ }
   }
-  const all = listStaff(storeUuid, storeId)
-  return all[0] ?? null
+  // Никакого fallback на «первого сотрудника»: чужая касса/кассир — это ошибка привязки.
+  return null
 }
 
 export function timeZoneForStore(storeUuid: string | null | undefined): string | undefined {

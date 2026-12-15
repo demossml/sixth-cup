@@ -20,10 +20,12 @@ import { choiceForProduct, ensureChoiceSchemeSchema } from '../catalog/choiceSch
 import { PRODUCT_CONFIG_SCHEMA_VERSION, buildProductConfiguration, pickStoreUuid } from '../catalog/productConfig'
 import { ensureVolumeSchemeSchema, volumesForCard } from '../catalog/volumeScheme'
 import { productArticleNumber } from '../catalog/productIdentity'
-import { hashToken, requireDevice, type DeviceEnv } from '../../middleware/device'
+import { hashToken, type DeviceEnv } from '../../middleware/device'
+import { deviceStoreAuth } from '../../middleware/deviceStore'
 import { applyReceipts } from '../loyalty/receipts'
 import { applyOnlineSale } from './sales'
-import { checkEvotorProxyAuth, evotorProxyStrict } from '../../middleware/evotorProxy'
+import { checkEvotorProxyAuth } from '../../middleware/evotorProxy'
+import { evotorIdentity } from '../../middleware/evotorIdentity'
 import { config } from '../../config'
 import { resolveAndReserve } from '../loyalty/reservations'
 import { normalizeCardCode } from '../loyalty/proof'
@@ -159,7 +161,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * Номер выдаёт только сервер; при недоступности касса печатает чек без номера.
    */
   .post('/queue-number',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({
       orderId: z.string().min(3).max(64).optional(),
       storeUuid: z.string().min(1).max(64).optional(),
@@ -196,7 +198,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       })
     })
   .post('/loyalty/resolve',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({
       code: z.string().min(1).max(4000).optional(),
       /** Клиент найден по телефону (lookup/register) — резолвим без QR. */
@@ -251,7 +253,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * Ответ: `{ ok, found, …customer }` (found=false — номера нет в базе).
    */
   .post('/customers/lookup',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({ phone: z.string().min(3).max(40) })),
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
@@ -269,7 +271,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * Идемпотентно: повторный вызов с тем же номером вернёт того же клиента (`created: false`).
    */
   .post('/customers/register',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({
       phone: z.string().min(3).max(40),
       pdConsent: z.boolean().optional(),
@@ -301,7 +303,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * выглядели бы одинаково.
    */
   .post('/customers/suffix',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({ suffix: z.string().regex(/^\d{4}$/) })),
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
@@ -331,7 +333,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * Полный телефон с кассы не принимается и обратно не отдаётся — только профиль.
    */
   .post('/customers/suffix/select',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({ suffix: z.string().regex(/^\d{4}$/), userId: z.number().int().positive() })),
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
@@ -357,7 +359,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    * Card codes in meta (keys `code`/`card`) are masked, token-like values are redacted by the log buffer.
    */
   .post('/logs',
-    evotorProxyStrict,
+    evotorIdentity,
     bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'payload_too_large' }, 413) }),
     zValidator('json', z.union([
       z.object({ entries: z.array(entryZ).min(1).max(20) }),
@@ -372,61 +374,10 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       ingest('device', 'entries' in body ? body.entries : [body], `(${shortId(storeUuid)}/${shortId(deviceUuid)})`)
       return c.json({ ok: true })
     })
-  .post('/enroll',
-    zValidator('json', z.object({ code: z.string().min(4).max(20), publicKey: z.string().min(0).max(64).optional() })),
-    (c) => {
-      const { code, publicKey } = c.req.valid('json')
-      const ip = clientIp(c)
-      const norm = code.trim().toUpperCase()
-      // Перебор кода с одного IP или по одному коду — стоп (аудит B-06/S-1).
-      if (ip && !allowAttempt(`enroll-ip:${ip}`, ENROLL_IP_MAX, ENROLL_IP_WINDOW_MS)) {
-        log.warn('device enroll rate-limited by ip', { ip })
-        throw bad('Слишком много попыток регистрации. Попробуйте позже.', 429)
-      }
-      if (!allowAttempt(`enroll-code:${norm}`, ENROLL_CODE_MAX, ENROLL_LOCK_MS)) {
-        log.warn('device enroll locked: too many attempts for code', { code: norm.slice(0, 2) + '…' })
-        throw bad('Код заблокирован после нескольких неудачных попыток', 429)
-      }
-      const d = db.prepare('SELECT id, store_id, enroll_expires_at AS expiresAt, key_bound_at AS keyBoundAt FROM devices WHERE enroll_code=? AND revoked=0')
-        .get(norm) as { id: number; store_id: number; expiresAt: number | null; keyBoundAt: number | null } | undefined
-      if (!d) {
-        log.warn('device enroll: code not found', { ip: ip ?? 'unknown' })
-        throw bad('Код регистрации не найден', 404)
-      }
-      if (d.expiresAt != null && Number(d.expiresAt) <= Date.now()) {
-        log.warn('device enroll: code expired', { deviceId: d.id, storeId: d.store_id })
-        throw bad('Срок действия кода истёк — создайте новый в админке', 410)
-      }
-      if (d.keyBoundAt != null) {
-        // Ключ уже привязан: повторная регистрация тем же кодом не должна перевыпускать токен.
-        log.warn('device enroll: key already bound', { deviceId: d.id })
-        throw bad('Этот код уже использован — создайте новый', 409)
-      }
-      if (publicKey && publicKey.length > 0 && !PUBLIC_KEY_RE.test(publicKey)) {
-        log.warn('device enroll: invalid public key format', { deviceId: d.id })
-        throw bad('Некорректный формат публичного ключа', 400)
-      }
-      const token = randomBytes(24).toString('base64url')
-      const pk = publicKey && publicKey.length > 0 ? publicKey : 'evotor-no-key'
-      const now = Date.now()
-      db.prepare('UPDATE devices SET public_key=?, token_hash=?, enroll_code=NULL, key_bound_at=? WHERE id=?')
-        .run(pk, hashToken(token), now, d.id)
-      log.info('device enrolled', { deviceId: d.id, storeId: d.store_id, keyBound: publicKey ? 1 : 0 })
-      const store = db.prepare('SELECT name FROM stores WHERE id=?').get(d.store_id) as { name: string }
-      const org = db.prepare(
-        `SELECT o.legal_name as legalName, o.tax_regime as taxRegime, o.vat_rate as vatRate
-         FROM stores s LEFT JOIN organizations o ON o.id = s.organization_id WHERE s.id=?`
-      ).get(d.store_id) as { legalName?: string; taxRegime?: string; vatRate?: number } | undefined
-      return c.json({
-        ok: true,
-        deviceId: d.id,
-        deviceToken: token,
-        storeId: d.store_id,
-        storeName: store.name,
-        organization: org ?? null,
-      })
-    })
-
+  .post('/enroll', (c) => {
+    // Касса не регистрируется: Evotor Cloud уже передаёт её идентификатор в X-Evotor-Device-UUID.
+    throw bad('enrollment_disabled', 410)
+  })
 
   /**
    * GET /api/devices/images/:file — serve product images through the same Evotor Cloud
@@ -437,7 +388,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
   // require Authorization when EVOTOR_PROXY_ENFORCE is off (ADB / direct HTTPS).
   // When ENFORCE=1, Evotor Cloud must inject Authorization (same as loyalty).
   .get('/images/:file', (c) => {
-    // Public product photos (menu is not a secret). Loyalty routes stay on evotorProxyStrict.
+    // Public product photos (menu is not a secret). Loyalty routes stay on evotorIdentity.
     const file = c.req.param('file')
     // Upload keys are generated by upload/routes.ts; reject traversal and nested paths.
     if (!/^[a-zA-Z0-9._-]+$/.test(file) || file === '.' || file === '..') return c.notFound()
@@ -474,7 +425,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
    */
   .get('/whoami', (c) => {
     const storeUuid =
-      (c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || '').slice(0, 80) || null
+      (c.req.header('X-Evotor-Store-Uuid') || c.req.query('storeUuid') || '').slice(0, 80) || null
     const deviceUuid =
       (c.req.header('X-Evotor-Device-UUID') ||
         c.req.header('X-Evotor-Device-Uuid') ||
@@ -484,29 +435,6 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     let resolved = storeUuid
     let source: 'header' | 'device_link' | 'single_store' | 'none' = storeUuid ? 'header' : 'none'
     let storeName: string | null = null
-
-    if (!resolved && deviceUuid) {
-      try {
-        const link = db.prepare(
-          `SELECT store_uuid AS storeUuid FROM staff_device_link WHERE device_uuid=? LIMIT 1`,
-        ).get(deviceUuid) as { storeUuid: string } | undefined
-        if (link?.storeUuid) {
-          resolved = link.storeUuid
-          source = 'device_link'
-        }
-      } catch { /* table optional */ }
-      try {
-        if (!resolved) {
-          const d = db.prepare(
-            `SELECT store_uuid AS storeUuid FROM devices WHERE device_uuid=? AND (revoked=0 OR revoked IS NULL) LIMIT 1`,
-          ).get(deviceUuid) as { storeUuid: string } | undefined
-          if (d?.storeUuid) {
-            resolved = d.storeUuid
-            source = 'device_link'
-          }
-        }
-      } catch { /* */ }
-    }
 
     if (!resolved) {
       try {
@@ -642,7 +570,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
   .get('/catalog',
     (c) => {
       // Public read-only menu for cashier APK (no token in APK by design).
-      // EVOTOR_PROXY_ENFORCE still protects /loyalty/* and sales via evotorProxyStrict.
+      // EVOTOR_PROXY_ENFORCE still protects /loyalty/* and sales via evotorIdentity.
       const storeUuid = (c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || '').slice(0, 80) || null
       const nowMs = Date.now()
       // Always absolute HTTPS for cashier ThumbLoader (rejects relative /uploads).
@@ -1134,7 +1062,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       })
     })
 
-  .use('/sync', requireDevice)
+  .use('/sync', deviceStoreAuth)
   .post('/sync', zValidator('json', z.object({ receipts: z.array(z.string().max(3000)).max(200) })), (c) => {
     // B-01: разбор чеков дорогой (Ed25519 + запись), ограничиваем пачку по времени.
     if (!allowRequest(`device-sync:${c.get('deviceId')}`, 60, 60_000)) throw bad('Too many requests', 429)
@@ -1143,7 +1071,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     return c.json({ result })
   })
 
-  .use('/sales', requireDevice)
+  .use('/sales', deviceStoreAuth)
   .post('/sales', zValidator('json', z.object({
     cardToken: z.string().min(20).max(4000),
     fiscalId: z.string().min(3).max(80),

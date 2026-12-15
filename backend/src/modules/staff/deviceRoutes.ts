@@ -3,10 +3,10 @@ import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
-import { evotorProxyStrict } from '../../middleware/evotorProxy'
+import { evotorIdentity } from '../../middleware/evotorIdentity'
 import {
   dayKey, deviceUuidFrom, hourlySales, listStaff, localTimeParts, monthPrefix,
-  salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
+  evotorUserIdFromReq, salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
 } from './service'
 
 function parseJsonArr(s: string | null | undefined): unknown[] {
@@ -19,16 +19,16 @@ export const staffDeviceRoutes = new Hono()
   // Теперь без токена — 503, с неверным токеном — 403.
   // Пути перечислены явно: `.use('*')` на под-приложении, смонтированном в `/api/devices`,
   // перехватывал бы и другие маршруты (заказы, каталог), зарегистрированные позже.
-  .use('/shift/*', evotorProxyStrict)
-  .use('/shift/breaks', evotorProxyStrict)
-  .use('/timesheet', evotorProxyStrict)
-  .use('/timesheet/*', evotorProxyStrict)
-  .use('/breaks/*', evotorProxyStrict)
+  .use('/shift/*', evotorIdentity)
+  .use('/shift/breaks', evotorIdentity)
+  .use('/timesheet', evotorIdentity)
+  .use('/timesheet/*', evotorIdentity)
+  .use('/breaks/*', evotorIdentity)
   .get('/shift/summary', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
     const deviceUuid = deviceUuidFrom(c)
-    const staff = staffForDevice(deviceUuid, storeUuid, storeId)
+    const staff = staffForDevice(deviceUuid, storeUuid, storeId, evotorUserIdFromReq(c))
     const start = new Date(); start.setHours(0, 0, 0, 0)
     const since = start.getTime()
     const sales = salesSummary(storeUuid, since)
@@ -100,7 +100,7 @@ export const staffDeviceRoutes = new Hono()
     const tz = timeZoneForStore(storeUuid)
     const monthRaw = c.req.query('month') || (fromQ.length >= 7 ? fromQ.slice(0, 7) : dayKey(new Date(), tz).slice(0, 7))
     const month = monthPrefix(monthRaw)
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     let days: { day: number; status: string; start: string | null; end: string | null; label: string | null }[] = []
     let scheduleStatus: 'empty' | 'approved' | 'preliminary' = 'empty'
     if (staff) {
@@ -154,6 +154,8 @@ export const staffDeviceRoutes = new Hono()
       ok: true,
       month,
       storeName,
+      staffLinked: Boolean(staff),
+      employeeName: staff?.name ?? null,
       scheduleStatus,
       days: daysOut,
     })
@@ -166,7 +168,7 @@ export const staffDeviceRoutes = new Hono()
     const month = monthPrefix(c.req.query('month') || (() => {
       const d = new Date(); d.setMonth(d.getMonth() + 1); return dayKey(d, tz).slice(0, 7)
     })())
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
 
     let rules = { limit: 3, periodLabel: null as string | null, closesLabel: null as string | null, canEdit: true }
     try {
@@ -183,7 +185,8 @@ export const staffDeviceRoutes = new Hono()
         return c.json({
           ok: true,
           month,
-          status: 'no_rules',
+          status: staff ? 'no_rules' : 'no_staff',
+          staffLinked: Boolean(staff),
           canEdit: false,
           editable: false,
           limit: null,
@@ -198,7 +201,7 @@ export const staffDeviceRoutes = new Hono()
       }
     } catch {
       return c.json({
-        ok: true, month, status: 'no_rules', canEdit: false, editable: false,
+        ok: true, month, status: staff ? 'no_rules' : 'no_staff', staffLinked: Boolean(staff), canEdit: false, editable: false,
         limit: null, periodLabel: null, closesLabel: null, deadline: null,
         selected: [], days: [] as string[], accepted: [], declined: [],
       })
@@ -206,7 +209,7 @@ export const staffDeviceRoutes = new Hono()
 
     if (!staff) {
       return c.json({
-        ok: true, month, status: 'open', canEdit: rules.canEdit, editable: rules.canEdit,
+        ok: true, month, status: 'no_staff', staffLinked: false, canEdit: false, editable: false,
         limit: rules.limit, periodLabel: rules.periodLabel, closesLabel: rules.closesLabel,
         deadline: rules.closesLabel, selected: [], days: [] as string[], accepted: [], declined: [],
       })
@@ -256,7 +259,7 @@ export const staffDeviceRoutes = new Hono()
   })
 
   .put('/timesheet/wishes',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/),
       // APK may send string day numbers or yyyy-MM-dd; admin sends int 1–31
@@ -267,7 +270,7 @@ export const staffDeviceRoutes = new Hono()
       const month = monthPrefix(body.month)
       const storeUuid = storeUuidFrom(c)
       const storeId = storeIdForUuid(storeUuid)
-      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
       if (!staff) throw bad('Staff not linked to this device', 400)
 
       let limit = 3
@@ -319,7 +322,7 @@ export const staffDeviceRoutes = new Hono()
 
   // Android 4.9.8 uses POST; same body as PUT
   .post('/timesheet/wishes',
-    evotorProxyStrict,
+    evotorIdentity,
     zValidator('json', z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/),
       days: z.array(z.union([z.number(), z.string()])).max(31),
@@ -330,7 +333,7 @@ export const staffDeviceRoutes = new Hono()
       const month = monthPrefix(body.month)
       const storeUuid = storeUuidFrom(c)
       const storeId = storeIdForUuid(storeUuid)
-      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
       if (!staff) throw bad('Staff not linked to this device', 400)
       let limit = 3
       let canEdit = true
@@ -367,7 +370,7 @@ export const staffDeviceRoutes = new Hono()
   .get('/shift/breaks', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     const day = localTimeParts(new Date(), timeZoneForStore(storeUuid)).day
     if (!staff) {
       return c.json({ ok: true, status: 'none', recommendation: null, actual: null })
@@ -410,7 +413,7 @@ export const staffDeviceRoutes = new Hono()
   .get('/breaks/recommendation', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     const day = localTimeParts(new Date(), timeZoneForStore(storeUuid)).day
     if (!staff) {
       return c.json({ ok: true, from: null, to: null, reason: null, status: 'none' })
@@ -441,10 +444,10 @@ export const staffDeviceRoutes = new Hono()
     }
   })
 
-  .post('/shift/breaks/start', evotorProxyStrict, (c) => {
+  .post('/shift/breaks/start', evotorIdentity, (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     if (!staff) throw bad('Staff not linked', 400)
     const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
     const day = parts.day
@@ -463,10 +466,10 @@ export const staffDeviceRoutes = new Hono()
     })
   })
 
-  .post('/shift/breaks/end', evotorProxyStrict, (c) => {
+  .post('/shift/breaks/end', evotorIdentity, (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId)
+    const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
     if (!staff) throw bad('Staff not linked', 400)
     const parts = localTimeParts(new Date(), timeZoneForStore(storeUuid))
     const day = parts.day

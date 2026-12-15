@@ -5,6 +5,7 @@ import { hashToken } from './device'
 import type { DeviceEnv } from './device'
 import { config } from '../config'
 import { proxyCredentialValid } from './evotorProxy'
+import { resolveEvotorIdentity } from './evotorIdentity'
 
 /** Точка кассы по uuid Эвотора: основная связь — `evotor_stores.local_store_id`. */
 /** Единственная точка в системе (одноточечная установка) — принимается, только если она одна. */
@@ -45,8 +46,9 @@ export function storeIdFromEvotorUuid(storeUuid: string): number | null {
  * credential: либо device token, либо валидный `EVOTOR_PROXY_TOKEN` в `Authorization`.
  */
 export const deviceStoreAuth = createMiddleware<DeviceEnv>(async (c, next) => {
-  const token = c.req.header('X-Device-Token')
-  if (token) {
+  // Legacy direct-smoke token остаётся только для старых сборок; приоритет — Эвотор Cloud.
+  if (!c.req.header('Authorization') && c.req.header('X-Device-Token')) {
+    const token = c.req.header('X-Device-Token')!
     const d = db.prepare('SELECT id, store_id, revoked FROM devices WHERE token_hash=?')
       .get(hashToken(token)) as { id: number; store_id: number; revoked: number } | undefined
     if (!d || d.revoked) throw bad('Invalid device', 401)
@@ -55,13 +57,11 @@ export const deviceStoreAuth = createMiddleware<DeviceEnv>(async (c, next) => {
     await next()
     return
   }
-  // Без device token единственный допустимый credential — общий прокси-токен касс.
-  if (!config.evotorProxyToken) throw bad('proxy_not_configured', 503)
-  if (!proxyCredentialValid(c.req.header('Authorization'))) throw bad('Unauthorized', 401)
-  const storeUuid = (c.req.header('X-Evotor-Store-Uuid') || c.req.query('storeUuid') || '').trim().slice(0, 80)
-  // Касса без кэша точки (первый запуск) допускается только в одноточечной установке.
-  const storeId = storeUuid ? storeIdFromEvotorUuid(storeUuid) : onlyStoreId()
-  if (!storeId) throw bad(storeUuid ? 'unknown_store' : 'Unauthorized', storeUuid ? 404 : 401)
+  // Касса через Эвотор Cloud: Authorization + X-Evotor-Store-Uuid/X-Evotor-Device-UUID.
+  // Никакой локальной регистрации кассы не требуется; точка берётся из данных Эвотора.
+  const identity = resolveEvotorIdentity(c, { authErrorStatus: 401, authErrorCode: 'Unauthorized' })
+  const storeId = identity.storeId
+  if (!storeId) throw bad(identity.storeUuid ? 'unknown_store' : 'Unauthorized', identity.storeUuid ? 404 : 401)
   c.set('deviceId', 0)
   c.set('storeId', storeId)
   await next()

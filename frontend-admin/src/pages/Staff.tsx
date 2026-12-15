@@ -22,6 +22,13 @@ type WishRule = {
   canEdit: number
 }
 
+type EvotorDeviceRow = {
+  deviceUuid: string
+  name: string | null
+  storeUuid: string | null
+  storeName: string | null
+}
+
 type WishRow = {
   id: number
   staffId: number
@@ -36,6 +43,7 @@ type WishRow = {
 export default function Staff() {
   const { push } = useToast()
   const { data, error, loading, reload } = useApi<{ staff: StaffRow[] }>('/staff')
+  const devicesApi = useApi<{ devices: EvotorDeviceRow[] }>('/evotor/devices')
   const rulesApi = useApi<{ rules: WishRule[] }>('/staff/wish-rules')
   const [month, setMonth] = useState(() => {
     const d = new Date(); d.setMonth(d.getMonth() + 1)
@@ -45,7 +53,7 @@ export default function Staff() {
 
   const [name, setName] = useState('')
   const [role, setRole] = useState('Кассир')
-  const [deviceUuid, setDeviceUuid] = useState('')
+  const [linkDeviceUuid, setLinkDeviceUuid] = useState('')
   const [linkStaffId, setLinkStaffId] = useState<number | ''>('')
   const [schedStaffId, setSchedStaffId] = useState<number | ''>('')
   const [schedDay, setSchedDay] = useState('')
@@ -103,11 +111,12 @@ export default function Staff() {
   }
 
   const linkDevice = async () => {
-    if (!linkStaffId || !deviceUuid.trim()) return
+    if (!linkStaffId || !linkDeviceUuid.trim()) return
     try {
-      await api(`/staff/${linkStaffId}/device`, { method: 'PUT', body: { deviceUuid: deviceUuid.trim() } })
+      await api(`/staff/${linkStaffId}/device`, { method: 'PUT', body: { deviceUuid: linkDeviceUuid.trim() } })
       push('Касса привязана к сотруднику')
-      setDeviceUuid('')
+      setLinkDeviceUuid('')
+      devicesApi.reload()
     } catch (e) {
       push(e instanceof Error ? e.message : 'Ошибка', 'bad')
     }
@@ -171,10 +180,8 @@ export default function Staff() {
 
       <Card>
         <h2 className="mb-3 text-base font-semibold">Сотрудники</h2>
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ФИО" aria-label="ФИО" className="min-w-[12rem]" />
-          <Input value={role} onChange={(e) => setRole(e.target.value)} placeholder="Роль" aria-label="Роль" className="min-w-[8rem]" />
-          <Button onClick={addStaff} disabled={!name.trim()}>Добавить</Button>
+        <div className="mb-4 text-sm text-ink-secondary">
+          Сотрудники автоматически подгружаются из Эвотор Cloud. Ручное создание дублей не требуется.
         </div>
         {edit && (
           <div className="mb-4 rounded-xl border border-line bg-surface-2/50 p-3">
@@ -240,8 +247,20 @@ export default function Staff() {
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </Select>
-          <Input value={deviceUuid} onChange={(e) => setDeviceUuid(e.target.value)} placeholder="Device UUID" className="min-w-[14rem]" />
-          <Button onClick={linkDevice} disabled={!linkStaffId || !deviceUuid.trim()}>Привязать</Button>
+          <Select
+            value={linkDeviceUuid}
+            onChange={(e) => setLinkDeviceUuid(e.target.value)}
+            aria-label="Касса из Эвотор"
+            className="min-w-[14rem]"
+          >
+            <option value="">Выберите кассу из Эвотор</option>
+            {(devicesApi.data?.devices ?? []).map((d) => (
+              <option key={d.deviceUuid} value={d.deviceUuid}>
+                {(d.storeName ? `${d.storeName} · ` : '') + (d.name || d.deviceUuid.slice(0, 8))}
+              </option>
+            ))}
+          </Select>
+          <Button onClick={linkDevice} disabled={!linkStaffId || !linkDeviceUuid}>Привязать</Button>
         </div>
       </Card>
 

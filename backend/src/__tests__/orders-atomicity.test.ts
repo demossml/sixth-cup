@@ -8,6 +8,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 const dir = mkdtempSync(join(tmpdir(), 'sc-orders-atomic-'))
@@ -39,12 +40,11 @@ async function guest(): Promise<string> {
 }
 
 async function deviceToken(storeId: number): Promise<string> {
-  const r = await app.request('/api/admin/devices', {
-    method: 'POST', headers: H_ADMIN, body: JSON.stringify({ storeId, name: uniq('term') }),
-  })
-  const { enrollCode } = (await r.json()) as { enrollCode: string }
-  const e = await app.request('/api/devices/enroll', { method: 'POST', headers: JSONH, body: JSON.stringify({ code: enrollCode }) })
-  return ((await e.json()) as { deviceToken: string }).deviceToken
+  const token = `test-device-${storeId}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const hash = createHash('sha256').update(token).digest('hex')
+  db.prepare('INSERT INTO devices(store_id,name,token_hash,public_key,created_at) VALUES(?,?,?,?,?)')
+    .run(storeId, 'Тестовая касса', hash, 'test-key', Date.now())
+  return token
 }
 
 function createOrder(token: string, key?: string) {

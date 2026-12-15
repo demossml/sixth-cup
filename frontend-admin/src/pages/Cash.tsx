@@ -203,7 +203,7 @@ function StoreCard({ s, health, now, local, linkOptions, onChanged }: {
   )
 }
 
-function TokensPanel({ allStoreUuids }: { allStoreUuids: string[] }) {
+function TokensPanel({ allStoreUuids, onSynced }: { allStoreUuids: string[]; onSynced?: () => void }) {
   const tokens = useApi<{ tokens: TokenRow[] }>('/evotor/tokens')
   const toast = useToast()
   const [label, setLabel] = useState('')
@@ -215,9 +215,10 @@ function TokensPanel({ allStoreUuids }: { allStoreUuids: string[] }) {
     setBusy(true)
     try {
       await api('/evotor/tokens', { method: 'POST', body: { label: label || 'Токен', token, storeUuids: selected } })
-      toast.push('Токен сохранён')
+      toast.push('Токен сохранён — точки, кассы и сотрудники загружены из Эвотора')
       setLabel(''); setToken(''); setSelected([])
       tokens.reload()
+      onSynced?.()
     } catch (e) {
       toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
     } finally { setBusy(false) }
@@ -291,170 +292,60 @@ function TokensPanel({ allStoreUuids }: { allStoreUuids: string[] }) {
   )
 }
 
-type DeviceRow = {
-  id: number; name: string; storeId: number; storeName: string
-  revoked: number; enrollCode: string | null; enrolled: number; createdAt: number
+type EvotorDeviceRow = {
+  deviceUuid: string
+  storeUuid: string | null
+  name: string | null
+  evotorUserId: string | null
+  deviceModel: string | null
+  serialNumber: string | null
+  firstSeenAt: number | null
+  lastSeenAt: number | null
+  syncedAt: number | null
+  storeName: string | null
+  storeAddress: string | null
+  staffId: number | null
+  staffName: string | null
 }
-/** Кассовые устройства: код регистрации для терминала, отзыв и удаление (R-05). */
-function DevicesPanel() {
-  const toast = useToast()
-  const devices = useApi<{ devices: DeviceRow[] }>('/devices')
-  const stores = useApi<{ stores: LocalStore[] }>('/stores')
-  const [name, setName] = useState('')
-  const [storeId, setStoreId] = useState('')
-  const [busy, setBusy] = useState('')
-  const [enroll, setEnroll] = useState<{ name: string; code: string } | null>(null)
-  const [del, setDel] = useState<DeviceRow | null>(null)
 
-  const list = devices.data?.devices ?? []
-  const localStores = stores.data?.stores ?? []
-
-  const create = async () => {
-    if (!name.trim() || !storeId) return
-    setBusy('create')
-    try {
-      const res = await api<{ id: number; enrollCode: string }>('/devices', {
-        method: 'POST',
-        body: { storeId: Number(storeId), name: name.trim() },
-      })
-      setEnroll({ name: name.trim(), code: res.enrollCode })
-      setName('')
-      devices.reload()
-    } catch (e) {
-      toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const revoke = async (d: DeviceRow) => {
-    setBusy(`revoke-${d.id}`)
-    try {
-      await api(`/devices/${d.id}/revoke`, { method: 'POST' })
-      toast.push('Устройство отозвано — терминал больше не авторизуется')
-      devices.reload()
-    } catch (e) {
-      toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const remove = async () => {
-    if (!del) return
-    setBusy('delete')
-    try {
-      await api(`/devices/${del.id}`, { method: 'DELETE' })
-      toast.push('Устройство удалено')
-      setDel(null)
-      devices.reload()
-    } catch (e) {
-      toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
-    } finally {
-      setBusy('')
-    }
-  }
-
+/** Кассы уже зарегистрированы в Эвотор Cloud; здесь только синхронизированный список. */
+function DevicesPanel({ devices, error, reload }: {
+  devices: EvotorDeviceRow[]
+  error: string
+  reload: () => void
+}) {
   return (
     <>
-      <h2 className="mb-2 mt-6 text-base font-bold">Устройства</h2>
-      <p className="mb-2 text-[12px] text-ink-secondary">
-        Код регистрации вводится на терминале один раз (экрана «Касса» → регистрация). Код виден только владельцу и только
-        до регистрации.
+      <h2 className="mb-2 mt-6 text-base font-bold">Кассы из Эвотор</h2>
+      <p className="mb-3 text-sm text-ink-secondary">
+        Кассы не регистрируются в 6.7: они автоматически подгружаются из Эвотор Cloud вместе с точками,
+        адресами и сотрудниками. Новый терминал появляется здесь после синхронизации токена.
       </p>
-      {!localStores.length && (
-        <Banner tone="warn">
-          Нет локальных точек — устройство привязывается к точке из справочника. Сначала заведите точку (или дождитесь
-          синхронизации точек Эвотор).
-        </Banner>
-      )}
-      {localStores.length > 0 && (
-        <Card className="mb-3">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Field label="Точка">
-              <select
-                className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm"
-                value={storeId}
-                onChange={(e) => setStoreId(e.target.value)}
-                aria-label="Точка для устройства"
-              >
-                <option value="">— выберите —</option>
-                {localStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </Field>
-            <Field label="Название устройства">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Касса на Ленина" />
-            </Field>
-            <div className="flex items-end">
-              <Button loading={busy === 'create'} disabled={!name.trim() || !storeId} onClick={() => void create()}>
-                Создать код
-              </Button>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {enroll && (
-        <Card className="mb-3">
-          <div className="text-[13px]">
-            Код регистрации для «{enroll.name}»: <b className="font-mono text-base">{enroll.code}</b>
-          </div>
-          <p className="mt-1 text-[12px] text-ink-secondary">
-            Введите его на терминале при первом запуске. Код одноразовый: после регистрации он исчезает.
-          </p>
-          <div className="mt-2"><Button size="sm" variant="ghost" onClick={() => setEnroll(null)}>Скрыть</Button></div>
-        </Card>
-      )}
-
-      {devices.loading && !devices.data && <Spinner />}
-      {devices.error && <ErrorBox message={devices.error} onRetry={devices.reload} />}
-      {devices.data && !list.length && <Card><EmptyState title="Устройств нет" text="Создайте устройство и введите код регистрации на терминале." /></Card>}
-      {!!list.length && (
+      {error && <ErrorBox message={error} onRetry={reload} />}
+      {!devices.length ? (
+        <Card><EmptyState title="Касс пока нет" text="Добавьте токен Эвотор выше или обновите синхронизацию — список касс придёт из Эвотора." /></Card>
+      ) : (
         <Card pad={false}>
           <ul className="divide-y divide-line text-sm">
-            {list.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            {devices.map((d) => (
+              <li key={d.deviceUuid} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
-                  <div className="font-medium">{d.name}</div>
-                  <div className="text-[12px] text-ink-secondary">
-                    {d.storeName} · {d.enrolled ? 'зарегистрировано' : 'код не использован'} · {fmtDateTime(d.createdAt)}
+                  <div className="font-semibold">{d.name || 'Касса Эвотор'}</div>
+                  <div className="font-mono text-xs text-ink-secondary break-all">{d.deviceUuid}</div>
+                  <div className="mt-1 text-xs text-ink-secondary">
+                    {d.storeName || 'Точка не указана'}{d.storeAddress ? ` · ${d.storeAddress}` : ''}
+                    {d.staffName ? ` · сотрудник: ${d.staffName}` : ''}
                   </div>
                 </div>
-                <div className="device-actions">
-                  {d.revoked ? <Badge tone="bad">отозвано</Badge> : <Badge tone="ok">активно</Badge>}
-                  {d.enrollCode && <Badge tone="brand">код {d.enrollCode}</Badge>}
-                  {!d.revoked && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={busy === `revoke-${d.id}`}
-                      aria-label={`Отозвать устройство ${d.name}`}
-                      onClick={() => void revoke(d)}
-                    >
-                      Отозвать
-                    </Button>
-                  )}
-                  <Button size="sm" variant="ghost" aria-label={`Удалить устройство ${d.name}`} onClick={() => setDel(d)}>
-                    Удалить
-                  </Button>
+                <div className="text-right text-xs text-ink-secondary">
+                  <div>{d.deviceModel || '—'}{d.serialNumber ? ` · ${d.serialNumber}` : ''}</div>
+                  <div>{d.lastSeenAt ? `был(а) ${new Date(d.lastSeenAt).toLocaleString('ru-RU')}` : 'ещё не выходила на связь'}</div>
                 </div>
               </li>
             ))}
           </ul>
         </Card>
       )}
-
-      <ConfirmDialog
-        open={!!del}
-        danger
-        busy={busy === 'delete'}
-        title="Удалить устройство?"
-        confirmLabel="Удалить"
-        onCancel={() => setDel(null)}
-        onConfirm={remove}
-      >
-        {del && `«${del.name}» будет удалено из справочника. Если терминал ещё используется — вместо удаления лучше «Отозвать».`}
-      </ConfirmDialog>
     </>
   )
 }
@@ -464,9 +355,10 @@ export default function Cash() {
   const localStores = useApi<{ stores: LocalStore[] }>('/stores')
   const health = useApi<Health & { now: number }>('/evotor/health', { refreshMs: 60_000 })
   const emp = useApi<{ employees: Employee[] }>('/evotor/employees')
+  const devicesApi = useApi<{ devices: EvotorDeviceRow[] }>('/evotor/devices')
   const toast = useToast()
   const [syncing, setSyncing] = useState(false)
-  const reloadAll = () => { stores.reload(); health.reload(); localStores.reload() }
+  const reloadAll = () => { stores.reload(); health.reload(); localStores.reload(); emp.reload(); devicesApi.reload() }
   const syncAll = async () => {
     setSyncing(true)
     try { await api('/evotor/sync', { method: 'POST', body: {} }); toast.push('Синхронизация выполнена'); reloadAll() }
@@ -511,8 +403,8 @@ export default function Cash() {
           />
         ))}
       </div>
-      <TokensPanel allStoreUuids={list.map((s) => s.uuid)} />
-      <DevicesPanel />
+      <TokensPanel allStoreUuids={list.map((s) => s.uuid)} onSynced={reloadAll} />
+      <DevicesPanel devices={devicesApi.data?.devices ?? []} error={devicesApi.error} reload={devicesApi.reload} />
       <h2 className="mb-2 mt-6 text-base font-bold">Сотрудники</h2>
       {emp.loading && !emp.data && <Spinner />}
       {emp.error && <ErrorBox message={emp.error} onRetry={emp.reload} />}
