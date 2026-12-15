@@ -115,9 +115,11 @@ export type HourlyPoint = {
   checks: number; cups: number; avgCheckKop: number
 }
 export type HourlyResp = {
-  meta: Meta
+  meta?: Meta
   metric: 'revenue' | 'checks' | 'cups' | 'avg_check'
   nowHour?: number
+  compareMode?: string
+  compareLabel?: string | null
   hours: HourlyPoint[]
   compareHours: HourlyPoint[] | null
   peakHours: number[]

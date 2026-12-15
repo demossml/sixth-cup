@@ -32,7 +32,7 @@ export default function Today() {
   const metricPath = metric === 'revenue' || !live.data ? null : `/analytics/v2/hourly?preset=today&compare=same_weekday_avg4&${q}&metric=${metric}`
   const hourlyMetric = useApi<HourlyResp>(metricPath)
   const d = live.data
-  const hourly = metric === 'revenue' ? d?.hourly : hourlyMetric.data
+  const hourly = metric === 'revenue' && d ? { ...d.hourly, meta: d.hourly.meta ?? d.meta } : hourlyMetric.data
   const hourlyError = metric === 'revenue' ? '' : hourlyMetric.error
   const hourlyLoading = metric !== 'revenue' && hourlyMetric.loading
   const day = d?.meta.range.from ?? ''
@@ -127,7 +127,7 @@ export default function Today() {
               </div>
               <ChartFrame
                 title="Выручка по часам"
-                subtitle={`Пик: ${(hourly?.peakHours ?? []).map((h) => `${h}:00`).join(', ') || '—'} · простой: ${(hourly?.idleHours ?? []).map((h) => `${h}:00`).join(', ') || '—'} · обычно: ${hourly?.meta.compare?.mode === 'same_weekday_avg4' ? 'среднее 4 недель' : 'сравнение'}`}
+                subtitle={`Пик: ${(hourly?.peakHours ?? []).map((h) => `${h}:00`).join(', ') || '—'} · простой: ${(hourly?.idleHours ?? []).map((h) => `${h}:00`).join(', ') || '—'} · обычно: ${hourly?.meta?.compare?.mode === 'same_weekday_avg4' ? 'среднее 4 недель' : 'сравнение'}`}
                 ariaLabel="Выручка по часам"
                 height={300}
                 mobileHeight={230}

@@ -570,7 +570,7 @@ function HourlySection({ q }: { q: string }) {
       </div>
       <ChartFrame
         title="Спрос по часам"
-        subtitle={`Сравнение: ${d.meta.compare?.mode === 'same_weekday_avg4' ? 'среднее 4 недель' : d.meta.compare ? 'прошлый период' : 'без сравнения'} · часы работы: ${d.openHoursSource}`}
+        subtitle={`Сравнение: ${(d.meta?.compare?.mode ?? d.compareMode) === 'same_weekday_avg4' ? 'среднее 4 недель' : (d.meta?.compare || d.compareMode) ? 'прошлый период' : 'без сравнения'} · часы работы: ${d.openHoursSource}`}
         height={300}
         mobileHeight={220}
         table={<DataTable rows={d.hours} rowKey={(r) => String(r.hour)} columns={[

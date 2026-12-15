@@ -13,6 +13,11 @@ describe('responsive analytics charts', () => {
     expect(o.series).toHaveLength(2)
     expect(o.xAxis.axisLabel.interval).toBe(3)
   })
+  it('hourlyOption работает без meta (live.hourly)', () => {
+    const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, value: 0, open: true, revenueKop: 0, checks: 0, cups: 0, avgCheckKop: 0 }))
+    const h = { metric: 'revenue' as const, hours, compareHours: null, peakHours: [], idleHours: [], openHours: [], closedHours: [], openHoursSource: 'store', coverageDays: 1, coverageReceipts: 0, staffing: null }
+    expect(() => hourlyOption(h as never, { mobile: true })).not.toThrow()
+  })
   it('hBarOption на телефоне ограничивает топ-5', () => {
     const rows = Array.from({ length: 10 }, (_, i) => ({ name: `N${i}`, value: (i + 1) * 100 }))
     expect((hBarOption(rows, { mobile: true }) as any).yAxis.data).toHaveLength(5)

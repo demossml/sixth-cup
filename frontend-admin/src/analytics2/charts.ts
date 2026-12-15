@@ -130,8 +130,9 @@ export function hourlyOption(h: HourlyResp, opts: { mobile?: boolean; metric?: H
       },
     } : {}),
   }]
+  const compareMode = h.meta?.compare?.mode ?? h.compareMode
   if (h.compareHours && metric !== 'avg_check') {
-    series.push({ name: h.meta.compare?.mode === 'same_weekday_avg4' ? 'Обычно' : 'Сравнение', type: 'line', data: h.compareHours.map((p) => toVal(p)), showSymbol: false, lineStyle: { type: 'dashed', width: 2 } })
+    series.push({ name: compareMode === 'same_weekday_avg4' ? 'Обычно' : 'Сравнение', type: 'line', data: h.compareHours.map((p) => toVal(p)), showSymbol: false, lineStyle: { type: 'dashed', width: 2 } })
   }
   return {
     animation: false,

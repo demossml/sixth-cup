@@ -161,7 +161,9 @@ export const adminAnalyticsV2 = new Hono()
     }
     if (q.store) raw.stores = q.store
     const ctx = ctxOf({ req: { query: () => raw } })
-    return c.json({ meta: meta(ctx), ...liveToday(db, ctx) })
+    const m = meta(ctx)
+    const live = liveToday(db, ctx)
+    return c.json({ meta: m, ...live, hourly: { ...live.hourly, meta: m } })
   })
   .get('/analytics/v2/products/ranking', (c) => {
     const ctx = ctxOf(c)
