@@ -3034,3 +3034,139 @@ input.pl-12 { padding-left: 48px; }
   .an2-tabs button { min-height: 44px; }
   .chart-card__actions .btn { font-size: 11px; padding: 0 7px; }
 }
+
+/* ============================================================
+   Mobile shell/header fix (2026-12-15)
+   Phone uses bottom nav only; tablet uses sidebar drawer button.
+   ============================================================ */
+@media (min-width: 761px) and (max-width: 1023px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .mobile-bar {
+    display: inline-flex;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+  }
+  .top-search { flex: 1 1 auto; max-width: 360px; min-width: 0; }
+  .top-search input { padding-left: 0; min-width: 0; }
+}
+@media (max-width: 760px) {
+  .topbar {
+    height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+    align-items: center;
+  }
+  .mobile-bar { display: none !important; }
+  .crumbs { display: none; }
+  .top-search {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    height: 40px;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: 999px;
+  }
+  .top-search input {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    padding: 0 !important;
+    font-size: 14px;
+  }
+  .top-search svg { width: 16px; height: 16px; }
+
+  /* Metric selector is a compact control above the chart, not a full-width field. */
+  .hourly-head { justify-content: flex-end; padding: 0; }
+  .hourly-head > div:empty { display: none; }
+  .hourly-head .st-select {
+    width: auto;
+    min-width: 142px;
+    max-width: 100%;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 30px 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  /* Page header actions become a 2-column grid instead of a cut-off horizontal strip. */
+  .page-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .page-head > div:first-child { min-width: 0; }
+  .page-head .head-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    gap: 8px;
+    overflow: visible;
+  }
+  .page-head .head-actions > * {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .page-head .head-actions select { width: 100%; }
+
+  /* Keep charts and cards from pushing the viewport wider than the phone. */
+  .main-scroll, .view, .view-body, .card, .chart-card, .today-main, .today-side { min-width: 0; }
+  .today-cols, .today-two { grid-template-columns: minmax(0, 1fr); }
+  .chart-card__head { gap: 6px; }
+  .chart-card__actions { margin-left: 0; }
+  .chart-card__actions .btn { min-height: 36px; min-width: 0; }
+}
+
+/* Mobile devices list: action group wraps to its own line instead of overflowing the page. */
+.device-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+@media (max-width: 599px) {
+  .device-actions { width: 100%; justify-content: flex-start; }
+  .page-head .head-actions .st-select { height: 44px; min-height: 44px; padding: 0 34px 0 12px; font-size: 13px; }
+}
+
+/* Header/control alignment on desktop and mobile */
+.top-search input { padding-left: 0 !important; }
+.hourly-head .st-select {
+  width: auto;
+  min-width: 142px;
+  max-width: 220px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 30px 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.page-head .head-actions .st-select {
+  width: auto;
+  min-width: 160px;
+  max-width: 240px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 32px 0 12px;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .page-head .head-actions .st-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+.hourly-head { align-items: center; justify-content: flex-end; gap: 8px; }
+.hourly-metric-label { font-size: 12px; color: var(--muted); }
+@media (max-width: 599px) {
+  .hourly-head { justify-content: flex-end; }
+  .hourly-metric-label { display: none; }
+}

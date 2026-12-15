@@ -66,10 +66,10 @@ export default function Today() {
           <p className="page-sub">{todayLabel(d?.meta)} · живой пульт смены: деньги, гости, касса и склад</p>
         </div>
         <div className="head-actions">
-          <select className="btn btn-ghost" style={{ height: 35 }} value={store} onChange={(e) => setStore(e.target.value)} aria-label="Точка">
+          <Select aria-label="Точка" value={store} onChange={(e) => setStore(e.target.value)}>
             <option value="">Все точки</option>
             {stores.map((s) => <option key={s.uuid} value={s.uuid}>{s.name ?? s.uuid.slice(0, 8)}</option>)}
-          </select>
+          </Select>
           <Button variant="ghost" size="sm" onClick={() => live.reload()}>Обновить</Button>
           <Button variant="primary" size="sm" loading={polling} onClick={() => void poll()}>Опросить кассу</Button>
           <Button variant="secondary" size="sm" onClick={() => openAnalytics()}>Открыть аналитику →</Button>
@@ -117,7 +117,7 @@ export default function Today() {
           <div className="today-cols">
             <div className="today-main">
               <div className="hourly-head">
-                <div /> {/* spacer */}
+                <span className="hourly-metric-label">Метрика графика</span>
                 <Select aria-label="Метрика графика" value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)}>
                   <option value="revenue">Выручка</option>
                   <option value="checks">Чеки</option>

@@ -420,7 +420,7 @@ function DevicesPanel() {
                     {d.storeName} · {d.enrolled ? 'зарегистрировано' : 'код не использован'} · {fmtDateTime(d.createdAt)}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="device-actions">
                   {d.revoked ? <Badge tone="bad">отозвано</Badge> : <Badge tone="ok">активно</Badge>}
                   {d.enrollCode && <Badge tone="brand">код {d.enrollCode}</Badge>}
                   {!d.revoked && (
