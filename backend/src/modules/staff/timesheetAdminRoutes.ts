@@ -5,7 +5,7 @@ import { db } from '../../db'
 import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directorySync'
 import { bad } from '../../lib/errors'
 import {
-  applyTemplate, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listTemplates, matchDayActual, monthBounds,
+  applyTemplate, approveReplacement, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
   deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
@@ -119,7 +119,7 @@ export const staffTimesheetAdminRoutes = new Hono()
     try { alerts = db.prepare(`SELECT * FROM timesheet_period_alerts WHERE period_id=? AND resolved_at IS NULL ORDER BY detected_at DESC`).all(period.id) }
     catch { /* optional */ }
     return c.json({
-      ok: true, ...ts, fromSnapshot, sync, alerts,
+      ok: true, ...ts, fromSnapshot, sync, alerts, replacementApprovals: listReplacementApprovals(db, storeUuid, month),
       templateStatus: getTemplateStatus(db, storeUuid, month),
       periods: {
         half_1: { id: p1.id, key: p1.period_key, kind: p1.kind, start: p1.period_start, end: p1.period_end, status: p1.status, revision: p1.revision, locked: ['closed', 'posted'].includes(p1.status) },
@@ -560,7 +560,19 @@ export const staffTimesheetAdminRoutes = new Hono()
       const p = c.req.valid('json')
       return c.json(cancelDeduction(db, Number(c.req.param('id')), { ...p, by: roleOf(c) }))
     })
-  .post('/timesheet/month/reset',
+  .post('/timesheet/actual/approve-replacement',
+ zValidator('json', z.object({
+   storeUuid: z.string().min(1).max(80),
+   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+   planStaffId: z.number().int(),
+   factStaffId: z.number().int().nullable().optional(),
+   factEmployeeUuid: z.string().max(160).nullable().optional(),
+   factEmployeeName: z.string().max(160).nullable().optional(),
+   reasonCode: z.string().max(64).nullable().optional(),
+   reasonDetail: z.string().max(300).nullable().optional(),
+ })),
+ (c) => c.json(approveReplacement(db, { ...c.req.valid('json'), by: roleOf(c) })))
+ .post('/timesheet/month/reset',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80),
       month: z.string().regex(/^\d{4}-\d{2}$/),

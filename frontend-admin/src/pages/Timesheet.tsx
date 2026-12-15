@@ -19,6 +19,7 @@ import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import ConfirmDialog from '../timesheet/ConfirmDialog'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
+import type { DayEntry } from '../timesheet/dayEntries'
 import { matchTone } from '../timesheet/types'
 import '../timesheet/timesheet.css'
 
@@ -342,6 +343,33 @@ export default function Timesheet() {
     try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day, overrideIds: overrideIds?.length ? overrideIds : undefined } }); push('Факт возвращён как в Эвоторе'); reloadAll() }
     catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
+  const approveReplacement = async (entry: DayEntry) => {
+    if (!storeUuid || !canWrite || !entry.plan || !entry.planEmp) return
+    const factEmp = entry.factEmp
+    setBusy('approve')
+    try {
+      await api('/timesheet/actual/approve-replacement', {
+        method: 'POST',
+        body: {
+          storeUuid, day: entry.plan.day, planStaffId: entry.planEmp.id,
+          factStaffId: factEmp?.id ?? null,
+          factEmployeeUuid: factEmp?.evotorEmployeeUuid ?? entry.facts[0]?.employeeUuid ?? null,
+          factEmployeeName: factEmp?.name ?? entry.facts[0]?.employeeName ?? null,
+          reasonCode: 'employee_replacement',
+        },
+      })
+      push('Замена утверждена'); reloadAll(true)
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка утверждения', 'bad') } finally { setBusy('') }
+  }
+  const markOtherLogin = async (entry: DayEntry) => {
+    if (!storeUuid || !canWrite || !entry.plan || !entry.planEmp) return
+    const mins = entry.facts.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0)
+    await replaceActual({
+      staffId: entry.planEmp.id, day: entry.plan.day, effectiveStaffId: entry.planEmp.id,
+      minutesOverride: mins > 0 ? mins : null,
+      reason: 'Работал не под своим паролем', reasonCode: 'worked_under_other_login',
+    })
+  }
   const pStatusLabel = (st: string) => st === 'posted' ? 'Проведён' : st === 'closed' ? 'Закрыт' : st === 'reopened' ? 'Открыт' : 'Черновик'
   const pTone = (st: string) => st === 'posted' ? 'ok' as const : st === 'closed' ? 'warn' as const : 'brand' as const
 
@@ -431,6 +459,7 @@ export default function Timesheet() {
                   ts={ts.data} month={month} locked={locked || !canWrite} lockedDays={lockedDays} selected={selected} onlyDiff={onlyDiff}
                   onSelectCell={(staffId, day) => { setSelected({ staffId, day }); setDrawerOpen(true) }}
                   onOpenDay={(day) => { setSelected(null); setDrawerOpen(false); setDayPanelDay(day) }}
+                  onApproveReplacement={(entry) => void approveReplacement(entry)}
                   onDragMove={dragMove}
                 />
               ) : (
@@ -479,7 +508,7 @@ export default function Timesheet() {
           onSelectShift={(staffId, day) => { setDayPanelDay(null); setSelected({ staffId, day }); setDrawerOpen(true) }}
           onAddShift={addShift}
           onDayOverride={() => setDayOpen(true)}
-          onClearDay={() => void deleteDay()}
+          onClearDay={() => void deleteDay()} onApproveReplacement={(entry) => approveReplacement(entry)} onOtherLogin={(entry) => markOtherLogin(entry)}
         />
       )}
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(true); push('Период закрыт') }} />}

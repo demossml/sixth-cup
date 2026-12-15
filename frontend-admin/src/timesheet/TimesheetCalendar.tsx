@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Actual, Employee, Plan, Recon, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, actualsForCell, employeeFirstName, employeeForActual, employeeIdentity, planText } from './types'
+import type { Employee } from './types'
+import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, employeeFirstName, minuteText } from './types'
 import { dowMon, monthGrid } from './calendarOps'
+import { resolveDayEntries, type DayEntry } from './dayEntries'
 
 const COLORS = ['#2f6bff', '#1b8f5a', '#a855f7', '#e68a00', '#0f8b8d', '#c2417a', '#7c5cff', '#bd4b4b']
 export function employeeColor(emp: Employee, employees: Employee[]) {
@@ -9,37 +10,104 @@ export function employeeColor(emp: Employee, employees: Employee[]) {
   return COLORS[Math.max(0, idx) % COLORS.length]
 }
 function pct(t: string | null | undefined) { return t ? t.slice(0, 5) : '' }
-function compactTime(plan: Plan | undefined) {
+function compactTime(plan: DayEntry['plan']) {
   if (!plan) return ''
   if (plan.status === 'work' || plan.status === 'approved') {
     const a = pct(plan.start), b = pct(plan.end)
     if (!a || !b) return 'Работа'
     const sa = a.endsWith(':00') ? a.slice(0, 2) : a
     const sb = b.endsWith(':00') ? b.slice(0, 2) : b
-    return `${sa}–${sb}`
+    return `${sa}-${sb}`
   }
-  return STATUTS_SHORT[plan.status] ?? plan.status
+  return STATUTS_SHORT[plan.status] || plan.status
 }
-function firstName(emp: Employee) { return employeeFirstName(emp) }
+function factTime(entry: DayEntry): string {
+  const mutable = entry.facts[0]
+  if (!mutable) return ''
+  const a = pct(mutable.startedAtText)
+  const b = pct(mutable.endedAtText)
+  if (a && b) return `${a}-${b}`
+  return minuteText(mutable.minutes)
+}
 
-type CalEntry = {
-  emp: Employee
-  displayEmp: Employee
-  plan: Plan | undefined
-  rec: Recon | undefined
-  cellActual: Actual[]
-  mm: string
-  hasActual: boolean
-  unknown?: boolean
+function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
+  entry: DayEntry
+  day: string
+  onSelectCell: (staffId: number, day: string) => void
+  onApproveReplacement?: (entry: DayEntry) => void
+}) {
+  if (entry.kind === 'replacement') {
+    const pending = entry.approvalStatus !== 'approved'
+    return (
+      <div className="ts-entry-repl">
+        <button type="button" className="ts-chip ts-chip-plan" onClick={(e) => { e.stopPropagation(); if (entry.planEmp) onSelectCell(entry.planEmp.id, day) }} title={entry.planEmp?.name ?? ''}>
+          <span className="ts-chip-tag">План</span>
+          <b>{entry.planEmp ? employeeFirstName(entry.planEmp) : '—'}</b>
+          <span className="ts-chip-tm">{compactTime(entry.plan) || '—'}</span>
+        </button>
+        <button type="button" className="ts-chip ts-chip-fact" onClick={(e) => { e.stopPropagation(); if (entry.planEmp) onSelectCell(entry.planEmp.id, day) }} title={entry.factEmp?.name ?? ''}>
+          <span className="ts-chip-tag">Факт</span>
+          <b>{entry.factEmp ? employeeFirstName(entry.factEmp) : (entry.facts[0]?.employeeName || '?')}</b>
+          <span className="ts-chip-tm">{factTime(entry)}</span>
+        </button>
+        <div className="ts-entry-repl__foot">
+          {pending ? (
+            <button type="button" className="ts-approve" onClick={(e) => { e.stopPropagation(); onApproveReplacement?.(entry) }}>Утвердить замену</button>
+          ) : <span className="ts-approved">✓ Замена утверждена</span>}
+        </div>
+      </div>
+    )
+  }
+  if (entry.kind === 'matched' || entry.kind === 'other_login') {
+    const emp = entry.planEmp ?? entry.factEmp
+    return (
+      <button type="button" className={`ts-chip ts-chip-matched ${entry.kind === 'other_login' ? 'ts-chip-other' : ''}`} onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
+        <span className="ts-chip-dot ts-dot-plan" />
+        <b>{emp ? employeeFirstName(emp) : '—'}</b>
+        <span className="ts-chip-tm">{compactTime(entry.plan)}</span>
+        {entry.kind === 'other_login' && <span className="ts-chip-badge">др. логин</span>}
+      </button>
+    )
+  }
+  if (entry.kind === 'plan_only') {
+    const emp = entry.planEmp
+    return (
+      <button type="button" className="ts-chip ts-chip-plan ts-chip-planonly" onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
+        <span className="ts-chip-tag">План</span>
+        <b>{emp ? employeeFirstName(emp) : '—'}</b>
+        <span className="ts-chip-tm">{compactTime(entry.plan)}</span>
+      </button>
+    )
+  }
+  if (entry.kind === 'unknown') {
+    const emp = entry.factEmp
+    return (
+      <button type="button" className="ts-chip ts-chip-fact ts-chip-unknown" disabled title={emp?.name ?? ''}>
+        <span className="ts-chip-tag">Факт</span>
+        <b>{emp ? employeeFirstName(emp) : 'Сотрудник не определён'}</b>
+        <span className="ts-chip-tm">{factTime(entry)}</span>
+      </button>
+    )
+  }
+  const emp = entry.factEmp
+  return (
+    <button type="button" className="ts-chip ts-chip-fact" onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
+      <span className="ts-chip-tag">Факт</span>
+      <b>{emp ? employeeFirstName(emp) : '—'}</b>
+      <span className="ts-chip-tm">{factTime(entry)}</span>
+    </button>
+  )
 }
 
 export default function TimesheetCalendar({
-  ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onOpenDay, onDragMove,
+  ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onOpenDay, onDragMove, onApproveReplacement,
 }: {
-  ts: TSResp; month: string; locked: boolean; lockedDays?: string[]; selected: { staffId: number; day: string } | null;
-  onlyDiff: boolean; onSelectCell: (staffId: number, day: string) => void;
+  ts: import('./types').TSResp; month: string; locked: boolean; lockedDays?: string[];
+  selected: { staffId: number; day: string } | null; onlyDiff: boolean;
+  onSelectCell: (staffId: number, day: string) => void;
   onOpenDay: (day: string) => void;
   onDragMove: (staffId: number, fromDay: string, toDay: string) => void;
+  onApproveReplacement?: (entry: DayEntry) => void;
 }) {
   const cells = useMemo(() => monthGrid(month), [month])
   const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
@@ -49,54 +117,13 @@ export default function TimesheetCalendar({
     mq.addEventListener('change', fn)
     return () => mq.removeEventListener('change', fn)
   }, [])
-  const planMap = useMemo(() => new Map(ts.planned.map((p) => [`${p.staffId}|${p.day}`, p])), [ts.planned])
-  const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
   const today = new Date()
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 
-  const mismatch = (rec: Recon | undefined) => {
-    if (!rec) return ''
-    if (['absent', 'replacement', 'unscheduled', 'off_but_worked', 'partial', 'unknown_employee', 'open_shift'].includes(rec.match)) return rec.match
-    return ''
-  }
-  const entriesFor = (day: string): CalEntry[] => {
-    const list: CalEntry[] = []
-    const planIdentities = new Set<string>()
-    const consumedByPlan = new Set<number>()
-    for (const p of ts.planned.filter((x) => x.day === day)) {
-      const e = ts.employees.find((x) => x.id === p.staffId)
-      if (e) {
-        planIdentities.add(employeeIdentity(e))
-        for (const a of actualsForCell(ts, e.id, day)) if (a.overrideId != null) consumedByPlan.add(a.overrideId)
-      }
-    }
-    for (const emp of ts.employees) {
-      const plan = planMap.get(`${emp.id}|${day}`)
-      const rec = recMap.get(`${emp.id}|${day}`)
-      const cellActual = actualsForCell(ts, emp.id, day)
-      const mm = mismatch(rec)
-      const hasActual = cellActual.length > 0 || (rec?.actualMinutes ?? 0) > 0 || (rec?.actual?.length ?? 0) > 0
-      if (!plan && !rec && !cellActual.length) continue
-      if (!plan && rec?.match === 'unscheduled' && cellActual.some((a) => a.rawEmployeeUuid && a.rawEmployeeUuid !== employeeIdentity(emp) && planIdentities.has(a.rawEmployeeUuid))) continue
-      if (!plan && cellActual.length > 0 && cellActual.every((a) => a.overrideId != null && consumedByPlan.has(a.overrideId))) continue
-      if (onlyDiff && !mm && !(plan && (plan.status === 'work' || plan.status === 'approved') && !hasActual)) continue
-      const effEmp = employeeForActual(ts, cellActual[0]) ?? undefined
-      const displayEmp = effEmp && effEmp.id !== emp.id ? effEmp : emp
-      list.push({ emp, displayEmp, plan, rec, cellActual, mm, hasActual })
-    }
-    for (const rec of ts.reconciliation.filter((r) => r.day === day && r.staffId == null)) {
-      const name = rec.employeeName || 'Сотрудник не определён'
-      const synthetic: Employee = {
-        id: -1 - list.length, name, firstName: name, role: '', position: '', storeUuid: null,
-        evotorEmployeeUuid: rec.evotorEmployeeUuid,
-      }
-      if (onlyDiff && !mismatch(rec)) continue
-      list.push({ emp: synthetic, displayEmp: synthetic, plan: undefined, rec, cellActual: rec.actual ?? [], mm: mismatch(rec) || 'unknown_employee', hasActual: true, unknown: true })
-    }
-    return list.sort((a, b) => {
-      const as = a.plan?.start ?? '', bs = b.plan?.start ?? ''
-      return as.localeCompare(bs) || firstName(a.displayEmp).localeCompare(firstName(b.displayEmp))
-    })
+  const entriesFor = (day: string): DayEntry[] => {
+    const entries = resolveDayEntries(ts, day)
+    if (!onlyDiff) return entries
+    return entries.filter((e) => e.kind !== 'matched')
   }
 
   if (mobile) {
@@ -107,21 +134,16 @@ export default function TimesheetCalendar({
           const entries = entriesFor(day)
           const dayLocked = locked || lockedDays.includes(day)
           return (
-            <button key={day} type="button" className="ts-agenda-day" onClick={() => onOpenDay(day)} disabled={!day}>
+            <div key={day} className="ts-agenda-day" onClick={() => onOpenDay(day)} role="button" tabIndex={0}>
               <div className="ts-agenda-date"><b>{cell.day}</b><span>{DAY_NAMES[cell.dow]}</span><span className="ts-agenda-more">Открыть день</span></div>
               <div className="ts-agenda-list">
-                {entries.slice(0, 4).map(({ emp, displayEmp, plan, mm, cellActual, unknown }) => (
-                  <div key={`${unknown ? 'u' : 'e'}-${emp.id}`} className="ts-agenda-row">
-                    <span className="dot" style={{ background: employeeColor(displayEmp, ts.employees) }} />
-                    <b>{firstName(displayEmp)}</b>
-                    <span>{compactTime(plan) || cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || '—'}</span>
-                    {mm ? <span className="ts-agenda-warn">{MATCH_LABEL[mm] ?? mm}</span> : null}
-                  </div>
+                {entries.slice(0, 4).map((entry) => (
+                  <EntryChip key={entry.key} entry={entry} day={day} onSelectCell={onSelectCell} onApproveReplacement={onApproveReplacement} />
                 ))}
                 {entries.length > 4 && <div className="ts-agenda-more">+ Ещё {entries.length - 4}</div>}
                 {!entries.length && <div className="ts-agenda-empty">{dayLocked ? 'День закрыт' : 'Нет смен'}</div>}
               </div>
-            </button>
+            </div>
           )
         })}
       </div>
@@ -129,6 +151,11 @@ export default function TimesheetCalendar({
   }
   return (
     <div className="ts-calwrap">
+      <div className="ts-callegend">
+        <span><i className="ts-legend-dot ts-dot-plan" /> План</span>
+        <span><i className="ts-legend-dot ts-dot-fact" /> Факт</span>
+        <span><i className="ts-legend-dot ts-dot-warn" /> Нужно утвердить</span>
+      </div>
       <div className="ts-cal">
         <div className="ts-cal-head">{DAY_NAMES.map((d) => <div key={d}>{d}</div>)}</div>
         <div className="ts-cal-grid">
@@ -152,49 +179,21 @@ export default function TimesheetCalendar({
                 onDrop={(e) => {
                   e.preventDefault(); e.currentTarget.classList.remove('drop')
                   if (dayLocked) return
-                  const empId = Number(e.dataTransfer.getData('text/staffId'))
-                  const fromDay = e.dataTransfer.getData('text/day')
-                  if (empId && fromDay && fromDay !== day) onDragMove(empId, fromDay, day)
+                  const raw = e.dataTransfer.getData('text/plain')
+                  if (!raw) return
+                  try { const p = JSON.parse(raw) as { staffId: number; day: string }; if (p?.staffId && p.day !== day) onDragMove(p.staffId, p.day, day) } catch { /* */ }
                 }}
               >
                 <div className="ts-daynum">
-                  <span>{cell.day}</span>
-                  <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={dayLocked} onClick={() => onOpenDay(day)}>+</button>
+                  <span>{Number(day.slice(8, 10))}</span>
+                  <button className="ts-add" type="button" title="Открыть день и добавить смену" aria-label={`Добавить смену ${day}`} onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>+</button>
                 </div>
                 <div className="ts-daychips">
-                  {visible.map(({ emp, displayEmp, plan, rec, cellActual, mm, hasActual, unknown }) => {
-                    const color = employeeColor(displayEmp, ts.employees)
-                    const isSel = selected?.staffId === emp.id && selected?.day === day
-                    const chipText = compactTime(plan)
-                    const fact = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ') || null
-                    const fullTitle = `${emp.name}${plan ? ' · план: ' + planText(plan) : ''}${fact ? ' · факт: ' + fact : ''}${mm ? ' · ' + MATCH_LABEL[mm] : ''}`
-                    return (
-                      <button
-                        key={`${unknown ? 'u' : 'e'}-${emp.id}`}
-                        type="button"
-                        className={`ts-chip ${dayLocked ? 'locked' : ''} ${unknown ? 'unknown' : ''} ${displayEmp.id !== emp.id ? 'replaced' : ''}`}
-                        draggable={!dayLocked && !unknown}
-                        disabled={unknown}
-                        style={{ background: `${color}16`, color, borderColor: `${color}44`, outline: isSel ? '2px solid #2f6bff' : undefined }}
-                        title={fullTitle}
-                        aria-label={fullTitle}
-                        onDragStart={(e) => {
-                          if (dayLocked || unknown) { e.preventDefault(); return }
-                          e.dataTransfer.setData('text/staffId', String(emp.id))
-                          e.dataTransfer.setData('text/day', day)
-                        }}
-                        onClick={() => { if (!unknown) onSelectCell(emp.id, day) }}
-                      >
-                        <span className="dot" style={{ background: color }} />
-                        <span className="ts-chip-name">{firstName(displayEmp)}</span>
-                        <span className="ts-chip-time">{chipText}</span>
-                        {hasActual && <span className="ts-chip-mark ts-chip-fact" title="Есть факт Эвотора">●</span>}
-                        {mm && <span className="ts-chip-mark" title={MATCH_LABEL[mm]}>{mm === 'absent' ? '!' : mm === 'replacement' ? '⇄' : '▲'}</span>}
-                      </button>
-                    )
-                  })}
-                  {hidden > 0 && <button type="button" className="ts-more" onClick={() => onOpenDay(day)}>+ Ещё {hidden}</button>}
-                  {entries.length > 0 && hidden <= 0 && <button type="button" className="ts-day-more" onClick={() => onOpenDay(day)}>Все смены</button>}
+                  {visible.map((entry) => (
+                    <EntryChip key={entry.key} entry={entry} day={day} onSelectCell={onSelectCell} onApproveReplacement={onApproveReplacement} />
+                  ))}
+                  {hidden > 0 && <button type="button" className="ts-day-more" onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>+ Ещё {hidden}</button>}
+                  {entries.length === 0 && !onlyDiff && <button type="button" className="ts-day-empty" onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>Нет смен</button>}
                 </div>
               </div>
             )

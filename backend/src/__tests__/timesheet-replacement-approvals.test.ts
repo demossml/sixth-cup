@@ -1,0 +1,40 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+const dir = mkdtempSync(join(tmpdir(), 'sc-repl-'))
+process.env.DB_PATH = join(dir, 'test.db')
+process.env.KEYS_PATH = join(dir, 'keys.json')
+process.env.UPLOADS_DIR = join(dir, 'uploads')
+process.env.ADMIN_TOKEN = 'test-admin'
+process.env.NODE_ENV = 'development'
+const { app } = await import('../app')
+const { db } = await import('../db')
+const STORE = '8f1c1a52-bbbb-4c4c-9c9c-000000000001'
+const H = { 'X-Admin-Token': 'test-admin', 'Content-Type': 'application/json' }
+const now = Date.now()
+db.prepare(`INSERT INTO stores(id, name, address, timezone) VALUES(1, 'Точка', 'адрес', 'Europe/Moscow')`).run()
+db.prepare(`INSERT INTO evotor_stores(store_uuid, name, address, local_store_id, updated_at) VALUES(?,?,?,?,?)`).run(STORE, 'Точка', 'адрес', 1, now)
+const stmt = db.prepare(`INSERT INTO staff_members(name, first_name, role, active, store_uuid, evotor_employee_uuid, source, created_at) VALUES(?,?, 'Бариста', 1, ?, ?, 'evotor', ?)`)
+const A = Number(stmt.run('Иванов Владислав', 'Владислав', STORE, 'emp-a', now).lastInsertRowid)
+const B = Number(stmt.run('Петров Иван', 'Иван', STORE, 'emp-b', now).lastInsertRowid)
+for (const id of [A, B]) db.prepare(`INSERT OR IGNORE INTO staff_store_links(staff_id, store_uuid, evotor_employee_uuid, created_at) VALUES(?,?,?,?)`).run(id, STORE, id === A ? 'emp-a' : 'emp-b', now)
+const call = async (method: string, path: string, body?: unknown) => {
+  const res = await app.request(`/api/admin${path}`, { method, headers: H, body: body === undefined ? undefined : JSON.stringify(body) })
+  return { status: res.status, body: (await res.json()) as any }
+}
+describe('timesheet replacement approvals', () => {
+  it('approves planned-vs-actual replacement and returns it in timesheet', async () => {
+    const r = await call('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day: '2026-12-10', planStaffId: A, factStaffId: B, reasonCode: 'employee_replacement' })
+    expect(r.status).toBe(200)
+    expect(r.body.status).toBe('approved')
+    const ts = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
+    expect(ts.status).toBe(200)
+    const row = (ts.body.replacementApprovals as any[]).find((x) => x.day === '2026-12-10')
+    expect(row?.planStaffId).toBe(A)
+    expect(row?.factEmployeeUuid).toBe('emp-b')
+    expect(row?.status).toBe('approved')
+    const bad = await call('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day: '2026-12-10', planStaffId: A })
+    expect(bad.status).toBe(400)
+  })
+})

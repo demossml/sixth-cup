@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
-import type { TSResp } from './types'
-import { actualsForCell, employeeFirstName, employeeForActual, planText, templateHoursForDay } from './types'
+import type { Employee, TSResp } from './types'
+import { employeeFirstName, templateHoursForDay } from './types'
+import { resolveDayEntries, type DayEntry } from './dayEntries'
 
 export default function DayPanel({
-  open, day, ts, locked, canDelete = false, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
+  open, day, ts, locked, canDelete = true, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
+  onApproveReplacement, onOtherLogin,
 }: {
   open: boolean
   day: string
@@ -17,11 +19,13 @@ export default function DayPanel({
   onAddShift: (staffId: number, day: string, start: string, end: string) => Promise<boolean>
   onDayOverride: () => void
   onClearDay: () => void
+  onApproveReplacement?: (entry: DayEntry) => void | Promise<void>
+  onOtherLogin?: (entry: DayEntry) => void | Promise<void>
 }) {
   const tpl = ts?.templateStatus?.template ?? null
-  const defaults = templateHoursForDay(tpl, day || '')
+  const defaults = useMemo(() => templateHoursForDay(tpl, day || ''), [tpl, day])
+  const [staffId, setStaffId] = useState(0)
   const [query, setQuery] = useState('')
-  const [staffId, setStaffId] = useState<number>(0)
   const [start, setStart] = useState(defaults.start)
   const [end, setEnd] = useState(defaults.end)
   const [adding, setAdding] = useState(false)
@@ -34,20 +38,7 @@ export default function DayPanel({
     const q = query.trim().toLowerCase()
     return q ? list.filter((e) => e.name.toLowerCase().includes(q) || (e.firstName || '').toLowerCase().includes(q)) : list
   }, [ts?.employees, query])
-  const entries = useMemo(() => {
-    if (!ts || !day) return []
-    const rows = ts.employees.map((emp) => {
-      const plan = ts.planned.find((p) => p.staffId === emp.id && p.day === day)
-      const rec = ts.reconciliation.find((r) => r.staffId === emp.id && r.day === day)
-      const cellActual = actualsForCell(ts, emp.id, day)
-      const effEmp = employeeForActual(ts, cellActual[0])
-      const displayEmp = effEmp && effEmp.id !== emp.id ? effEmp : emp
-      const factNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || rec?.actual?.map((a) => a.employeeName).filter(Boolean).join(', ') || ''
-      return { emp, displayEmp, plan, rec, factNames, hasActual: cellActual.length > 0 }
-    }).filter((x) => x.plan || x.rec || x.hasActual)
-    const unknown = ts.reconciliation.filter((r) => r.day === day && r.staffId == null).map((r) => ({ emp: null, displayEmp: null, plan: undefined, rec: r, factNames: r.employeeName || 'Сотрудник не определён', hasActual: true }))
-    return [...rows, ...unknown]
-  }, [ts, day])
+  const entries = useMemo(() => (ts && day ? resolveDayEntries(ts, day) : []), [ts, day])
 
   const add = async () => {
     if (!staffId || !day) return
@@ -69,19 +60,69 @@ export default function DayPanel({
             <Button size="sm" variant="secondary" disabled={locked} onClick={onDayOverride}>Изменить день для всех…</Button>
             <Button size="sm" variant="ghost" disabled={!canDelete || busy === 'delete'} onClick={onClearDay}>Очистить план дня</Button>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {entries.map(({ emp, displayEmp, plan, rec, factNames, hasActual }, idx) => (
-              <button key={emp ? `e-${emp.id}-${idx}` : `u-${idx}`} type="button" disabled={!emp} onClick={() => { if (emp) { onSelectShift(emp.id, day); onClose() } }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', border: '1px solid #e3e5ea', borderRadius: 9, padding: 9, background: '#fff', cursor: emp ? 'pointer' : 'default' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#2f6bff', flex: 'none' }} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <b>{displayEmp ? employeeFirstName(displayEmp) : (rec?.employeeName || 'Сотрудник не определён')}</b>
-                  {emp && displayEmp && displayEmp.id !== emp.id && <span style={{ fontSize: 11, color: '#667085' }}> (план: {employeeFirstName(emp)})</span>}
-                  <span style={{ display: 'block', fontSize: 11, color: '#667085' }}>
-                    {plan ? `План: ${planText(plan)}` : 'План: —'}{factNames ? ` · Факт: ${factNames}` : hasActual ? ' · Факт: есть' : ' · Факт: нет'}
-                  </span>
-                </span>
-              </button>
-            ))}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {entries.map((entry) => {
+              const planEmp = entry.planEmp
+              const factEmp = entry.factEmp
+              const planName = planEmp ? employeeFirstName(planEmp) : '—'
+              const factName = factEmp ? employeeFirstName(factEmp) : (entry.facts[0]?.employeeName || 'Сотрудник не определён')
+              const salaryName = entry.salaryEmp ? employeeFirstName(entry.salaryEmp) : '—'
+              if (entry.kind === 'replacement') {
+                const pending = entry.approvalStatus !== 'approved'
+                return (
+                  <div key={entry.key} className="ts-day-entry ts-entry-replacement">
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="ts-chip-badge ts-badge-plan">План</span>
+                      <button type="button" className="ts-linkbtn" disabled={!planEmp} onClick={() => { if (planEmp) { onSelectShift(planEmp.id, day); onClose() } }}>
+                        <b>{planName}</b> · {entry.plan ? `${entry.plan.start ?? ''}-${entry.plan.end ?? ''}` : '—'}
+                      </button>
+                      <span style={{ color: '#98a0ac' }}>→</span>
+                      <span className="ts-chip-badge ts-badge-fact">Факт</span>
+                      <b>{factName}</b>
+                    </div>
+                    <div style={{ fontSize: 11, color: '#667085' }}>Зарплата начисляется: <b>{salaryName}</b></div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {pending ? (
+                        <Button size="sm" variant="danger" disabled={locked} onClick={() => void onApproveReplacement?.(entry)}>Утвердить замену</Button>
+                      ) : <span className="ts-approved">✓ Замена утверждена</span>}
+                      <Button size="sm" variant="secondary" disabled={locked} onClick={() => void onOtherLogin?.(entry)}>Считать, что работал {planName} (другой логин)</Button>
+                    </div>
+                  </div>
+                )
+              }
+              if (entry.kind === 'matched' || entry.kind === 'other_login') {
+                return (
+                  <button key={entry.key} type="button" disabled={!planEmp} onClick={() => { if (planEmp) { onSelectShift(planEmp.id, day); onClose() } }} className="ts-day-entry ts-entry-matched">
+                    <span className="ts-chip-dot ts-dot-plan" />
+                    <b>{planName}</b>
+                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''}</span>
+                    <span className="ts-chip-badge ts-badge-matched">{entry.kind === 'other_login' ? 'под другим логином' : 'План = Факт'}</span>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#667085' }}>Зарплата: {salaryName}</span>
+                  </button>
+                )
+              }
+              if (entry.kind === 'plan_only') {
+                return (
+                  <button key={entry.key} type="button" disabled={!planEmp} onClick={() => { if (planEmp) { onSelectShift(planEmp.id, day); onClose() } }} className="ts-day-entry ts-entry-plan">
+                    <span className="ts-chip-dot ts-dot-plan" />
+                    <span className="ts-chip-badge ts-badge-plan">План</span>
+                    <b>{planName}</b>
+                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''}</span>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#b7791f' }}>факта нет</span>
+                  </button>
+                )
+              }
+              const emp = factEmp
+              return (
+                <button key={entry.key} type="button" disabled={!emp || entry.unknown} onClick={() => { if (emp) { onSelectShift(emp.id, day); onClose() } }} className="ts-day-entry ts-entry-fact">
+                  <span className="ts-chip-dot ts-dot-fact" />
+                  <span className="ts-chip-badge ts-badge-fact">Факт</span>
+                  <b>{employeeFirstName(emp)}</b>
+                  <span style={{ color: '#667085', fontSize: 12 }}>{entry.facts[0]?.minutes ? `${Math.round(entry.facts[0].minutes / 6) / 10} ч` : ''}</span>
+                  <span style={{ marginLeft: 'auto', fontSize: 11, color: '#667085' }}>вне графика · зарплата: {salaryName}</span>
+                </button>
+              )
+            })}
             {!entries.length && <div style={{ fontSize: 12, color: '#667085' }}>Смен на этот день пока нет.</div>}
           </div>
           <div style={{ borderTop: '1px solid #e3e5ea', paddingTop: 12 }}>
@@ -95,10 +136,10 @@ export default function DayPanel({
                 </Select>
               </Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Field label="Начало"><Input type="time" value={start} disabled={locked} onChange={(e) => setStart(e.target.value)} /></Field>
-                <Field label="Конец"><Input type="time" value={end} disabled={locked} onChange={(e) => setEnd(e.target.value)} /></Field>
+                <Field label="Начало"><Input type="time" value={start} onChange={(e) => setStart(e.target.value)} disabled={locked} /></Field>
+                <Field label="Конец"><Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={locked} /></Field>
               </div>
-              <Button onClick={() => void add()} loading={adding} disabled={locked || !staffId || !start || !end}>Добавить смену</Button>
+              <Button disabled={locked || !staffId || adding} loading={adding} onClick={() => void add()}>Добавить сотрудника</Button>
             </div>
           </div>
         </div>

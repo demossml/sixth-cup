@@ -14,6 +14,10 @@ export type Actual = {
   overrideReason?: string | null; payrollInclude?: boolean; startedAtText?: string | null; endedAtText?: string | null;
   rawEmployeeUuid?: string | null; rawEmployeeName?: string | null;
 }
+export type ReplacementApproval = {
+  id: number; day: string; planStaffId: number; factEmployeeUuid: string; factEmployeeName: string | null;
+  status: string; reasonCode: string | null; reasonDetail: string | null; approvedBy: string; approvedAt: number;
+}
 export type Recon = {
   staffId: number | null; evotorEmployeeUuid: string | null; employeeName: string; day: string; planStatus: string | null;
   match: string; plannedMinutes: number; rawMinutes: number; actualMinutes: number; overrideMinutes: number;
@@ -33,6 +37,7 @@ export type TSResp = {
   fromSnapshot?: boolean;
   periods?: { half_1: PeriodLite; half_2: PeriodLite; month: PeriodLite };
   templateStatus?: TemplateStatus;
+  replacementApprovals?: ReplacementApproval[];
 }
 export type PeriodLite = { id: number; key: string; kind: string; start: string; end: string; status: string; revision: number; locked: boolean };
 export type TemplateStatus = {

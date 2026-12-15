@@ -1170,3 +1170,80 @@ export function matchDayActual(db: Database.Database, input: { storeUuid: string
   auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: `${input.day}`, action: 'override.match', after: { day: input.day, count: Number(r.changes), sourceRef: input.sourceRef ?? null }, actor: input.by, at: now })
   return { ok: true, reverted: Number(r.changes) }
 }
+
+// ---------- Replacement approvals ----------
+
+export type ReplacementApproval = {
+  id: number
+  day: string
+  planStaffId: number
+  factEmployeeUuid: string
+  factEmployeeName: string | null
+  status: string
+  reasonCode: string | null
+  reasonDetail: string | null
+  approvedBy: string
+  approvedAt: number
+}
+
+export function listReplacementApprovals(db: Database.Database, storeUuid: string, month: string) {
+  const b = monthBounds(month)
+  try {
+    return (db.prepare(`
+      SELECT id, day, plan_staff_id AS planStaffId, fact_employee_uuid AS factEmployeeUuid,
+             fact_employee_name AS factEmployeeName, status, reason_code AS reasonCode,
+             reason_detail AS reasonDetail, approved_by AS approvedBy, approved_at AS approvedAt
+      FROM timesheet_replacement_approvals
+      WHERE store_uuid=? AND day>=? AND day<=?
+      ORDER BY day, id
+    `).all(storeUuid, b.start, b.end) as ReplacementApproval[])
+  } catch {
+    return []
+  }
+}
+
+export function approveReplacement(
+  db: Database.Database,
+  input: {
+    storeUuid: string; day: string; planStaffId: number; factStaffId?: number | null
+    factEmployeeUuid?: string | null; factEmployeeName?: string | null
+    reasonCode?: string | null; reasonDetail?: string | null; by: string; now?: number
+  },
+) {
+  if (!validDay(input.day)) throw bad('day must be YYYY-MM-DD', 400)
+  const plan = activeStoreStaff(db, input.storeUuid, input.planStaffId)
+  assertWritable(db, input.storeUuid, input.day)
+  let factUuid = (input.factEmployeeUuid || '').trim()
+  let factName = input.factEmployeeName?.trim() || null
+  if (input.factStaffId) {
+    const fact = activeStoreStaff(db, input.storeUuid, input.factStaffId)
+    factUuid = employeeIdentity(fact.id, fact.uuid)
+    factName = fact.name
+  }
+  if (!factUuid) throw bad('factEmployeeUuid or factStaffId required', 400)
+  const now = input.now ?? Date.now()
+  db.prepare(`
+    INSERT INTO timesheet_replacement_approvals(
+      store_uuid, day, plan_staff_id, fact_employee_uuid, fact_employee_name, status,
+      reason_code, reason_detail, approved_by, approved_at, created_at, updated_at
+    ) VALUES(?,?,?,?,?, 'approved', ?,?,?,?,?,?)
+    ON CONFLICT(store_uuid, day, plan_staff_id, fact_employee_uuid) DO UPDATE SET
+      fact_employee_name=excluded.fact_employee_name,
+      status='approved',
+      reason_code=excluded.reason_code,
+      reason_detail=excluded.reason_detail,
+      approved_by=excluded.approved_by,
+      approved_at=excluded.approved_at,
+      updated_at=excluded.updated_at
+  `).run(
+    input.storeUuid, input.day, plan.id, factUuid, factName,
+    input.reasonCode ?? 'employee_replacement', input.reasonDetail ?? null,
+    input.by, now, now, now,
+  )
+  auditTimesheet(db, {
+    storeUuid: input.storeUuid, entityType: 'replacement_approval', entityId: `${input.day}|${plan.id}|${factUuid}`,
+    action: 'replacement.approve', after: { day: input.day, planStaffId: plan.id, factEmployeeUuid: factUuid, factEmployeeName: factName },
+    reason: input.reasonDetail ?? input.reasonCode ?? 'employee_replacement', actor: input.by, at: now,
+  })
+  return { ok: true, day: input.day, planStaffId: plan.id, factEmployeeUuid: factUuid, status: 'approved' }
+}
