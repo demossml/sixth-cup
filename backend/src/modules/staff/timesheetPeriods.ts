@@ -212,7 +212,8 @@ export function postPeriod(
   const gross = pt?.grossAmountKop ?? pt?.amountKop ?? null
   const deductions = pt?.deductionsKop ?? 0
   const net = pt?.netAmountKop ?? gross
-  const amount = net
+  // amount_kop сохраняет прежнюю семантику (gross) для совместимости; выплата - net_amount_kop.
+  const amount = gross
   const r = db.prepare(`
     INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, export_path, created_at, created_by, posted_at, gross_amount_kop, deductions_kop, net_amount_kop)
     VALUES(?,?,?,?,?, 'posted', ?,?,?,?,?,?,?,?)
@@ -221,7 +222,7 @@ export function postPeriod(
   db.prepare(`UPDATE timesheet_periods SET status='posted', posted_at=?, posted_by=?, updated_at=? WHERE id=?`).run(now, input.actor, now, period.id)
   auditTimesheet(db, {
     storeUuid: period.store_uuid, periodKey: period.period_key, entityType: 'posting', entityId: postingId,
-    action: 'period.post', before: { status: period.status }, after: { status: 'posted', postingId, format, amountKop: amount },
+    action: 'period.post', before: { status: period.status }, after: { status: 'posted', postingId, format, amountKop: amount, netAmountKop: net, deductionsKop: deductions },
     actor: input.actor, actorRole: input.actorRole ?? null, revision: period.revision, at: now,
   })
   return {

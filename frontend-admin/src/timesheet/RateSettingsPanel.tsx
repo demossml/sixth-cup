@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { Button, Card, Field, Input } from '../ui/kit'
 import RateChangeDialog, { type RateEmployee } from './RateChangeDialog'
@@ -10,14 +10,18 @@ export default function RateSettingsPanel({ storeUuid, employees, defaultRateKop
   const [history, setHistory] = useState<RateEmployee | null>(null)
   const [defaultRub, setDefaultRub] = useState(defaultRateKop ? String(defaultRateKop / 100) : '')
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { setDefaultRub(defaultRateKop ? String(defaultRateKop / 100) : '') }, [defaultRateKop])
   const fmt = (k: number | null | undefined) => k == null ? '—' : (k / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₽/час'
   const saveDefault = async () => {
-    setBusy(true)
+    setBusy(true); setError('')
     try {
       const v = defaultRub.trim() ? Math.round(Number(defaultRub.replace(',', '.')) * 100) : null
-      await api('/pay-settings/default-rate', { method: 'PUT', body: JSON.stringify({ storeUuid, defaultHourlyRateKop: v }) })
+      if (v != null && (!Number.isFinite(v) || v <= 0)) throw new Error('Ставка должна быть положительным числом')
+      await api('/pay-settings/default-rate', { method: 'PUT', body: { storeUuid, defaultHourlyRateKop: v } })
       onReload()
-    } finally { setBusy(false) }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Не удалось сохранить ставку') }
+    finally { setBusy(false) }
   }
   return (
     <div className="grid gap-4">
@@ -27,6 +31,7 @@ export default function RateSettingsPanel({ storeUuid, employees, defaultRateKop
             <Input value={defaultRub} onChange={(e) => setDefaultRub(e.target.value)} disabled={!canWrite} placeholder="например 300" />
           </Field>
           {canWrite && <Button variant="secondary" loading={busy} onClick={() => void saveDefault()}>Сохранить подсказку</Button>}
+          {error && <div className="text-xs text-bad">{error}</div>}
         </div>
       </Card>
       <Card pad={false}>

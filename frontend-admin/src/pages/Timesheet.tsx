@@ -65,8 +65,12 @@ export default function Timesheet() {
   const resyncDirectory = async () => {
     setBusy('sync')
     try {
-      await api('/evotor/sync-directory', { method: 'POST', body: '{}' })
-      push('Синхронизация с Эвотор завершена')
+      const r = await api<{ ok?: boolean; errors?: string[] }>('/evotor/sync-directory', { method: 'POST' })
+      if (r.ok === false) {
+        push(`Синхронизация завершилась с ошибками: ${(r.errors ?? []).slice(0, 2).join('; ') || 'проверьте токен Эвотора'}`, 'bad')
+      } else {
+        push('Синхронизация с Эвотор завершена')
+      }
       await new Promise((r) => setTimeout(r, 300))
       reloadAll()
     } catch (e) {

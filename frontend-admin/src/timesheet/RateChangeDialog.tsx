@@ -15,7 +15,7 @@ type Preview = {
   newRate: { hourlyRateKop: number }
   summary: { oldGrossKop: number; newGrossKop: number; deltaKop: number | null }
   affectedPeriods: Array<{ periodKey: string; status: string; from: string; to: string; amountDeltaKop: number }>
-  days: Array<{ day: string; minutes: number; oldRateKop: number | null; newRateKop: number | null; deltaKop: number | null }>
+  days: Array<{ day: string; minutes: number; basis?: string; oldRateKop: number | null; newRateKop: number | null; deltaKop: number | null }>
 }
 
 export default function RateChangeDialog({ open, storeUuid, employee, defaultRateKop, today, onClose, onSaved }: {
@@ -38,6 +38,10 @@ export default function RateChangeDialog({ open, storeUuid, employee, defaultRat
     setEffectiveDate(today)
     setMode('from_date'); setReason(''); setConfirm(false); setPreview(null); setError('')
   }, [open, employee, defaultRateKop, today])
+  useEffect(() => {
+    // Любое изменение входных данных делает старый preview/подтверждение недействительным.
+    setPreview(null); setConfirm(false); setError('')
+  }, [rateRub, effectiveDate, mode, employee?.staffId])
 
   const kopecks = Math.round(Number(rateRub.replace(',', '.')) * 100)
   useEffect(() => {
@@ -46,7 +50,7 @@ export default function RateChangeDialog({ open, storeUuid, employee, defaultRat
     const timer = setTimeout(() => {
       api<Preview>('/pay-rates/preview-change', {
         method: 'POST',
-        body: JSON.stringify({ storeUuid, staffId: employee.staffId, hourlyRateKop: kopecks, effectiveDate, mode }),
+        body: { storeUuid, staffId: employee.staffId, hourlyRateKop: kopecks, effectiveDate, mode },
       }).then((p) => { if (alive) { setPreview(p); setError('') } })
         .catch((e: unknown) => { if (alive) { setPreview(null); setError(e instanceof Error ? e.message : 'Не удалось рассчитать изменение') } })
     }, 200)
@@ -59,7 +63,7 @@ export default function RateChangeDialog({ open, storeUuid, employee, defaultRat
     try {
       await api(`/staff/${employee.staffId}/pay-rate`, {
         method: 'PUT',
-        body: JSON.stringify({ storeUuid, hourlyRateKop: kopecks, effectiveDate, mode, confirm, reason }),
+        body: { storeUuid, hourlyRateKop: kopecks, effectiveDate, mode, confirm, reason },
       })
       onSaved(); onClose()
     } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Не удалось сохранить ставку') }
@@ -103,7 +107,7 @@ export default function RateChangeDialog({ open, storeUuid, employee, defaultRat
             {preview.warnings.length > 0 && <div className="mt-2 text-warn">{preview.warnings.map((w) => <div key={w}>• {w}</div>)}</div>}
             <div className="mt-2">Было: {fmt(preview.summary.oldGrossKop)} · Станет: {fmt(preview.summary.newGrossKop)} · Δ: {fmt(preview.summary.deltaKop)}</div>
             {preview.affectedPeriods.length > 0 && <div className="mt-1 text-xs">Периоды: {preview.affectedPeriods.map((p) => `${p.periodKey} (${p.status})`).join(', ')}</div>}
-            {preview.days.length > 0 && <div className="mt-2 max-h-40 overflow-auto text-xs">{preview.days.slice(0, 20).map((d) => <div key={d.day}>{d.day}: {fmt(d.oldRateKop)} → {fmt(d.newRateKop)} · Δ {fmt(d.deltaKop)}</div>)}</div>}
+            {preview.days.length > 0 && <div className="mt-2 max-h-40 overflow-auto text-xs">{preview.days.slice(0, 20).map((d) => <div key={d.day}>{d.day}: {fmt(d.oldRateKop)} → {fmt(d.newRateKop)} · Δ {fmt(d.deltaKop)}{d.basis === 'planned' ? ' (план)' : ''}</div>)}</div>}
             {preview.requiresConfirmation && (
               <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /><span>Понимаю, что будут пересчитаны открытые дни периода</span></label>
             )}

@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS timesheet_period_alerts (
 
 -- Migrate legacy payroll_periods rows (if any) to the new canonical table.
 INSERT OR IGNORE INTO timesheet_periods(store_uuid, period_key, kind, period_start, period_end, status, revision, created_at, updated_at)
-SELECT store_uuid, period_key,
+SELECT store_uuid,
+  CASE WHEN period_key LIKE '%-all' THEN substr(period_key, 1, 7) ELSE period_key END,
   CASE WHEN period_key LIKE '%-1' THEN 'half_1' WHEN period_key LIKE '%-2' THEN 'half_2' ELSE 'month' END,
   period_start, period_end,
   CASE WHEN status = 'approved' THEN 'closed' ELSE 'draft' END,

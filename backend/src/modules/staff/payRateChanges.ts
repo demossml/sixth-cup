@@ -2,7 +2,7 @@
 import type Database from 'better-sqlite3'
 import { bad } from '../../lib/errors'
 import { addDays } from '../admin/analyticsV2/time'
-import { buildTimesheet, validDay, validMonth } from './timesheet'
+import { buildTimesheet, parseHM, validDay, validMonth } from './timesheet'
 import { findLockingPeriod, periodBoundsFor, periodKindFromPayroll, ensurePeriodRow } from './timesheetLocks'
 import { auditTimesheet } from './timesheetAudit'
 import { listPayRates } from './payroll'
@@ -170,20 +170,33 @@ export function previewPayRateChange(db: Database.Database, input: {
   let oldGross = 0
   let newGross = 0
   let hasAmount = true
-  const days: Array<{ day: string; minutes: number; oldRateKop: number | null; newRateKop: number | null; oldAmountKop: number | null; newAmountKop: number | null; deltaKop: number | null; warnings: string[] }> = []
+  const days: Array<{ day: string; minutes: number; basis: 'actual' | 'planned'; oldRateKop: number | null; newRateKop: number | null; oldAmountKop: number | null; newAmountKop: number | null; deltaKop: number | null; warnings: string[] }> = []
   const affectedMap = new Map<string, { periodKey: string; status: string; from: string; to: string; amountDeltaKop: number }>()
   const identity = s.uuid || `staff:${s.id}`
   for (const month of [...months].sort()) {
     if (!validMonth(month)) continue
     let ts: ReturnType<typeof buildTimesheet>
     try { ts = buildTimesheet(db, { storeUuid: input.storeUuid, month }) } catch { continue }
-    const byDay = new Map<string, number>()
+    const byDay = new Map<string, { minutes: number; basis: 'actual' | 'planned' }>()
     for (const a of ts.actual) {
       if (a.employeeUuid !== identity || a.payrollInclude === false) continue
       if (a.day < effectiveFrom) continue
-      byDay.set(a.day, (byDay.get(a.day) ?? 0) + (a.minutes || 0))
+      const cur = byDay.get(a.day)
+      byDay.set(a.day, { minutes: (cur?.minutes ?? 0) + (a.minutes || 0), basis: 'actual' })
     }
-    for (const [day, minutes] of byDay) {
+    // Future/empty days: preview should also show planned impact, clearly marked as basis=planned.
+    for (const p of ts.planned) {
+      if (p.staffId !== s.id) continue
+      if (!(p.status === 'work' || p.status === 'approved')) continue
+      if (p.day < effectiveFrom) continue
+      if (byDay.get(p.day)?.basis === 'actual') continue
+      const a = parseHM(p.start), b = parseHM(p.end)
+      if (a == null || b == null || b <= a) continue
+      const cur = byDay.get(p.day)
+      byDay.set(p.day, { minutes: (cur?.minutes ?? 0) + (b - a), basis: 'planned' })
+    }
+    for (const [day, info] of byDay) {
+      const minutes = info.minutes
       if (minutes <= 0) continue
       const oldRate = rateAt(normalizeTimeline(sortedExisting.map((r) => ({ from: r.from, to: r.to, rate: r.rate }))), day)
       const newRate = rateAt(simulated, day)
@@ -193,7 +206,10 @@ export function previewPayRateChange(db: Database.Database, input: {
       const delta = oldAmt != null && newAmt != null ? newAmt - oldAmt : null
       if (oldAmt != null) oldGross += oldAmt
       if (newAmt != null) newGross += newAmt
-      days.push({ day, minutes, oldRateKop: oldRate, newRateKop: newRate, oldAmountKop: oldAmt, newAmountKop: newAmt, deltaKop: delta, warnings: oldRate == null || newRate == null ? ['rate_missing'] : [] })
+      const dayWarnings: string[] = []
+      if (oldRate == null || newRate == null) dayWarnings.push('rate_missing')
+      if (info.basis === 'planned') dayWarnings.push('planned_only')
+      days.push({ day, minutes, basis: info.basis, oldRateKop: oldRate, newRateKop: newRate, oldAmountKop: oldAmt, newAmountKop: newAmt, deltaKop: delta, warnings: dayWarnings })
       const periods = db.prepare(`SELECT period_key,status,kind,period_start,period_end FROM timesheet_periods WHERE store_uuid=? AND period_start<=? AND period_end>=? ORDER BY CASE kind WHEN 'month' THEN 1 WHEN 'half_1' THEN 2 ELSE 3 END`).all(input.storeUuid, day, day) as Array<{ period_key: string; status: string; kind: string; period_start: string; period_end: string }>
       const chosen = periods.find((p) => p.kind !== 'month' && p.status !== 'closed' && p.status !== 'posted') ?? periods.find((p) => p.status !== 'closed' && p.status !== 'posted') ?? periods[0]
       if (chosen) {
@@ -207,7 +223,7 @@ export function previewPayRateChange(db: Database.Database, input: {
   const warnings: string[] = []
   if (sortedExisting.some((r) => r.from === effectiveFrom)) warnings.push('rate_replaced_at_same_date')
   if (future) warnings.push(`next_rate_from:${future.from}`)
-  if (!days.some((d) => d.minutes > 0)) warnings.push('no_actual_minutes_for_impact')
+  if (!days.some((d) => d.minutes > 0)) warnings.push('no_hours_for_impact')
   return {
     ok: true,
     allowed: blockers.length === 0,

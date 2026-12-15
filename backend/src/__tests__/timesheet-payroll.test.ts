@@ -62,7 +62,10 @@ describe('timesheet plan/fact, override and payroll', () => {
     expect(row.amountKop).toBe(240000)
     expect(row.warnings).not.toContain('Ставка не задана')
 
-    expect((await admin('POST', '/payroll/approve', { storeUuid: STORE, month: '2026-12', period: '1' })).status).toBe(200)
+    const pre = await admin('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
+    const accepted = (pre.body.warnings ?? []).map((w: any) => w.key)
+    expect((await admin('POST', '/payroll/approve', { storeUuid: STORE, month: '2026-12', period: '1' })).status).toBe(accepted.length ? 409 : 200)
+    if (accepted.length) expect((await admin('POST', '/payroll/approve', { storeUuid: STORE, month: '2026-12', period: '1', acceptWarnings: accepted })).status).toBe(200)
     const locked = await admin('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: 1, day: '2026-12-02', status: 'work', start: '09:00', end: '18:00' }] })
     expect(locked.status).toBe(423)
   })

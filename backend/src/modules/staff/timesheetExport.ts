@@ -147,7 +147,7 @@ export function buildTimesheetExport(
     ...rowsFromReconciliation(ts),
   ]), 'План-факт')
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-    ['Сотрудник', 'План мин', 'Факт Эвотор мин', 'Корректировка мин', 'В расчёте мин', 'Ставка коп/час', 'Сумма коп', 'Предупреждения'],
+    ['Сотрудник', 'План мин', 'Факт Эвотор мин', 'Корректировка мин', 'В расчёте мин', 'Ставка коп/час', 'Начислено коп', 'Удержания коп', 'К выплате коп', 'Предупреждения'],
     ...payrollRows(payload.payroll ?? {}),
   ]), 'Зарплата')
   const payRows = Array.isArray(payload.payroll?.rows) ? payload.payroll.rows : []

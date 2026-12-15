@@ -254,8 +254,13 @@ export async function ensureEvotorDirectoryFresh(
   const maxAge = opts.maxAgeMs ?? 5 * 60 * 1000
   if (!opts.force) {
     const state = getDirectorySyncState(db)
-    // Re-sync immediately if never synced or employees were never loaded.
-    if (state.lastSyncedAt && state.ok && Date.now() - state.lastSyncedAt < maxAge && state.employees > 0) return null
+    if (state.lastSyncedAt) {
+      const age = Date.now() - state.lastSyncedAt
+      // If employees are already loaded, a partial sub-request error must not cause resync on every admin click.
+      // If nothing loaded yet, retry with a short backoff instead of hammering Evotor on every request.
+      const ttl = state.ok ? maxAge : state.employees > 0 ? maxAge : 30_000
+      if (age < ttl) return null
+    }
   }
   if (directorySyncInflight) return directorySyncInflight
   const tokens = listActivePlainTokens(db)

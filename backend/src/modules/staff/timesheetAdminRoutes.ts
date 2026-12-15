@@ -299,30 +299,31 @@ export const staffTimesheetAdminRoutes = new Hono()
     return c.json({ ok: true, ...data })
   })
   .post('/payroll/approve',
-    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'), acceptWarnings: z.array(z.string()).optional() })),
-    (c) => {
-      const p = c.req.valid('json')
-      const kind = periodKindFromPayroll(p.period)
-      const period = ensurePeriodRow(db, p.storeUuid, p.month, kind)
-      const pf = preflightPeriod(db, period)
-      const accepted = p.acceptWarnings ?? pf.warnings.map((w) => w.key)
-      return c.json({ ...closePeriod(db, { storeUuid: p.storeUuid, month: p.month, kind, actor: roleOf(c), actorRole: roleOf(c), acceptWarnings: accepted }) })
-    })
-  .post('/payroll/reopen',
     zValidator('json', z.object({
-      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'),
-      reason: z.string().min(10).optional(), confirmation: z.string().optional(), reopenSecret: z.string().optional(),
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      period: z.enum(['1', '2', 'all']).default('1'), acceptWarnings: z.array(z.string()).optional(),
     })),
     (c) => {
       const p = c.req.valid('json')
       const kind = periodKindFromPayroll(p.period)
-      const period = ensurePeriodRow(db, p.storeUuid, p.month, kind)
-      if (db.prepare(`SELECT status FROM timesheet_periods WHERE id=?`).get(period.id) && !['closed','posted'].includes(period.status)) {
-        db.prepare(`UPDATE timesheet_periods SET status='closed', closed_at=COALESCE(closed_at,?), closed_by=COALESCE(closed_by,?) WHERE id=?`).run(Date.now(), roleOf(c), period.id)
-      }
+      return c.json({ ...closePeriod(db, {
+        storeUuid: p.storeUuid, month: p.month, kind, actor: roleOf(c), actorRole: roleOf(c), acceptWarnings: p.acceptWarnings,
+      }) })
+    })
+  .post('/payroll/reopen',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'),
+      reason: z.string().min(10), confirmation: z.string().min(1), reopenSecret: z.string().optional(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      const kind = periodKindFromPayroll(p.period)
+      const key = periodBoundsFor(p.month, kind).key
+      const row = db.prepare(`SELECT id FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(p.storeUuid, key) as { id: number } | undefined
+      if (!row) throw bad(`period_not_found:${key}`, 404)
       return c.json({ ...reopenPeriod(db, {
-        periodId: period.id, reason: p.reason ?? 'reopen payroll period', confirmation: p.confirmation ?? 'ЗАКРЫТЬ',
-        reopenSecret: p.reopenSecret, actor: roleOf(c), actorRole: roleOf(c),
+        periodId: row.id, reason: p.reason, confirmation: p.confirmation, reopenSecret: p.reopenSecret,
+        actor: roleOf(c), actorRole: roleOf(c),
       }) })
     })
 

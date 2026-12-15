@@ -31,7 +31,7 @@ export default function DeductionsPanel({ storeUuid, month, employees, canWrite,
     try {
       const r = await api<{ deduction?: { warnings?: string[] } }>('/timesheet/deductions', {
         method: 'POST',
-        body: JSON.stringify({ storeUuid, staffId: Number(staffId), amountKopecks: amountKop, kind, reason, basisDoc: basisDoc || null, businessDate, targetPeriodKey }),
+        body: { storeUuid, staffId: Number(staffId), amountKopecks: amountKop, kind, reason, basisDoc: basisDoc || null, businessDate, targetPeriodKey },
       })
       setWarnings(r.deduction?.warnings ?? [])
       setAmount(''); setReason(''); setBasisDoc(''); list.reload(); onChanged()
@@ -42,7 +42,7 @@ export default function DeductionsPanel({ storeUuid, month, employees, canWrite,
     const r = window.prompt('Причина отмены взыскания')
     if (!r || r.trim().length < 3) return
     setBusy(true); setError('')
-    try { await api(`/timesheet/deductions/${d.id}/cancel`, { method: 'POST', body: JSON.stringify({ storeUuid, reason: r.trim() }) }); list.reload(); onChanged() }
+    try { await api(`/timesheet/deductions/${d.id}/cancel`, { method: 'POST', body: { storeUuid, reason: r.trim() } }); list.reload(); onChanged() }
     catch (e: unknown) { setError(e instanceof Error ? e.message : 'Не удалось отменить') }
     finally { setBusy(false) }
   }
