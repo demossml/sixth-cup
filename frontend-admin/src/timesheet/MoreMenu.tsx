@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Button } from '../ui/kit'
 
 export default function MoreMenu({
@@ -15,6 +16,14 @@ export default function MoreMenu({
   onClearPlan: () => void
   onSettings: () => void
 }) {
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => { if (!(e.target as HTMLElement | null)?.closest('.ts-morewrap')) onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open, onClose])
   if (!open) return null
   const act = (fn: () => void) => () => { onClose(); fn() }
   return (

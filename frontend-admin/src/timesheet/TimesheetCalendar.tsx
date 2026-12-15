@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Actual, Employee, Plan, Recon, TSResp } from './types'
 import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, actualsForCell, employeeFirstName, employeeForActual, employeeIdentity, planText } from './types'
 import { dowMon, monthGrid } from './calendarOps'
@@ -42,6 +42,13 @@ export default function TimesheetCalendar({
   onDragMove: (staffId: number, fromDay: string, toDay: string) => void;
 }) {
   const cells = useMemo(() => monthGrid(month), [month])
+  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 760px)')
+    const fn = () => setMobile(mq.matches)
+    mq.addEventListener('change', fn)
+    return () => mq.removeEventListener('change', fn)
+  }, [])
   const planMap = useMemo(() => new Map(ts.planned.map((p) => [`${p.staffId}|${p.day}`, p])), [ts.planned])
   const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
   const today = new Date()
@@ -92,6 +99,34 @@ export default function TimesheetCalendar({
     })
   }
 
+  if (mobile) {
+    return (
+      <div className="ts-agenda">
+        {cells.filter((c) => c.date && !c.other).map((cell) => {
+          const day = cell.date as string
+          const entries = entriesFor(day)
+          const dayLocked = locked || lockedDays.includes(day)
+          return (
+            <button key={day} type="button" className="ts-agenda-day" onClick={() => onOpenDay(day)} disabled={!day}>
+              <div className="ts-agenda-date"><b>{cell.day}</b><span>{DAY_NAMES[cell.dow]}</span><span className="ts-agenda-more">Открыть день</span></div>
+              <div className="ts-agenda-list">
+                {entries.slice(0, 4).map(({ emp, displayEmp, plan, mm, cellActual, unknown }) => (
+                  <div key={`${unknown ? 'u' : 'e'}-${emp.id}`} className="ts-agenda-row">
+                    <span className="dot" style={{ background: employeeColor(displayEmp, ts.employees) }} />
+                    <b>{firstName(displayEmp)}</b>
+                    <span>{compactTime(plan) || cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || '—'}</span>
+                    {mm ? <span className="ts-agenda-warn">{MATCH_LABEL[mm] ?? mm}</span> : null}
+                  </div>
+                ))}
+                {entries.length > 4 && <div className="ts-agenda-more">+ Ещё {entries.length - 4}</div>}
+                {!entries.length && <div className="ts-agenda-empty">{dayLocked ? 'День закрыт' : 'Нет смен'}</div>}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
   return (
     <div className="ts-calwrap">
       <div className="ts-cal">

@@ -2,14 +2,16 @@ import { Badge, Button, Drawer } from '../ui/kit'
 import type { PeriodLite } from './types'
 
 export default function PeriodPanel({
-  open, periods, canPost, canReopen, onClose, onClosePeriod, onPost, onReopen, onExport,
+  open, periods, canWrite, canPost, canReopen, onClose, onClosePeriod, onCloseMonthUnchanged, onPost, onReopen, onExport,
 }: {
   open: boolean
   periods: { half_1: PeriodLite; half_2: PeriodLite; month: PeriodLite } | undefined
+  canWrite: boolean
   canPost: boolean
   canReopen: boolean
   onClose: () => void
   onClosePeriod: (kind: 'half_1' | 'half_2' | 'month') => void
+  onCloseMonthUnchanged: () => void
   onPost: (period: PeriodLite) => void
   onReopen: (period: PeriodLite) => void
   onExport: (period: PeriodLite) => void
@@ -33,10 +35,12 @@ export default function PeriodPanel({
                 <Badge tone={tone(p.status)}>{stLabel(p.status)}</Badge>
                 <span style={{ fontSize: 11, color: '#667085' }}>{p.start} – {p.end}{p.revision ? ` · р.${p.revision}` : ''}</span>
                 <div style={{ flex: 1 }} />
-                {p.status === 'draft' || p.status === 'reopened' ? (
-                  <Button size="sm" variant="secondary" onClick={() => { onClose(); onClosePeriod(k) }}>Закрыть…</Button>
+                {canWrite && (p.status === 'draft' || p.status === 'reopened') ? (
+                  k === 'month' && ['closed', 'posted'].includes(periods.half_1.status) && ['closed', 'posted'].includes(periods.half_2.status)
+                    ? <Button size="sm" variant="secondary" onClick={() => { onClose(); onCloseMonthUnchanged() }}>Закрыть месяц без изменений</Button>
+                    : <Button size="sm" variant="secondary" onClick={() => { onClose(); onClosePeriod(k) }}>Закрыть…</Button>
                 ) : null}
-                {canPost && p.status === 'closed' ? <Button size="sm" onClick={() => { onClose(); onPost(p) }}>Провести</Button> : null}
+                {canPost && p.status === 'closed' ? <Button size="sm" onClick={() => { onClose(); onPost(p) }}>{k === 'month' ? 'Провести итог' : 'Провести выплату'}</Button> : null}
                 {locked ? <Button size="sm" variant="secondary" onClick={() => { onClose(); onExport(p) }}>Экспорт</Button> : null}
                 {locked && canReopen ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button> : null}
               </div>

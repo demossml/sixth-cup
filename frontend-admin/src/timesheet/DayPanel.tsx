@@ -4,12 +4,13 @@ import type { TSResp } from './types'
 import { actualsForCell, employeeFirstName, employeeForActual, planText, templateHoursForDay } from './types'
 
 export default function DayPanel({
-  open, day, ts, locked, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
+  open, day, ts, locked, canDelete = false, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
 }: {
   open: boolean
   day: string
   ts: TSResp | null
   locked: boolean
+  canDelete?: boolean
   busy?: string
   onClose: () => void
   onSelectShift: (staffId: number, day: string) => void
@@ -66,7 +67,7 @@ export default function DayPanel({
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button size="sm" variant="secondary" disabled={locked} onClick={onDayOverride}>Изменить день для всех…</Button>
-            <Button size="sm" variant="ghost" disabled={locked || busy === 'delete'} onClick={onClearDay}>Очистить день</Button>
+            <Button size="sm" variant="ghost" disabled={!canDelete || busy === 'delete'} onClick={onClearDay}>Очистить план дня</Button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {entries.map(({ emp, displayEmp, plan, rec, factNames, hasActual }, idx) => (

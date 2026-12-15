@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, download } from '../api/client'
 import { useApi } from '../api/useApi'
@@ -16,8 +16,9 @@ import DayPanel from '../timesheet/DayPanel'
 import PeriodPanel from '../timesheet/PeriodPanel'
 import ClearPlanDialog from '../timesheet/ClearPlanDialog'
 import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
+import ConfirmDialog from '../timesheet/ConfirmDialog'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
-import type { Me, Override, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
+import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
 import { matchTone } from '../timesheet/types'
 import '../timesheet/timesheet.css'
 
@@ -53,12 +54,15 @@ export default function Timesheet() {
   const [clearOpen, setClearOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [gridResetKey, setGridResetKey] = useState(0)
+  type ConfirmRequest = { title: string; text: string; confirmLabel?: string; danger?: boolean; reasonRequired?: boolean; reasonLabel?: string; reasonPlaceholder?: string; onConfirm: (reason: string) => void | Promise<void> }
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null)
+  const confirmResolveRef = useRef<((ok: boolean) => void) | null>(null)
 
   useEffect(() => { if (!storeUuid && storeList.length) setStoreUuid(storeList[0].uuid) }, [storeList, storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_store', storeUuid) } catch { /* */ } }, [storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_month', month) } catch { /* */ } }, [month])
   useEffect(() => { try { localStorage.setItem('ts_view', view) } catch { /* */ } }, [view])
-  useEffect(() => { setSelected(null); setDrawerOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
+  useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setGridResetKey((k) => k + 1) }, [storeUuid, month])
 
   const q = storeUuid ? `storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : ''
   const ts = useApi<TSResp>(storeUuid ? `/timesheet?${q}` : null)
@@ -91,6 +95,10 @@ export default function Timesheet() {
   const activeOverrides = overrides.filter((o) => o.status === 'active')
 
   const reloadAll = (resetGrid = false) => { ts.reload(); templates.reload(); overridesApi.reload(); periodsApi.reload(); if (resetGrid) setGridResetKey((k) => k + 1) }
+  const askConfirm = (req: ConfirmRequest): Promise<boolean> => new Promise((resolve) => {
+    confirmResolveRef.current = resolve
+    setConfirmRequest({ ...req, onConfirm: async (reason: string) => { await req.onConfirm(reason); resolve(true) } })
+  })
   const resyncDirectory = async () => {
     setBusy('sync')
     try {
@@ -137,77 +145,88 @@ export default function Timesheet() {
   }
   const deleteDay = async () => {
     if (!storeUuid || !dayPanelDay || !canWrite) return
-    let reason: string | null = null
-    if (locked || lockedDays.includes(dayPanelDay)) {
-      reason = window.prompt('День закрыт или проведён. Укажите причину удаления плана:')
-      if (!reason || !reason.trim()) return
-    }
-    if (!window.confirm(`Очистить план за ${dayPanelDay} у всех сотрудников?`)) return
-    setBusy('delete')
-    try {
-      await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'day', day: dayPanelDay, reason } })
-      push('План дня очищен'); setDayPanelDay(null); reloadAll(true)
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad') } finally { setBusy('') }
+    const needsReason = locked || lockedDays.includes(dayPanelDay)
+    const day = dayPanelDay
+    await askConfirm({
+      title: `Очистить план дня ${day}?`,
+      text: 'Будут удалены плановые смены всех сотрудников за этот день. Факт Эвотора и корректировки не удаляются.' + (needsReason ? ' День закрыт/проведён — нужна причина.' : ''),
+      confirmLabel: 'Очистить план дня', danger: true, reasonRequired: needsReason, reasonLabel: 'Причина удаления',
+      onConfirm: async (reason) => {
+        setBusy('delete')
+        try {
+          await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'day', day, reason: reason || null } })
+          push('План дня очищен'); setDayPanelDay(null); reloadAll(true)
+        } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
   }
   const exportPeriodById = (id: number, key: string) => {
     void download(`/timesheet/periods/${id}/export?format=xlsx`, `timesheet-${storeUuid}-${key}.xlsx`)
   }
   const deleteSelectedPlan = async () => {
     if (!selected || !storeUuid) return
-    let reason: string | null = null
-    if (selectedLocked) {
-      reason = window.prompt('День закрыт или проведён. Укажите причину удаления плана:')
-      if (!reason || !reason.trim()) return
-    }
-    setBusy('delete')
-    try {
-      await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: selected.staffId, day: selected.day, reason } })
-      push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll(true)
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad') } finally { setBusy('') }
+    const target = selected
+    await askConfirm({
+      title: `Удалить план ${target.day}?`,
+      text: 'Будет удалена плановая смена. Факт Эвотора и корректировки не удаляются.' + (selectedLocked ? ' День закрыт/проведён — нужна причина.' : ''),
+      confirmLabel: 'Удалить смену', danger: true, reasonRequired: selectedLocked, reasonLabel: 'Причина удаления',
+      onConfirm: async (reason) => {
+        setBusy('delete')
+        try {
+          await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: target.staffId, day: target.day, reason: reason || null } })
+          push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll(true)
+        } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
   }
 
   const deleteCells = async (cells: Array<{ staffId: number; day: string }>): Promise<boolean> => {
     if (!storeUuid || !cells.length) return false
-    let reason: string | null = null
-    if (cells.some((c) => locked || lockedDays.includes(c.day))) {
-      reason = window.prompt('Среди выбранных дней есть закрытые/проведённые. Укажите причину удаления плана:')
-      if (!reason || !reason.trim()) return false
-    }
-    setBusy('delete')
-    try {
-      for (const c of cells) {
-        await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: c.staffId, day: c.day, reason } })
-      }
-      push(`Удалено дней плана: ${cells.length}`)
-      reloadAll(true)
-      return true
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); return false } finally { setBusy('') }
+    const needsReason = cells.some((c) => locked || lockedDays.includes(c.day))
+    const ok = await askConfirm({
+      title: `Удалить план: ${cells.length} дн.?`,
+      text: `Будет удалён выбранный план (${cells.length} ячеек). Факт Эвотора и корректировки не удаляются.${needsReason ? ' Среди дней есть закрытые/проведённые — нужна причина.' : ''}`,
+      confirmLabel: 'Удалить план', danger: true, reasonRequired: needsReason, reasonLabel: 'Причина удаления',
+      onConfirm: async (reason) => {
+        setBusy('delete')
+        try {
+          for (const c of cells) {
+            await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: c.staffId, day: c.day, reason: reason || null } })
+          }
+          push(`Удалено дней плана: ${cells.length}`)
+          reloadAll(true)
+        } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
+    return ok
   }
 
   const resetMonth = async () => {
     if (!storeUuid || !canWrite || busy) return
     if (period?.status === 'posted') { push('Месяц проведён — очистка недоступна', 'bad'); return }
-    let reason: string | null = null
-    if (period?.status === 'closed') {
-      reason = window.prompt('Месяц закрыт. Укажите причину очистки плана:')
-      if (!reason || !reason.trim()) return
-    }
-    if (!window.confirm(`Очистить весь план за ${month} и заново загрузить данные из Эвотора? План и ручные корректировки факта будут удалены.`)) return
-    setBusy('reset')
-    try {
-      const r = await api<{ deleted: number; overridesCleared: number; job: { id: number; status: string; errorText?: string | null } }>('/timesheet/month/reset', {
-        method: 'POST', body: { storeUuid, month, reason },
-      })
-      let job: { id: number; status: string; errorText?: string | null } = r.job
-      const deadline = Date.now() + 10 * 60_000
-      while (job && ['queued', 'running'].includes(job.status) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 1200))
-        job = (await api<{ job: { id: number; status: string; errorText?: string | null } }>(`/timesheet/history/jobs/${job.id}`)).job
-      }
-      reloadAll(true)
-      if (job?.status === 'failed') push(job.errorText || 'План очищен, но загрузка данных Эвотора не удалась', 'bad')
-      else push(`Месяц очищен: план ${r.deleted}, корректировок ${r.overridesCleared}; данные Эвотора загружены`)
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка очистки месяца', 'bad') } finally { setBusy('') }
+    await askConfirm({
+      title: `Очистить месяц ${month}?`,
+      text: 'Будут удалены весь план месяца и ручные корректировки факта. Затем данные Эвотора за этот месяц загрузятся заново.',
+      confirmLabel: 'Очистить месяц', danger: true,
+      reasonRequired: period?.status === 'closed', reasonLabel: 'Причина очистки закрытого месяца',
+      onConfirm: async (reason) => {
+        setBusy('reset')
+        try {
+          const r = await api<{ deleted: number; overridesCleared: number; job: { id: number; status: string; errorText?: string | null } }>('/timesheet/month/reset', {
+            method: 'POST', body: { storeUuid, month, reason: reason || null },
+          })
+          let job: { id: number; status: string; errorText?: string | null } = r.job
+          const deadline = Date.now() + 10 * 60_000
+          while (job && ['queued', 'running'].includes(job.status) && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 1200))
+            job = (await api<{ job: { id: number; status: string; errorText?: string | null } }>(`/timesheet/history/jobs/${job.id}`)).job
+          }
+          reloadAll(true)
+          if (job?.status === 'failed') push(job.errorText || 'План очищен, но загрузка данных Эвотора не удалась', 'bad')
+          else push(`Месяц очищен: план ${r.deleted}, корректировок ${r.overridesCleared}; данные Эвотора загружены`)
+        } catch (e) { push(e instanceof Error ? e.message : 'Ошибка очистки месяца', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
   }
 
   const dragMove = async (staffId: number, fromDay: string, toDay: string) => {
@@ -262,12 +281,7 @@ export default function Timesheet() {
       reloadAll(true)
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
-  const postPeriod = async () => {
-    if (!period) return
-    setBusy('post')
-    try { await api(`/timesheet/periods/${period.id}/post`, { method: 'POST', body: { format: 'xlsx' } }); push('Проводка создана'); reloadAll() }
-    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
-  }
+
   const exportPeriod = (format: 'csv' | 'xlsx' | 't13' | 'json') => {
     if (!storeUuid) return
     if (period && (period.status === 'closed' || period.status === 'posted')) {
@@ -279,17 +293,40 @@ export default function Timesheet() {
     }
   }
 
-  const postById = async (id: number) => {
-    setBusy('post')
-    try { await api(`/timesheet/periods/${id}/post`, { method: 'POST', body: { format: 'xlsx' } }); push('Проводка создана'); reloadAll() }
-    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  const previewPost = async (p: PeriodLite) => {
+    if (!storeUuid) return
+    const pp = p.kind === 'half_1' ? '1' : p.kind === 'half_2' ? '2' : 'all'
+    const label = p.kind === 'half_1' ? '1–15' : p.kind === 'half_2' ? '16–конец' : 'итог месяца'
+    let detail = 'Будет создана проводка и период станет проведённым.'
+    try {
+      const pay = await api<{ totals?: { grossAmountKop?: number | null; deductionsKop?: number | null; netAmountKop?: number | null; amountKop?: number | null } }>(`/payroll?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&period=${pp}`)
+      const t = pay.totals || {}
+      const rub = (k: number | null | undefined) => k == null ? '—' : `${(Number(k) / 100).toLocaleString('ru-RU')} ₽`
+      detail = `Начислено: ${rub(t.grossAmountKop ?? t.amountKop)} · удержано: ${rub(t.deductionsKop ?? 0)} · к выплате: ${rub(t.netAmountKop ?? t.amountKop)}. Будет создана проводка.`
+    } catch { /* preview optional */ }
+    await askConfirm({
+      title: `Провести ${label}?`,
+      text: `${detail} Проведение фиксирует выплату/итог и меняет статус периода.`,
+      confirmLabel: 'Провести',
+      onConfirm: async () => {
+        setBusy('post')
+        try { await api(`/timesheet/periods/${p.id}/post`, { method: 'POST', body: { format: 'xlsx' } }); push('Проводка создана'); reloadAll(true) }
+        catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
   }
   const closeMonthUnchanged = async () => {
     if (!storeUuid) return
-    if (!window.confirm(`Закрыть месяц ${month} без изменений? Будут использованы закрытые половины, новые суммы не пересчитываются, выплата не создаётся.`)) return
-    setBusy('close-month')
-    try { await api('/timesheet/periods/close-month', { method: 'POST', body: { storeUuid, month } }); push('Месяц закрыт без изменений'); reloadAll() }
-    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+    await askConfirm({
+      title: `Закрыть месяц ${month} без изменений?`,
+      text: 'Будут использованы закрытые/проведённые половины месяца. Новые суммы не пересчитываются, отдельная выплата не создаётся.',
+      confirmLabel: 'Закрыть месяц',
+      onConfirm: async () => {
+        setBusy('close-month')
+        try { await api('/timesheet/periods/close-month', { method: 'POST', body: { storeUuid, month } }); push('Месяц закрыт без изменений'); reloadAll(true) }
+        catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
   }
   const replaceActual = async (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null; reason?: string; reasonCode?: string; reasonDetail?: string | null }) => {
     if (!storeUuid) return
@@ -437,7 +474,7 @@ export default function Timesheet() {
       />
       {storeUuid && ts.data && (
         <DayPanel
-          open={dayPanelDay != null} day={dayPanelDay || ''} ts={ts.data} locked={locked || !canWrite || Boolean(dayPanelDay && lockedDays.includes(dayPanelDay))} busy={busy}
+          open={dayPanelDay != null} day={dayPanelDay || ''} ts={ts.data} locked={locked || !canWrite || Boolean(dayPanelDay && lockedDays.includes(dayPanelDay))} canDelete={canWrite} busy={busy}
           onClose={() => setDayPanelDay(null)}
           onSelectShift={(staffId, day) => { setDayPanelDay(null); setSelected({ staffId, day }); setDrawerOpen(true) }}
           onAddShift={addShift}
@@ -445,7 +482,7 @@ export default function Timesheet() {
           onClearDay={() => void deleteDay()}
         />
       )}
-      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
+      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(true); push('Период закрыт') }} />}
       {storeUuid && ts.data && <ClearPlanDialog open={clearOpen} storeUuid={storeUuid} month={month} employees={ts.data.employees} defaultStaffId={selected?.staffId} defaultDay={selected?.day || null} onClose={() => setClearOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
       {storeUuid && <DayOverrideDialog open={dayOpen} storeUuid={storeUuid} month={month} defaultDay={selected?.day || dayPanelDay || month + '-01'} onClose={() => setDayOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
       <ReopenDialog open={reopenOpen} periodId={reopenTarget.id} periodKey={reopenTarget.key} posted={reopenTarget.posted} onClose={() => { setReopenOpen(false); setReopenSel(null) }} onDone={() => { reloadAll(true); setReopenSel(null); push('Период открыт для исправления') }} />
@@ -453,12 +490,33 @@ export default function Timesheet() {
       <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(true); push('История из Эвотора загружена') }} />
       {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll(true) }} />}
       <PeriodPanel
-        open={periodOpen} periods={periods} canPost={canPost} canReopen={canReopen}
+        open={periodOpen} periods={periods} canWrite={canWrite} canPost={canPost} canReopen={canReopen}
         onClose={() => setPeriodOpen(false)}
         onClosePeriod={(kind) => { setCloseKind(kind); setCloseOpen(true) }}
-        onPost={(p) => void postById(p.id)}
+        onCloseMonthUnchanged={() => void closeMonthUnchanged()}
+        onPost={(p) => void previewPost(p)}
         onReopen={(p) => { setReopenSel({ id: p.id, key: p.key, posted: p.status === 'posted' }); setReopenOpen(true) }}
         onExport={(p) => exportPeriodById(p.id, p.key)}
+      />
+      <ConfirmDialog
+        open={confirmRequest != null}
+        title={confirmRequest?.title || ''}
+        text={confirmRequest?.text || ''}
+        confirmLabel={confirmRequest?.confirmLabel}
+        danger={confirmRequest?.danger}
+        reasonRequired={confirmRequest?.reasonRequired}
+        reasonLabel={confirmRequest?.reasonLabel}
+        reasonPlaceholder={confirmRequest?.reasonPlaceholder}
+        busy={busy === 'delete' || busy === 'reset' || busy === 'post' || busy === 'close-month'}
+        onClose={() => { setConfirmRequest(null); confirmResolveRef.current?.(false); confirmResolveRef.current = null }}
+        onConfirm={async (reason) => {
+          const req = confirmRequest
+          if (!req) return
+          await req.onConfirm(reason)
+          setConfirmRequest(null)
+          confirmResolveRef.current?.(true)
+          confirmResolveRef.current = null
+        }}
       />
     </section>
   )
