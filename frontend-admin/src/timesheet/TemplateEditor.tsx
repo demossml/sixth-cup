@@ -96,8 +96,8 @@ export default function TemplateEditor({
         <div style={{ fontSize: 12, color: '#667085' }}>Шаблон задаёт рабочие дни и часы по умолчанию. При применении к месяцу сотрудники не назначаются: выберите сотрудника в нужный день — часы подставятся из шаблона. Факт не меняется.</div>
         <Field label="Название шаблона"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
-          <Field label="Рабочий день по умолчанию: начало"><Input type="time" value={workdayStart} onChange={(e) => setWorkdayStart(e.target.value)} /></Field>
-          <Field label="Конец"><Input type="time" value={workdayEnd} onChange={(e) => setWorkdayEnd(e.target.value)} /></Field>
+          <Field label="Рабочий день по умолчанию: начало"><Input type="time" value={workdayStart} onChange={(e) => { const v = e.target.value; setDays((cur) => cur.map((d) => d.status === 'work' && d.start === workdayStart ? { ...d, start: v } : d)); setWorkdayStart(v) }} /></Field>
+          <Field label="Конец"><Input type="time" value={workdayEnd} onChange={(e) => { const v = e.target.value; setDays((cur) => cur.map((d) => d.status === 'work' && d.end === workdayEnd ? { ...d, end: v } : d)); setWorkdayEnd(v) }} /></Field>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, paddingBottom: 8 }}>
             <input type="checkbox" checked={autoApply} onChange={(e) => setAutoApply(e.target.checked)} /> Автоматически применять к новым месяцам/сотрудникам
           </label>

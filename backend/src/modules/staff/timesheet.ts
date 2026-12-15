@@ -99,10 +99,10 @@ function employeeIdentity(staffId: number, evotorUuid: string | null | undefined
 }
 
 export function listStoreEmployees(db: Database.Database, storeUuid: string) {
-  type Emp = { id: number; name: string; role: string; position?: string | null; evotorRole?: string | null; storeUuid: string | null; evotorEmployeeUuid: string | null; stores?: string[] }
+  type Emp = { id: number; name: string; firstName?: string | null; lastName?: string | null; role: string; position?: string | null; evotorRole?: string | null; storeUuid: string | null; evotorEmployeeUuid: string | null; stores?: string[] }
   const load = (strict: boolean) => {
     const rows = db.prepare(`
-      SELECT sm.id, sm.name, sm.role, sm.position, sm.evotor_role AS evotorRole,
+      SELECT sm.id, sm.name, sm.first_name AS firstName, sm.last_name AS lastName, sm.role, sm.position, sm.evotor_role AS evotorRole,
              sm.store_uuid AS storeUuid, sm.evotor_employee_uuid AS evotorEmployeeUuid
       FROM staff_members sm
       WHERE sm.active=1

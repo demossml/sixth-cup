@@ -408,7 +408,7 @@ export default function Timesheet() {
 
       <ShiftDrawer
         open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
-        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan} onQuickReplace={(id, minutes) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes })} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
       />
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       {storeUuid && ts.data && <AddShiftDialog open={assignDay != null} day={assignDay || ''} employees={ts.data.employees} defaultStart={assignDay ? templateHoursFor(assignDay).start : '09:00'} defaultEnd={assignDay ? templateHoursFor(assignDay).end : '18:00'} onClose={() => setAssignDay(null)} onSave={(staffId, start, end) => addShift(staffId, assignDay || '', start, end)} />}

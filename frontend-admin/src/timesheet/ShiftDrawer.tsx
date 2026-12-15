@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
-import { MATCH_LABEL, STATUS_LABEL, minuteText } from './types'
+import { MATCH_LABEL, STATUS_LABEL, employeeFirstName, minuteText, templateHoursForDay } from './types'
 
 export default function ShiftDrawer({
-  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onSaveOverride, onRevertOverride,
+  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride,
 }: {
   open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onDeletePlan?: () => Promise<void> | void;
+  onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null) => Promise<void> | void;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
 }) {
@@ -27,11 +28,13 @@ export default function ShiftDrawer({
   const [ovSourceRef, setOvSourceRef] = useState('')
   const [ovReason, setOvReason] = useState('')
   const [ovInclude, setOvInclude] = useState(true)
+  const [quickStaffId, setQuickStaffId] = useState<number>(0)
 
   useEffect(() => {
+    const def = templateHoursForDay(ts?.templateStatus?.template, day)
     setStatus(plan?.status ?? 'work')
-    setStart(plan?.start ?? '09:00')
-    setEnd(plan?.end ?? '18:00')
+    setStart(plan?.start ?? def.start)
+    setEnd(plan?.end ?? def.end)
     setLabel(plan?.label ?? '')
     const raw = rec?.rawActual?.[0] ?? rec?.actual?.[0]
     setOvSourceKind(raw?.sourceKind === 'sales_docs' ? 'sales_docs' : raw?.sourceKind === 'manual' ? 'manual' : raw?.sourceKind ? 'cash_shift' : 'manual')
@@ -40,7 +43,15 @@ export default function ShiftDrawer({
     setOvMinutes(raw?.minutes ? String(raw.minutes) : '')
     setOvReason('')
     setOvInclude(true)
-  }, [selected?.staffId, day])
+  }, [selected?.staffId, day, ts?.templateStatus?.template?.version])
+
+  const effNames = (rec?.actual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ') || (rec?.rawActual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ')
+  useEffect(() => {
+    const hit = rec?.actual?.[0] ?? rec?.rawActual?.[0]
+    const uuid = hit?.employeeUuid
+    const found = uuid ? ts?.employees.find((e) => e.evotorEmployeeUuid === uuid || `staff:${e.id}` === uuid) : undefined
+    setQuickStaffId(found?.id ?? selected?.staffId ?? 0)
+  }, [selected?.staffId, day, rec?.actual, rec?.rawActual, ts?.employees])
 
   const dayOverrides = overrides.filter((o) => o.business_day === day && o.status === 'active')
   const rawRows = rec?.rawActual ?? []
@@ -48,11 +59,28 @@ export default function ShiftDrawer({
   const employees = ts?.employees ?? []
 
   return (
-    <Drawer open={Boolean(open && selected)} onClose={onClose} title={selected && emp ? `${emp.name} · ${Number(day.slice(8, 10))} число` : 'Редактор'} wide>
+    <Drawer open={Boolean(open && selected)} onClose={onClose} title={selected && emp ? `${employeeFirstName(emp)} · ${Number(day.slice(8, 10))} число` : 'Редактор'} wide>
       {!selected || !emp ? null : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--c-ink-2, #667085)' }}>
-            {emp.position || emp.role} · UUID {emp.evotorEmployeeUuid?.slice(0, 8) ?? '—'} · сотрудник из Эвтор
+            {emp.position || emp.role} · сотрудник из Эвотора
+          </div>
+          <div style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 11, color: '#667085' }}>Фактически работал</div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{effNames || 'нет факта'}</div>
+            {onQuickReplace && (
+              <div>
+                <div style={{ fontSize: 11, color: '#667085', marginBottom: 4 }}>Нажмите на имя, чтобы выбрать другого сотрудника из списка:</div>
+                <Select value={quickStaffId || ''} disabled={locked} onChange={(e) => {
+                  const id = Number(e.target.value)
+                  setQuickStaffId(id)
+                  if (id && onQuickReplace) void onQuickReplace(id, null)
+                }}>
+                  <option value="">— выбрать сотрудника —</option>
+                  {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)}</option>)}
+                </Select>
+              </div>
+            )}
           </div>
           <Field label="Статус плана">
             <Select value={status} onChange={(e) => setStatus(e.target.value)} disabled={locked}>

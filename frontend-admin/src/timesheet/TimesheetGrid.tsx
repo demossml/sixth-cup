@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Plan, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, cellCode, matchTone, planText } from './types'
+import { DAY_NAMES, MATCH_LABEL, cellCode, employeeFirstName, matchTone, planText } from './types'
 import { dayKey, daysInMonth, dowMon } from './calendarOps'
 import { inRect, nextCoord, normalizeRect, parseCellInput, parseTSV, serializeTSV, pushUndo, type CellCoord, type Rect, type UndoEntry } from './gridOps'
 import { employeeColor } from './TimesheetCalendar'
@@ -263,9 +263,9 @@ export default function TimesheetGrid({
               return (
                 <tr key={emp.id}>
                   <td className="emp">
-                    <div className="ts-grid-emp">
+                    <div className="ts-grid-emp" title={emp.name}>
                       <span className="ts-avatar" style={{ background: color }}>{initials(emp.name)}</span>
-                      <span><b>{emp.name}</b><br /><span style={{ color: '#707784', fontSize: 10 }}>{emp.position || emp.role} · из Эвотора</span></span>
+                      <span><b>{employeeFirstName(emp)}</b><br /><span style={{ color: '#707784', fontSize: 10 }}>{emp.position || emp.role} · из Эвотора</span></span>
                     </div>
                   </td>
                   {row}

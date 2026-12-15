@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Select } from '../ui/kit'
 import type { Employee, TSResp } from './types'
-import { planText } from './types'
+import { employeeFirstName, planText } from './types'
 
 export default function QuickReplaceBar({
   ts, selected, locked, onReplace, onMatch, onAddPlan, onDeletePlan, onOpenDrawer, onClose, busy,
@@ -52,7 +52,7 @@ export default function QuickReplaceBar({
   return (
     <div className="ts-toolbar" style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: '8px 10px', marginBottom: 10, alignItems: 'end' }}>
       <div style={{ fontSize: 12, marginRight: 8 }}>
-        <b>{emp.name}</b> · {selected.day}<br />
+        <b title={emp.name}>{employeeFirstName(emp)}</b> · {selected.day}<br />
         <span style={{ color: '#667085' }}>План: {planText(plan) || '—'} · Факт: {factNames}</span>
       </div>
       <label style={{ fontSize: 11, color: '#667085' }}>

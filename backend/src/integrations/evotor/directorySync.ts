@@ -73,14 +73,19 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function employeeName(o: Row): string {
+function employeeParts(o: Row): { firstName: string | null; lastName: string | null; fullName: string } {
   const firstName = text(o.name) ?? text(o.firstName) ?? text(o.first_name)
   const lastName = text(o.last_name) ?? text(o.lastName)
   const patronymic = text(o.patronymic_name) ?? text(o.patronymicName)
   const composed = [lastName, patronymic, firstName].map(text).filter(Boolean).join(' ')
   const fullName = text(o.fullName) ?? text(o.full_name)
-  return (fullName ?? (lastName ? composed : null) ?? firstName ?? composed ?? text(o.uuid) ?? text(o.id) ?? 'Сотрудник').slice(0, 160)
+  return {
+    firstName: firstName ?? (composed ? composed.split(' ').filter(Boolean).slice(-1)[0] ?? null : null),
+    lastName,
+    fullName: (fullName ?? (lastName ? composed : null) ?? firstName ?? composed ?? text(o.uuid) ?? text(o.id) ?? 'Сотрудник').slice(0, 160),
+  }
 }
+function employeeName(o: Row): string { return employeeParts(o).fullName }
 
 function employeeStores(o: Row): string[] {
   const raw = Array.isArray(o.stores) ? o.stores : o.store_uuid ? [o.store_uuid] : o.store_id ? [o.store_id] : []
@@ -167,7 +172,10 @@ function upsertDevice(db: Database.Database, o: Row, now: number): string | null
 function upsertEmployee(db: Database.Database, o: Row, now: number): string | null {
   const employeeUuid = text(o.id) ?? text(o.uuid) ?? text(o.employeeUuid) ?? text(o.employee_uuid)
   if (!employeeUuid) return null
-  const name = employeeName(o)
+  const parts = employeeParts(o)
+  const name = parts.fullName
+  const firstName = parts.firstName
+  const lastName = parts.lastName
   const evotorRole = text(o.role)
   const position = text(o.position) ?? evotorRole ?? 'Сотрудник'
   const phone = text(o.phone)
@@ -175,8 +183,8 @@ function upsertEmployee(db: Database.Database, o: Row, now: number): string | nu
   const storeUuid = stores[0] ?? null
   const userId = text(o.user_id) ?? text(o.userId)
   db.prepare(`
-    INSERT INTO evotor_employees(employee_uuid,name,phone,role,store_uuid,raw_json,updated_at,evotor_user_id,position,evotor_role,stores_json)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)
+    INSERT INTO evotor_employees(employee_uuid,name,phone,role,store_uuid,raw_json,updated_at,evotor_user_id,position,evotor_role,stores_json,first_name,last_name)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(employee_uuid) DO UPDATE SET
       name=excluded.name,
       phone=excluded.phone,
@@ -187,8 +195,10 @@ function upsertEmployee(db: Database.Database, o: Row, now: number): string | nu
       evotor_user_id=COALESCE(excluded.evotor_user_id, evotor_employees.evotor_user_id),
       position=excluded.position,
       evotor_role=excluded.evotor_role,
-      stores_json=excluded.stores_json
-  `).run(employeeUuid, name, phone, position, storeUuid, JSON.stringify(o), now, userId, position, evotorRole, JSON.stringify(stores))
+      stores_json=excluded.stores_json,
+      first_name=excluded.first_name,
+      last_name=excluded.last_name
+  `).run(employeeUuid, name, phone, position, storeUuid, JSON.stringify(o), now, userId, position, evotorRole, JSON.stringify(stores), firstName, lastName)
 
   const existing = db.prepare('SELECT id FROM staff_members WHERE evotor_employee_uuid=?').get(employeeUuid) as { id: number } | undefined
   const storeId = localStoreId(db, storeUuid)
@@ -197,15 +207,16 @@ function upsertEmployee(db: Database.Database, o: Row, now: number): string | nu
     db.prepare(`
       UPDATE staff_members
       SET name=?, role=?, position=?, evotor_role=?, active=1, source='evotor',
+          first_name=?, last_name=?,
           store_uuid=COALESCE(?, store_uuid), store_id=COALESCE(?, store_id)
       WHERE id=?
-    `).run(name, position, position, evotorRole, storeUuid, storeId, existing.id)
+    `).run(name, position, position, evotorRole, firstName, lastName, storeUuid, storeId, existing.id)
     staffId = existing.id
   } else {
     const r = db.prepare(`
-      INSERT INTO staff_members(store_id, store_uuid, name, role, active, created_at, evotor_employee_uuid, source, position, evotor_role)
-      VALUES(?,?,?,?,1,?,?, 'evotor', ?, ?)
-    `).run(storeId, storeUuid, name, position, now, employeeUuid, position, evotorRole)
+      INSERT INTO staff_members(store_id, store_uuid, name, role, active, created_at, evotor_employee_uuid, source, position, evotor_role, first_name, last_name)
+      VALUES(?,?,?,?,1,?,?, 'evotor', ?, ?, ?, ?)
+    `).run(storeId, storeUuid, name, position, now, employeeUuid, position, evotorRole, firstName, lastName)
     staffId = Number(r.lastInsertRowid)
   }
   // Evotor employee may work in several stores: mirror every store link.

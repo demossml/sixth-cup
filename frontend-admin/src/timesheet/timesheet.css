@@ -7,10 +7,10 @@
 .ts-banner.locked { background: #fff4db; border: 1px solid #f1d9a5; color: #6d4a00; }
 .ts-banner.posted { background: #e8f7ef; border: 1px solid #bfe4d2; color: #155c3d; }
 .ts-calwrap { overflow-x: auto; }
-.ts-cal { min-width: 860px; }
-.ts-cal-head, .ts-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(118px, 1fr)); }
+.ts-cal { min-width: 1050px; }
+.ts-cal-head, .ts-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); }
 .ts-cal-head div { padding: 9px 10px; font-size: 11px; font-weight: 700; color: #707784; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--c-line, #e3e5ea); }
-.ts-day { min-height: 118px; border-right: 1px solid var(--c-line, #e3e5ea); border-bottom: 1px solid var(--c-line, #e3e5ea); padding: 6px; position: relative; background: #fff; }
+.ts-day { min-height: 132px; border-right: 1px solid var(--c-line, #e3e5ea); border-bottom: 1px solid var(--c-line, #e3e5ea); padding: 8px; position: relative; background: #fff; display: flex; flex-direction: column; gap: 4px; }
 .ts-day:nth-child(7n) { border-right: 0; }
 .ts-day.other { background: #fafbfc; color: #b3b8c2; }
 .ts-day.today { background: #f6f9ff; }
@@ -20,13 +20,19 @@
 .ts-day.today .ts-daynum > span:first-child { background: #2f6bff; color: #fff; border-radius: 999px; padding: 1px 6px; }
 .ts-add { border: 0; background: transparent; color: #aeb4bf; font-size: 16px; line-height: 1; padding: 0 3px; }
 .ts-day:hover .ts-add { color: #2f6bff; }
-.ts-chip { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; text-align: left; border-radius: 7px; padding: 4px 6px; margin: 2px 0; font-size: 11px; font-weight: 650; cursor: grab; user-select: none; overflow: hidden; white-space: nowrap; }
+.ts-daychips { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ts-chip { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; border: 1px solid transparent; text-align: left; border-radius: 7px; padding: 4px 6px; font-size: 12px; font-weight: 650; cursor: grab; user-select: none; }
+.ts-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-chip-time { flex: none; font-size: 10.5px; font-weight: 500; opacity: .75; margin-left: auto; white-space: nowrap; }
+.ts-chip-mark { flex: none; font-size: 9px; opacity: .85; }
+.ts-chip-fact { color: #1b8f5a; }
 .ts-chip.locked { cursor: pointer; opacity: .88; }
 .ts-chip.dragging { opacity: .35; }
 .ts-chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .ts-chip .tm { font-weight: 500; opacity: .8; margin-left: auto; }
 .ts-chip .fact { font-size: 9px; opacity: .8; }
-.ts-more { font-size: 10px; color: #707784; padding: 2px 5px; }
+.ts-more { border: 0; background: transparent; font-size: 10.5px; color: #2f6bff; padding: 2px 4px; text-align: left; cursor: pointer; }
+.ts-day-more { margin-top: auto; border: 0; background: transparent; font-size: 10px; color: #98a0ac; padding: 1px 4px; text-align: right; cursor: pointer; align-self: flex-end; }
 .ts-gridwrap { overflow: auto; max-height: 680px; outline: none; }
 .ts-gridwrap:focus-visible { box-shadow: 0 0 0 2px #2f6bff inset; }
 table.ts-grid { border-collapse: separate; border-spacing: 0; min-width: 1100px; width: 100%; font-size: 11px; }

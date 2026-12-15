@@ -1,6 +1,6 @@
 export type StoreRow = { uuid: string; name: string }
 export type Employee = {
-  id: number; name: string; role: string; position?: string | null; evotorRole?: string | null;
+  id: number; name: string; firstName?: string | null; lastName?: string | null; role: string; position?: string | null; evotorRole?: string | null;
   storeUuid: string | null; evotorEmployeeUuid: string | null; stores?: string[];
 }
 export type Plan = {
@@ -66,10 +66,29 @@ export type PeriodInfoLike = {
   id: number; store_uuid: string; period_key: string; kind: string; period_start: string; period_end: string;
   status: string; revision: number; current_snapshot_id: number | null;
 }
+export function employeeFirstName(emp: { name?: string | null; firstName?: string | null } | null | undefined): string {
+  const first = (emp?.firstName || '').trim()
+  if (first) return first
+  const parts = String(emp?.name || '').trim().split(/\s+/).filter(Boolean)
+  return parts.length > 1 ? parts[parts.length - 1] : (parts[0] || 'Сотрудник')
+}
+
+export function templateHoursForDay(template: TemplateStatus['template'] | null | undefined, day: string): { start: string; end: string } {
+  const dow = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7
+  const td = template?.days?.find((d) => d.weekday === dow)
+  return {
+    start: td?.status === 'work' && td.start ? td.start : (template?.workdayStart || '09:00'),
+    end: td?.status === 'work' && td.end ? td.end : (template?.workdayEnd || '18:00'),
+  }
+}
+
 export const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 export const STATUS_LABEL: Record<string, string> = {
   work: 'Работа', off: 'Выходной', vacation: 'Отпуск', sick: 'Больничный', draft: 'Черновик',
   preliminary: 'Предварительно', approved: 'Утверждено',
+}
+export const STATUTS_SHORT: Record<string, string> = {
+  off: 'В', vacation: 'ОТ', sick: 'Б', draft: 'Ч', preliminary: 'П', approved: 'У', work: '',
 }
 export const MATCH_LABEL: Record<string, string> = {
   ok: 'Совпало', expected: 'Ожидается', absent: 'Не вышел', late: 'Опоздание', early: 'Ранний уход',
