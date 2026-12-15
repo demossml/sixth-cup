@@ -143,12 +143,13 @@ function safeEq(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-type AdminRole = 'owner' | 'manager' | 'viewer'
+type AdminRole = 'owner' | 'manager' | 'accountant' | 'viewer'
 
 function resolveAdminRole(given: string | undefined): AdminRole | null {
   if (typeof given !== 'string') return null
   if (safeEq(given, config.adminToken)) return 'owner'
   if (config.adminMarketerToken && safeEq(given, config.adminMarketerToken)) return 'manager'
+  if (config.adminAccountantToken && safeEq(given, config.adminAccountantToken)) return 'accountant'
   if (config.adminViewerToken && safeEq(given, config.adminViewerToken)) return 'viewer'
   return null
 }
@@ -314,11 +315,12 @@ const adminAuth = createMiddleware(async (c, next) => {
   }
   c.set('adminRole' as never, role as never)
   // Viewer: only safe methods
-  if (role === 'viewer' && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  if ((role === 'viewer' || role === 'accountant') && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     throw bad('Read-only admin token', 403)
   }
   // manager = content + analytics: no reset/wipe, no organizations/stores/tills (enrolment), no AI key, no mass vouchers
-  if (role === 'manager' && (MANAGER_READ_BLOCKED.test(c.req.path) || (c.req.method !== 'GET' && MANAGER_BLOCKED.test(c.req.path)))) {
+  const payRateWrite = /^\/api\/admin\/staff\/\d+\/pay-rate$|^\/api\/admin\/timesheet|^\/api\/admin\/payroll/.test(c.req.path) || /^\/(?:api\/admin\/)?timesheet|^\/(?:api\/admin\/)?payroll/.test(c.req.path)
+  if (role === 'manager' && (MANAGER_READ_BLOCKED.test(c.req.path) || (c.req.method !== 'GET' && MANAGER_BLOCKED.test(c.req.path) && !payRateWrite))) {
     throw bad('Insufficient role', 403)
   }
   await next()
@@ -375,14 +377,23 @@ export const adminRoutes = new Hono()
       role,
       canWrite: role === 'owner' || role === 'manager',
       canReset: role === 'owner' && config.adminAllowReset,
+      canTimesheetWrite: role === 'owner' || role === 'manager',
+      canClose: role === 'owner' || role === 'manager',
+      canPost: role === 'owner' || role === 'manager',
+      canReopen: role === 'owner' || role === 'manager',
+      canReopenPosted: role === 'owner',
+      canPayroll: role === 'owner' || role === 'manager' || role === 'accountant',
+      canExport: true,
       aiEnabled: ai.enabled,
       aiReady: ai.ready,
       aiModel: ai.model,
       permissions: role === 'owner'
-        ? ['read', 'write', 'content', 'analytics', 'ai', 'reset']
+        ? ['read', 'write', 'content', 'analytics', 'ai', 'reset', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.reopen_posted', 'timesheet.export']
         : role === 'manager'
-          ? ['read', 'write', 'content', 'analytics', 'ai']
-          : ['read'],
+          ? ['read', 'write', 'content', 'analytics', 'ai', 'timesheet.write', 'timesheet.close', 'timesheet.post', 'timesheet.reopen', 'timesheet.export']
+          : role === 'accountant'
+            ? ['read', 'analytics', 'timesheet.read', 'payroll.read', 'timesheet.export']
+            : ['read', 'timesheet.read', 'timesheet.export'],
     })
   })
 

@@ -1,0 +1,97 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import * as XLSX from 'xlsx'
+
+const dir = mkdtempSync(join(tmpdir(), 'sc-timesheet-periods-'))
+process.env.DB_PATH = join(dir, 'test.db')
+process.env.KEYS_PATH = join(dir, 'keys.json')
+process.env.UPLOADS_DIR = join(dir, 'uploads')
+process.env.ADMIN_TOKEN = 'test-admin'
+process.env.ADMIN_MARKETER_TOKEN = 'mgr-token'
+process.env.ADMIN_ACCOUNTANT_TOKEN = 'acc-token'
+process.env.ADMIN_VIEWER_TOKEN = 'view-token'
+process.env.NODE_ENV = 'development'
+process.env.TIMESHEET_REOPEN_SECRET = ''
+
+const { app } = await import('../app')
+const { db } = await import('../db')
+const ADMIN = { 'X-Admin-Token': 'test-admin', 'content-type': 'application/json' }
+const MGR = { 'X-Admin-Token': 'mgr-token', 'content-type': 'application/json' }
+const ACC = { 'X-Admin-Token': 'acc-token', 'content-type': 'application/json' }
+const STORE = '8f1c1a52-6666-4c4c-9c9c-000000000001'
+const call = async (method: string, path: string, body?: unknown, headers = ADMIN) => {
+  const r = await app.request(`/api/admin${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  return { status: r.status, body: (await r.json().catch(() => ({}))) as any, res: r }
+}
+
+describe('timesheet periods lifecycle and permissions', () => {
+  it('seeds Evotor employee and plan; close requires warning confirmation; lock blocks edits', async () => {
+    const now = Date.now()
+    db.prepare(`INSERT INTO stores(id,name,address,timezone) VALUES(1,'Точка','адрес','Europe/Moscow')`).run()
+    db.prepare(`INSERT INTO evotor_stores(store_uuid,name,local_store_id,updated_at) VALUES(?,?,?,?)`).run(STORE, 'Точка', 1, now)
+    db.prepare(`INSERT INTO staff_members(store_id,store_uuid,name,role,position,evotor_role,active,created_at,evotor_employee_uuid,source)
+      VALUES(1,?,?,?,?,?,1,?,?, 'evotor')`).run(STORE, 'Анна', 'Бариста', 'Бариста', 'CASHIER', now, 'emp-period-1')
+    const staffId = Number((db.prepare(`SELECT id FROM staff_members WHERE evotor_employee_uuid='emp-period-1'`).get() as { id: number }).id)
+    db.prepare(`INSERT INTO staff_store_links(staff_id,store_uuid,evotor_employee_uuid,created_at) VALUES(?,?,?,?)`).run(staffId, STORE, 'emp-period-1', now)
+    const put = await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId, day: '2026-12-01', status: 'work', start: '09:00', end: '18:00' }] })
+    expect(put.status).toBe(200)
+    expect((await call('PUT', '/staff/' + staffId + '/pay-rate', { storeUuid: STORE, hourlyRateKop: 20000, effectiveFrom: '2026-12-01' })).status).toBe(200)
+
+    const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
+    expect(pre.status).toBe(200)
+    expect(pre.body.warnings.some((w: any) => w.code === 'match_absent')).toBe(true)
+
+    const badClose = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: '2026-12', kind: 'half_1' })
+    expect(badClose.status).toBe(409)
+    expect(String(badClose.body.error ?? '')).toContain('warnings_require_confirmation')
+
+    const close = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: '2026-12', kind: 'half_1', acceptWarnings: pre.body.warnings.map((w: any) => w.key) })
+    expect(close.status).toBe(200)
+    expect(close.body.period.status).toBe('closed')
+    expect(close.body.snapshot.hash).toMatch(/^[0-9a-f]{64}$/)
+
+    const locked = await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId, day: '2026-12-02', status: 'work', start: '09:00', end: '18:00' }] })
+    expect(locked.status).toBe(423)
+    const free = await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId, day: '2026-12-20', status: 'work', start: '09:00', end: '18:00' }] })
+    expect(free.status).toBe(200)
+  })
+
+  it('accountant/viewer can read but not write; manager can close but cannot reopen posted', async () => {
+    const g = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`, undefined, ACC)
+    expect(g.status).toBe(200)
+    expect((await call('PUT', '/timesheet', { storeUuid: STORE, updates: [] }, ACC)).status).toBe(403)
+    expect((await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`, undefined, { 'X-Admin-Token': 'view-token' })).status).toBe(200)
+    const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
+    const periodId = pre.body.period.id as number
+    const closed = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: '2026-12', kind: 'half_1', acceptWarnings: pre.body.warnings.map((w: any) => w.key) }, MGR)
+    expect([200, 409]).toContain(closed.status)
+    const listed = await call('GET', `/timesheet/periods?storeUuid=${STORE}&year=2026`)
+    const p = listed.body.periods.find((x: any) => x.id === periodId)
+    expect(p).toBeTruthy()
+    if (p.status !== 'closed') {
+      const c2 = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: '2026-12', kind: 'half_1', acceptWarnings: pre.body.warnings.map((w: any) => w.key) })
+      expect(c2.status).toBe(200)
+    }
+    const post = await call('POST', `/timesheet/periods/${periodId}/post`, { format: 'xlsx' })
+    expect(post.status).toBe(200)
+    expect(post.body.posting.status).toBe('posted')
+    const exp = await app.request(`/api/admin/timesheet/periods/${periodId}/export?format=xlsx`, { headers: ADMIN })
+    expect(exp.status).toBe(200)
+    expect(exp.headers.get('content-type')).toContain('spreadsheetml')
+    const wb = XLSX.read(Buffer.from(await exp.arrayBuffer()), { type: 'buffer' })
+    expect(wb.SheetNames).toContain('Табель')
+    expect(wb.SheetNames).toContain('Зарплата')
+    expect(wb.SheetNames).toContain('История')
+    const mgrReopen = await call('POST', `/timesheet/periods/${periodId}/reopen`, { reason: 'Need correction after payout', confirmation: 'ЗАКРЫТЬ' }, MGR)
+    expect(mgrReopen.status).toBe(403)
+    const ownerReopen = await call('POST', `/timesheet/periods/${periodId}/reopen`, { reason: 'Need correction after payout', confirmation: 'ЗАКРЫТЬ' })
+    expect(ownerReopen.status).toBe(200)
+    expect(ownerReopen.body.period.status).toBe('reopened')
+    expect(ownerReopen.body.revision).toBeGreaterThan(1)
+    const history = await call('GET', `/timesheet/periods/${periodId}/history`)
+    expect(history.body.postings.some((x: any) => x.status === 'reversed')).toBe(true)
+    expect(history.body.audit.some((x: any) => x.action === 'period.reopen_posted')).toBe(true)
+  })
+})

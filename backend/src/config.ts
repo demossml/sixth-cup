@@ -21,6 +21,8 @@ export const config = {
   /** POST /api/admin/reset. Defaults to allowed outside production; production must opt in with ADMIN_ALLOW_RESET=1. */
   /** Optional second token: read-only admin (GET only). */
   adminViewerToken: process.env.ADMIN_VIEWER_TOKEN || '',
+  adminAccountantToken: process.env.ADMIN_ACCOUNTANT_TOKEN || '',
+  timesheetReopenSecret: process.env.TIMESHEET_REOPEN_SECRET || '',
   /** Read + content/analytics write, no reset/dangerous ops. */
   adminMarketerToken: process.env.ADMIN_MARKETER_TOKEN || '',
   /**

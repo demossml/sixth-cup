@@ -155,14 +155,15 @@ function upsertEmployee(db: Database.Database, o: Row, now: number): string | nu
   const employeeUuid = text(o.id) ?? text(o.uuid) ?? text(o.employeeUuid) ?? text(o.employee_uuid)
   if (!employeeUuid) return null
   const name = employeeName(o)
-  const role = text(o.position) ?? text(o.role) ?? 'Сотрудник'
+  const evotorRole = text(o.role)
+  const position = text(o.position) ?? evotorRole ?? 'Сотрудник'
   const phone = text(o.phone)
   const stores = employeeStores(o)
   const storeUuid = stores[0] ?? null
   const userId = text(o.user_id) ?? text(o.userId)
   db.prepare(`
-    INSERT INTO evotor_employees(employee_uuid,name,phone,role,store_uuid,raw_json,updated_at,evotor_user_id)
-    VALUES(?,?,?,?,?,?,?,?)
+    INSERT INTO evotor_employees(employee_uuid,name,phone,role,store_uuid,raw_json,updated_at,evotor_user_id,position,evotor_role,stores_json)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(employee_uuid) DO UPDATE SET
       name=excluded.name,
       phone=excluded.phone,
@@ -170,23 +171,34 @@ function upsertEmployee(db: Database.Database, o: Row, now: number): string | nu
       store_uuid=COALESCE(excluded.store_uuid, evotor_employees.store_uuid),
       raw_json=excluded.raw_json,
       updated_at=excluded.updated_at,
-      evotor_user_id=COALESCE(excluded.evotor_user_id, evotor_employees.evotor_user_id)
-  `).run(employeeUuid, name, phone, role, storeUuid, JSON.stringify(o), now, userId)
+      evotor_user_id=COALESCE(excluded.evotor_user_id, evotor_employees.evotor_user_id),
+      position=excluded.position,
+      evotor_role=excluded.evotor_role,
+      stores_json=excluded.stores_json
+  `).run(employeeUuid, name, phone, position, storeUuid, JSON.stringify(o), now, userId, position, evotorRole, JSON.stringify(stores))
 
   const existing = db.prepare('SELECT id FROM staff_members WHERE evotor_employee_uuid=?').get(employeeUuid) as { id: number } | undefined
   const storeId = localStoreId(db, storeUuid)
+  let staffId: number
   if (existing) {
     db.prepare(`
       UPDATE staff_members
-      SET name=?, role=?, active=1, source='evotor',
+      SET name=?, role=?, position=?, evotor_role=?, active=1, source='evotor',
           store_uuid=COALESCE(?, store_uuid), store_id=COALESCE(?, store_id)
       WHERE id=?
-    `).run(name, role, storeUuid, storeId, existing.id)
+    `).run(name, position, position, evotorRole, storeUuid, storeId, existing.id)
+    staffId = existing.id
   } else {
-    db.prepare(`
-      INSERT INTO staff_members(store_id, store_uuid, name, role, active, created_at, evotor_employee_uuid, source)
-      VALUES(?,?,?,?,1,?,?, 'evotor')
-    `).run(storeId, storeUuid, name, role, now, employeeUuid)
+    const r = db.prepare(`
+      INSERT INTO staff_members(store_id, store_uuid, name, role, active, created_at, evotor_employee_uuid, source, position, evotor_role)
+      VALUES(?,?,?,?,1,?,?, 'evotor', ?, ?)
+    `).run(storeId, storeUuid, name, position, now, employeeUuid, position, evotorRole)
+    staffId = Number(r.lastInsertRowid)
+  }
+  // Evotor employee may work in several stores: mirror every store link.
+  for (const su of stores) {
+    db.prepare(`INSERT OR IGNORE INTO staff_store_links(staff_id, store_uuid, evotor_employee_uuid, created_at)
+      VALUES(?,?,?,?)`).run(staffId, su, employeeUuid, now)
   }
   return employeeUuid
 }

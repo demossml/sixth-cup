@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Табель 6.7 — исследовательский прототип</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --line: #e3e5ea;
+    --ink: #1c1f24;
+    --muted: #707784;
+    --accent: #2f6bff;
+    --accent-soft: #eaf0ff;
+    --green: #1b8f5a;
+    --green-soft: #e8f7ef;
+    --amber: #a66a00;
+    --amber-soft: #fff4db;
+    --red: #b43b3b;
+    --red-soft: #fdecec;
+    --lock: #4b5563;
+    --shadow: 0 8px 30px rgba(20, 24, 36, .10);
+    --radius: 14px;
+    --cell: 118px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  .app { max-width: 1440px; margin: 0 auto; padding: 18px 20px 48px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .grow { flex: 1; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 8px 12px; font-weight: 600; font-size: 13px; }
+  .btn:hover { background: #f8f9fb; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(.96); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.danger { color: var(--red); border-color: #f0c9c9; background: var(--red-soft); }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; }
+  select, input[type="text"], input[type="time"] { border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; background: #fff; color: var(--ink); }
+  .seg { display: inline-flex; background: #e9ebf0; border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+  .pill.draft { background: var(--accent-soft); color: var(--accent); }
+  .pill.closed { background: var(--amber-soft); color: var(--amber); }
+  .pill.posted { background: var(--green-soft); color: var(--green); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgba(20,24,36,.03); }
+  .banner { display: none; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; margin-bottom: 12px; font-size: 13px; }
+  .banner.show { display: flex; }
+  .banner.locked { background: var(--amber-soft); border: 1px solid #f1d9a5; color: #6d4a00; }
+  .banner.posted { background: var(--green-soft); border: 1px solid #bfe4d2; color: #155c3d; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } .side { order: -1; } }
+  .calwrap { overflow-x: auto; }
+  .cal { min-width: 850px; }
+  .cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(var(--cell), 1fr)); }
+  .cal-head div { padding: 9px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
+  .day { min-height: 116px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 6px 6px 4px; position: relative; background: #fff; transition: background .12s; }
+  .day:nth-child(7n) { border-right: 0; }
+  .day.other { background: #fafbfc; color: #b3b8c2; }
+  .day.today { background: #f6f9ff; }
+  .day.drop { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-soft); }
+  .daynum { font-size: 12px; font-weight: 700; margin-bottom: 4px; display: flex; justify-content: space-between; color: var(--muted); }
+  .day.today .daynum span:first-child { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 6px; }
+  .add { border: 0; background: transparent; color: #b0b5bf; font-size: 15px; line-height: 1; }
+  .day:hover .add { color: var(--accent); }
+  .chip { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; text-align: left; border-radius: 7px; padding: 4px 6px; margin: 2px 0; font-size: 11px; font-weight: 650; cursor: grab; user-select: none; overflow: hidden; white-space: nowrap; }
+  .chip.dragging { opacity: .35; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .chip .time { font-weight: 500; opacity: .8; margin-left: auto; }
+  .chip .fact { font-size: 9px; opacity: .75; }
+  .more { font-size: 10px; color: var(--muted); padding: 2px 5px; }
+  .tablewrap { overflow: auto; max-height: 640px; }
+  table.grid { border-collapse: separate; border-spacing: 0; min-width: 1150px; width: 100%; font-size: 11px; }
+  table.grid th, table.grid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 5px 6px; min-width: 59px; text-align: left; background: #fff; }
+  table.grid thead th { position: sticky; top: 0; z-index: 4; background: #f8f9fb; font-size: 10px; color: var(--muted); text-align: center; }
+  table.grid th.emp, table.grid td.emp { position: sticky; left: 0; z-index: 3; min-width: 155px; max-width: 155px; background: #fff; }
+  table.grid thead th.emp { z-index: 6; background: #f8f9fb; text-align: left; }
+  table.grid td.cell { cursor: cell; vertical-align: top; height: 48px; }
+  table.grid td.cell:hover { background: #f7f9ff; }
+  table.grid td.cell.sel { outline: 2px solid var(--accent); outline-offset: -2px; background: #eef4ff; }
+  table.grid td.cell.weekend { background: #fafbfc; }
+  .celltxt { display: flex; flex-direction: column; gap: 2px; }
+  .cellplan { font-weight: 700; }
+  .cellfact { color: var(--green); font-size: 10px; }
+  .cellwarn { color: var(--amber); font-size: 10px; }
+  .celloff { color: var(--muted); }
+  .hint { font-size: 11px; color: var(--muted); margin: 8px 2px 0; display: flex; gap: 12px; flex-wrap: wrap; }
+  .kbd { display: inline-block; border: 1px solid #d5d8df; border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; font-size: 10px; background: #fff; color: #464b55; font-family: ui-monospace, Menlo, monospace; }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  .panel { padding: 14px; }
+  .panel h2 { font-size: 14px; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .legend { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .legend-row { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .field { margin-top: 9px; }
+  .field label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field select { width: 100%; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .editor-empty { color: var(--muted); font-size: 12.5px; padding: 6px 0; }
+  .editor-employee { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 800; }
+  .factbox { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 9px; background: #fafbfc; font-size: 11.5px; }
+  .factrow { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+  .ok { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 700; }
+  .err { color: var(--red); font-weight: 700; }
+  .history { max-height: 190px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  .hist-item { font-size: 11px; border-left: 2px solid var(--line); padding-left: 7px; line-height: 1.35; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(16,20,28,.45); display: none; align-items: center; justify-content: center; z-index: 50; padding: 18px; }
+  .modal-bg.show { display: flex; }
+  .modal { width: min(560px, 100%); background: #fff; border-radius: 16px; padding: 18px; box-shadow: var(--shadow); }
+  .modal h3 { margin: 0 0 6px; font-size: 17px; }
+  .modal ul { margin: 8px 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .checkline { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; margin: 8px 0; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #1f2430; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 60; }
+  .toast.show { opacity: 1; }
+  .note-evotor { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .note-evotor b { color: var(--ink); }
+  .tb-off { opacity: .45; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div>
+      <h1>Табель</h1>
+      <div class="sub">6.7 Coffee · декабрь 2026</div>
+    </div>
+    <div class="grow"></div>
+    <select id="storeSelect" aria-label="Точка"></select>
+    <div class="seg" role="tablist" aria-label="Вид табеля">
+      <button id="viewCal" class="on" role="tab">Календарь</button>
+      <button id="viewGrid" role="tab">Таблица</button>
+    </div>
+    <button class="btn" id="prevMonth">←</button>
+    <button class="btn" id="todayBtn">Сегодня</button>
+    <button class="btn" id="nextMonth">→</button>
+    <span id="statusPill" class="pill draft">Черновик</span>
+  </div>
+
+  <div class="note-evotor" style="margin-bottom:10px">
+    <span>Сотрудники, точки и факт смен загружаются из Эвотора автоматически. Ручное заведение сотрудников не требуется.</span>
+    <span class="grow"></span>
+    <span id="evotorSync">Синхронизировано: 4 сотрудника</span>
+  </div>
+
+  <div id="lockBanner" class="banner locked"></div>
+
+  <div class="layout">
+    <div>
+      <div class="card" id="calendarCard">
+        <div class="calwrap"><div class="cal" id="calendar"></div></div>
+      </div>
+      <div class="card" id="gridCard" style="display:none">
+        <div class="tablewrap"><table class="grid" id="grid"></table></div>
+        <div class="hint">
+          <span><span class="kbd">↑↓←→</span> выбор ячейки</span>
+          <span><span class="kbd">Enter</span> редактировать</span>
+          <span><span class="kbd">Esc</span> закрыть</span>
+          <span><span class="kbd">⌘/Ctrl+C</span> / <span class="kbd">⌘/Ctrl+V</span> копировать/вставить диапазон</span>
+          <span><span class="kbd">⌘/Ctrl+Z</span> отменить</span>
+        </div>
+      </div>
+      <div class="hint" id="modeHint"></div>
+    </div>
+
+    <aside class="side">
+      <div class="card panel">
+        <h2 id="editorTitle">Редактор</h2>
+        <div class="muted" id="editorSub">Выберите смену в календаре или ячейку в таблице.</div>
+        <div id="editorBody" class="editor-empty">Редактирование появится здесь.</div>
+      </div>
+
+      <div class="card panel">
+        <h2>Период</h2>
+        <div class="muted" id="periodInfo"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px">
+          <button class="btn primary" id="closeBtn">Закрыть период…</button>
+          <button class="btn" id="postBtn" disabled>Провести</button>
+          <button class="btn ghost" id="reopenBtn" style="display:none">Открыть для исправления…</button>
+        </div>
+      </div>
+
+      <div class="card panel">
+        <h2>Легенда</h2>
+        <div class="legend" id="legend"></div>
+      </div>
+
+      <div class="card panel">
+        <h2>История</h2>
+        <div class="history" id="history"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg" aria-hidden="true">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const COLORS = ['#2f6bff', '#1b8f5a', '#a855f7', '#e68a00', '#0f8b8d', '#c2417a'];
+  const employeeSeed = [
+    { id: 'e1', uuid: '20170222-5670-4067-8017-FF5F40F1A23E', name: 'Анна Иванова', role: 'Бариста', stores: ['s1', 's2'] },
+    { id: 'e2', uuid: '20170222-5670-4067-8017-FF5F40F1A23F', name: 'Пётр Сидоров', role: 'Бариста', stores: ['s1'] },
+    { id: 'e3', uuid: '20170222-5670-4067-8017-FF5F40F1A240', name: 'Мария Орлова', role: 'Кассир', stores: ['s1'] },
+    { id: 'e4', uuid: '20170222-5670-4067-8017-FF5F40F1A241', name: 'Илья Волков', role: 'Бариста', stores: ['s2'] }
+  ];
+  const stores = [
+    { id: 's1', name: 'Багратиона', employees: ['e1', 'e2', 'e3'] },
+    { id: 's2', name: 'Центральный', employees: ['e1', 'e4'] }
+  ];
+  const state = {
+    storeId: 's1',
+    view: 'calendar',
+    month: 11, // December 2026 (0-based)
+    year: 2026,
+    selected: null, // {employeeId, day}
+    gridSel: { r: 0, c: 0 },
+    status: 'draft', // draft | closed | posted
+    revision: 0,
+    plan: {},
+    actual: {},
+    overrides: {},
+    audit: [],
+    posting: null,
+    history: []
+  };
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const daysInMonth = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const dowMon = (y, m, d) => { const w = new Date(Date.UTC(y, m, d)).getUTCDay(); return (w + 6) % 7; };
+  const dayKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+  const employeesForStore = () => employeeSeed.filter(e => stores.find(s => s.id === state.storeId).employees.includes(e.id));
+  const empById = (id) => employeeSeed.find(e => e.id === id);
+  const colorFor = (id) => COLORS[employeeSeed.findIndex(e => e.id === id) % COLORS.length];
+  const initials = (name) => name.split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
+  const key = (emp, day) => `${emp}|${day}`;
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  function addAudit(action, detail) {
+    const now = new Date();
+    state.audit.unshift({ at: now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), action, detail, rev: state.revision });
+    renderHistory();
+  }
+  function seedData() {
+    const y = state.year, m = state.month;
+    const n = daysInMonth(y, m);
+    for (const e of employeesForStore()) {
+      for (let d = 1; d <= n; d++) {
+        const dow = dowMon(y, m, d);
+        const day = dayKey(y, m, d);
+        if (dow <= 4) {
+          state.plan[key(e.id, day)] = { status: 'work', from: '09:00', to: '18:00' };
+          if ((d + employeeSeed.indexOf(e)) % 4 !== 0) {
+            state.actual[key(e.id, day)] = { from: '09:04', to: '18:03', source: 'cash_shift' };
+          }
+        } else if (dow === 5 && d % 14 === 6) {
+          state.plan[key(e.id, day)] = { status: 'work', from: '10:00', to: '16:00' };
+          state.actual[key(e.id, day)] = { from: '10:12', to: '16:02', source: 'cash_shift' };
+        } else {
+          state.plan[key(e.id, day)] = { status: 'off' };
+        }
+      }
+    }
+    // Одно расхождение для демонстрации preflight
+    const mismatchDay = dayKey(y, m, 10);
+    const emp = employeesForStore()[0];
+    state.plan[key(emp.id, mismatchDay)] = { status: 'work', from: '09:00', to: '18:00' };
+    state.actual[key(emp.id, mismatchDay)] = { from: '09:05', to: '18:00', source: 'cash_shift', who: 'Пётр Сидоров', original: emp.name };
+    state.audit = [
+      { at: '09:00', action: 'sync', detail: 'Сотрудники и точки синхронизированы из Эвотора', rev: 0 },
+      { at: '09:01', action: 'sync', detail: 'Фактические смены загружены из документов Эвотор', rev: 0 }
+    ];
+  }
+  function formatMinutes(mins) {
+    if (!mins) return '0 ч';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h + (m ? `:${pad(m)}` : '') + ' ч';
+  }
+  function cellPlan(emp, day) { return state.plan[key(emp, day)] || null; }
+  function cellActual(emp, day) {
+    const ov = state.overrides[key(emp, day)];
+    if (ov) return { ...ov, overridden: true };
+    return state.actual[key(emp, day)] || null;
+  }
+  function cellMismatch(emp, day) {
+    const p = cellPlan(emp, day), a = cellActual(emp, day);
+    const planned = p && p.status === 'work';
+    if (planned && !a) return 'absent';
+    if (!planned && a) return 'unscheduled';
+    if (a && a.who && empById(emp) && a.who !== empById(emp).name) return 'replacement';
+    return '';
+  }
+  function lockDays() {
+    if (state.status === 'draft') return;
+    const y = state.year, m = state.month, n = daysInMonth(y, m);
+    return { start: dayKey(y, m, 1), end: dayKey(y, m, n) };
+  }
+  function isLockedDay(day) {
+    const l = lockDays(); if (!l) return false; return day >= l.start && day <= l.end;
+  }
+  function saveDraftPatch(emp, day, nextPlan) {
+    if (isLockedDay(day)) { toast('Период закрыт — сначала откройте для исправления'); return; }
+    if (nextPlan) state.plan[key(emp, day)] = nextPlan;
+    else delete state.plan[key(emp, day)];
+    addAudit('schedule.update', `${empById(emp).name} · ${day}: ${nextPlan ? nextPlan.status + (nextPlan.from ? ' ' + nextPlan.from + '-' + nextPlan.to : '') : 'удалено'}`);
+    renderAll();
+  }
+  function renderHeader() {
+    const statusText = state.status === 'draft' ? 'Черновик' : state.status === 'closed' ? 'Закрыт' : 'Проведён';
+    const pill = $('statusPill'); pill.textContent = statusText + (state.revision ? ` · рев. ${state.revision}` : ''); pill.className = 'pill ' + state.status;
+    $('periodInfo').textContent = state.status === 'draft'
+      ? 'Период 01–15 декабря. Закрытие зафиксирует снимок и заблокирует правки.'
+      : state.status === 'closed'
+      ? 'Период закрыт. Снимок сохранён; правки заблокированы. Можно провести или открыть для исправления.'
+      : `Проведён${state.posting ? ' · ' + state.posting.id : ''}. Для исправления используйте корректировку/повторное открытие владельцем.`;
+    $('lockBanner').className = 'banner ' + (state.status === 'draft' ? 'locked' : state.status === 'closed' ? 'locked' : 'posted');
+    if (state.status === 'draft') {
+      $('lockBanner').className = 'banner';
+      $('lockBanner').textContent = '';
+    } else if (state.status === 'closed') {
+      $('lockBanner').innerHTML = '<b>Период закрыт</b> · снимок ревизии ' + state.revision + ' сохранён, правки заблокированы.';
+    } else {
+      $('lockBanner').innerHTML = '<b>Период проведён</b> · ' + (state.posting ? state.posting.id + ' · ' + state.posting.amount : '') + ' · изменения через корректировку или reopen владельцем.';
+    }
+    $('closeBtn').style.display = state.status === 'draft' ? '' : 'none';
+    $('postBtn').style.display = state.status === 'closed' ? '' : 'none';
+    $('postBtn').disabled = state.status !== 'closed';
+    $('reopenBtn').style.display = state.status === 'draft' ? 'none' : '';
+    $('reopenBtn').textContent = state.status === 'posted' ? 'Открыть проведённый…' : 'Открыть для исправления…';
+  }
+  function renderCalendar() {
+    const y = state.year, m = state.month, n = daysInMonth(y, m);
+    const firstDow = dowMon(y, m, 1);
+    const prevN = daysInMonth(y, m - 1);
+    const today = new Date();
+    const isToday = (d) => today.getFullYear() === y && today.getMonth() === m && today.getDate() === d;
+    let html = '<div class="cal-head"><div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Вс</div></div><div class="cal-grid">';
+    for (let i = 0; i < firstDow; i++) {
+      const d = prevN - firstDow + i + 1;
+      html += `<div class="day other"><div class="daynum"><span>${d}</span></div></div>`;
+    }
+    for (let d = 1; d <= n; d++) {
+      const day = dayKey(y, m, d);
+      const dow = dowMon(y, m, d);
+      const chips = employeesForStore().map(e => {
+        const p = cellPlan(e.id, day), a = cellActual(e.id, day);
+        if (!p || p.status !== 'work') return '';
+        const mismatch = cellMismatch(e.id, day);
+        const text = p.from && p.to ? `${p.from}–${p.to}` : 'Смена';
+        const fact = a ? ` · факт ${a.from || ''}–${a.to || ''}` : '';
+        return `<button class="chip" draggable="${state.status === 'draft'}" data-emp="${e.id}" data-day="${day}" style="background:${colorFor(e.id)}1c;color:${colorFor(e.id)}"><span class="dot" style="background:${colorFor(e.id)}"></span>${e.name.split(' ')[0]} <span class="time">${text}</span>${a ? '<span class="fact">●</span>' : ''}${mismatch === 'replacement' ? '<span class="fact">⇄</span>' : ''}</button>`;
+      }).join('');
+      html += `<div class="day ${dow >= 5 ? 'weekend' : ''} ${isToday(d) ? 'today' : ''}" data-day="${day}">
+        <div class="daynum"><span>${d}</span><button class="add" data-add="${day}" title="Добавить смену">+</button></div>${chips || ''}
+      </div>`;
+    }
+    const totalCells = firstDow + n;
+    const tail = (7 - totalCells % 7) % 7;
+    for (let i = 1; i <= tail; i++) html += `<div class="day other"><div class="daynum"><span>${i}</span></div></div>`;
+    html += '</div>';
+    $('calendar').innerHTML = html;
+    $('calendar').querySelectorAll('.day[data-day]').forEach(el => {
+      el.addEventListener('dragover', e => { if (state.status === 'draft') { e.preventDefault(); el.classList.add('drop'); } });
+      el.addEventListener('dragleave', () => el.classList.remove('drop'));
+      el.addEventListener('drop', e => {
+        e.preventDefault(); el.classList.remove('drop');
+        const emp = e.dataTransfer.getData('text/emp');
+        const from = e.dataTransfer.getData('text/day');
+        const to = el.dataset.day;
+        if (!emp || !from || !to || from === to) return;
+        if (isLockedDay(to) || isLockedDay(from)) { toast('Период закрыт'); return; }
+        const p = cellPlan(emp, from);
+        if (p) {
+          state.plan[key(emp, to)] = { ...p };
+          delete state.plan[key(emp, from)];
+          addAudit('schedule.drag', `${empById(emp).name}: ${from} → ${to}`);
+          toast('Смена перенесена');
+          renderAll();
+        }
+      });
+    });
+    $('calendar').querySelectorAll('.chip').forEach(el => {
+      el.addEventListener('dragstart', e => {
+        if (state.status !== 'draft') { e.preventDefault(); return; }
+        e.dataTransfer.setData('text/emp', el.dataset.emp);
+        e.dataTransfer.setData('text/day', el.dataset.day);
+        el.classList.add('dragging');
+      });
+      el.addEventListener('dragend', () => el.classList.remove('dragging'));
+      el.addEventListener('click', () => selectCell(el.dataset.emp, el.dataset.day));
+    });
+    $('calendar').querySelectorAll('.add').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.status !== 'draft') { toast('Период закрыт'); return; }
+        const day = el.dataset.add;
+        const emps = employeesForStore();
+        // Быстрое создание: последний выбранный или первый сотрудник, обычный шаблон 09-18
+        const emp = state.selected && emps.find(x => x.id === state.selected.emp) ? state.selected.emp : emps[0].id;
+        state.plan[key(emp, day)] = { status: 'work', from: '09:00', to: '18:00' };
+        addAudit('schedule.create', `${empById(emp).name} · ${day}: 09:00–18:00 (шаблон)`);
+        selectCell(emp, day);
+      });
+    });
+  }
+  function renderGrid() {
+    const y = state.year, m = state.month, n = daysInMonth(y, m, 1);
+    const emps = employeesForStore();
+    let html = '<thead><tr><th class="emp">Сотрудник · Эвотор</th>';
+    for (let d = 1; d <= n; d++) html += `<th>${d}</th>`;
+    html += '<th>Итого</th></tr></thead><tbody>';
+    emps.forEach((e, r) => {
+      html += `<tr><td class="emp"><div style="display:flex;align-items:center;gap:6px"><span class="avatar" style="width:22px;height:22px;font-size:9px;background:${colorFor(e.id)}">${initials(e.name)}</span><span><b>${e.name}</b><br><span style="color:#707784;font-size:10px">${e.role} · из Эвотор</span></span></div></td>`;
+      let total = 0;
+      for (let d = 1; d <= n; d++) {
+        const day = dayKey(y, m, d);
+        const dow = dowMon(y, m, d);
+        const p = cellPlan(e.id, day), a = cellActual(e.id, day), mm = cellMismatch(e.id, day);
+        if (p && p.status === 'work' && p.from && p.to) {
+          const [fh, fm] = p.from.split(':').map(Number), [th, tm] = p.to.split(':').map(Number);
+          total += Math.max(0, (th * 60 + tm) - (fh * 60 + fm));
+        }
+        let txt = '';
+        if (p && p.status === 'work') txt += `<span class="cellplan">${p.from}–${p.to}</span>`;
+        else if (p) txt += `<span class="celloff">${p.status === 'off' ? 'В' : p.status}</span>`;
+        if (a) txt += `<span class="cellfact">факт ${a.from || ''}${a.to ? '–' + a.to : ''}${a.who ? ' · ' + a.who : ''}</span>`;
+        else if (p && p.status === 'work') txt += `<span class="cellwarn">нет факта</span>`;
+        if (mm) txt += `<span class="cellwarn">${mm}</span>`;
+        const sel = state.gridSel.r === r && state.gridSel.c === d - 1 ? 'sel' : '';
+        html += `<td class="cell ${dow >= 5 ? 'weekend' : ''} ${sel}" data-r="${r}" data-c="${d - 1}" data-emp="${e.id}" data-day="${day}"><div class="celltxt">${txt || '<span class="celloff">·</span>'}</div></td>`;
+      }
+      html += `<td class="emp" style="position:static"><b>${formatMinutes(total)}</b></td></tr>`;
+    });
+    html += '</tbody>';
+    const table = $('grid'); table.innerHTML = html;
+    table.querySelectorAll('td.cell').forEach(td => {
+      td.addEventListener('click', () => { state.gridSel = { r: Number(td.dataset.r), c: Number(td.dataset.c) }; selectCell(td.dataset.emp, td.dataset.day); });
+    });
+  }
+  function renderEditor() {
+    if (!state.selected) {
+      $('editorTitle').textContent = 'Редактор';
+      $('editorSub').textContent = 'Выберите смену в календаре или ячейку в таблице.';
+      $('editorBody').innerHTML = '<div class="editor-empty">Редактирование появится здесь. В календаре смены можно перетаскивать, в таблице — выделять диапазоны и работать с клавиатуры.</div>';
+      return;
+    }
+    const { emp: empId, day } = state.selected;
+    const emp = empById(empId), p = cellPlan(empId, day) || { status: 'off' }, a = cellActual(empId, day);
+    const locked = isLockedDay(day);
+    $('editorTitle').textContent = `${emp.name} · ${Number(day.slice(8))} декабря`;
+    $('editorSub').textContent = locked ? 'Период закрыт: редактирование заблокировано' : 'План и эффективный факт. Факт Эвтора сохраняется отдельно.';
+    $('editorBody').innerHTML = `
+      <div class="editor-employee"><span class="avatar" style="background:${colorFor(empId)}">${initials(emp.name)}</span><div><b>${emp.name}</b><div class="muted">${emp.role} · UUID ${emp.uuid.slice(0, 8)}… · из Эвотора</div></div></div>
+      <div class="field"><label>Статус плана</label><select id="planStatus" ${locked ? 'disabled' : ''}>
+        <option value="work" ${p.status === 'work' ? 'selected' : ''}>Рабочий день</option>
+        <option value="off" ${p.status === 'off' ? 'selected' : ''}>Выходной</option>
+        <option value="vacation" ${p.status === 'vacation' ? 'selected' : ''}>Отпуск</option>
+        <option value="sick" ${p.status === 'sick' ? 'selected' : ''}>Больничный</option>
+      </select></div>
+      <div class="row2"><div class="field"><label>Начало</label><input id="planFrom" type="time" value="${p.from || '09:00'}" ${locked ? 'disabled' : ''}></div><div class="field"><label>Конец</label><input id="planTo" type="time" value="${p.to || '18:00'}" ${locked ? 'disabled' : ''}></div></div>
+      <div class="factbox">
+        <div class="factrow"><span>Факт Эвтор</span><span class="${a ? 'ok' : 'warn'}">${a ? (a.from || 'есть') + (a.to ? '–' + a.to : '') + (a.who ? ' · ' + a.who : '') : 'нет данных'}</span></div>
+        <div class="factrow"><span>Источник</span><span class="muted">${a?.overridden ? 'ручная корректировка' : a ? 'cash_shift / документы Эвотора' : '—'}</span></div>
+        <div class="factrow"><span>Совпадение</span><span class="${cellMismatch(empId, day) ? 'warn' : 'ok'}">${cellMismatch(empId, day) || 'ok'}</span></div>
+      </div>
+      <div class="field"><label>Ручная корректировка факта (если сотрудник работал под чужим логином)</label>
+        <select id="overrideWho" ${locked ? 'disabled' : ''}><option value="">Не менять</option>${employeesForStore().map(x => `<option value="${x.id}" ${a?.who === x.name ? 'selected' : ''}>${x.name}</option>`).join('')}</select>
+      </div>
+      <div class="field"><label>Причина корректировки</label><input id="overrideReason" type="text" placeholder="Например: работал под логином Анны" ${locked ? 'disabled' : ''} value="${a?.reason || ''}"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn primary" id="savePlan" ${locked ? 'disabled' : ''}>Сохранить план</button>
+        <button class="btn" id="saveOverride" ${locked ? 'disabled' : ''}>Применить факт</button>
+      </div>
+      ${locked ? '<div class="muted" style="margin-top:8px;color:#a66a00">Период закрыт. Для правки нажмите «Открыть для исправления…».</div>' : ''}
+    `;
+    if (!locked) {
+      $('savePlan').addEventListener('click', () => {
+        const status = $('planStatus').value;
+        const next = status === 'work' ? { status, from: $('planFrom').value || '09:00', to: $('planTo').value || '18:00' } : { status };
+        if (next.status === 'work' && next.from >= next.to) { toast('Конец смены должен быть позже начала'); return; }
+        saveDraftPatch(empId, day, next);
+        toast('План сохранён');
+      });
+      $('saveOverride').addEventListener('click', () => {
+        const whoId = $('overrideWho').value;
+        const reason = $('overrideReason').value.trim();
+        if (!whoId) { toast('Выберите сотрудника для корректировки'); return; }
+        if (!reason) { toast('Укажите причину корректировки'); return; }
+        const base = state.actual[key(empId, day)] || cellPlan(empId, day) || { from: '09:00', to: '18:00' };
+        state.overrides[key(empId, day)] = { from: base.from, to: base.to, who: empById(whoId).name, reason, overridden: true };
+        addAudit('override', `${emp.name} → ${empById(whoId).name} · ${day} · ${reason}`);
+        toast('Фактический работник изменён');
+        renderAll();
+      });
+    }
+  }
+  function selectCell(emp, day) {
+    state.selected = { emp, day };
+    const emps = employeesForStore();
+    const r = emps.findIndex(e => e.id === emp);
+    const c = Number(day.slice(8)) - 1;
+    if (r >= 0) state.gridSel = { r, c };
+    renderAll();
+  }
+  function renderLegend() {
+    $('legend').innerHTML = employeesForStore().map(e => `<div class="legend-row"><span class="legend-dot" style="background:${colorFor(e.id)}"></span><b>${e.name}</b><span class="muted">${e.role}</span></div>`).join('')
+      + '<div class="legend-row" style="margin-top:4px"><span class="legend-dot" style="background:#1b8f5a"></span><span class="muted">есть факт Эвтора</span></div>'
+      + '<div class="legend-row"><span class="legend-dot" style="background:#a66a00"></span><span class="muted">расхождение план/факт</span></div>';
+  }
+  function renderHistory() {
+    $('history').innerHTML = state.audit.map(a => `<div class="hist-item"><b>${a.at}</b> · ${a.action}${a.rev ? ' · рев. ' + a.rev : ''}<br><span class="muted">${a.detail}</span></div>`).join('');
+  }
+  function renderAll() {
+    renderHeader();
+    if (state.view === 'calendar') { $('calendarCard').style.display = ''; $('gridCard').style.display = 'none'; $('modeHint').textContent = 'Календарь: нажмите + для быстрого создания, перетащите смену на другой день.'; renderCalendar(); }
+    else { $('calendarCard').style.display = 'none'; $('gridCard').style.display = ''; $('modeHint').textContent = 'Таблица: навигация стрелками, выбор диапазона, копирование/вставка как в Excel.'; renderGrid(); }
+    renderEditor(); renderLegend(); renderHistory(); renderHeader();
+  }
+  function openModal(title, bodyHtml, actions) {
+    $('modalTitle').textContent = title; $('modalBody').innerHTML = bodyHtml; $('modalActions').innerHTML = '';
+    actions.forEach(a => { const b = document.createElement('button'); b.className = 'btn ' + (a.className || ''); b.textContent = a.label; b.addEventListener('click', a.onClick); $('modalActions').appendChild(b); });
+    $('modalBg').classList.add('show'); $('modalBg').setAttribute('aria-hidden', 'false');
+  }
+  function closeModal() { $('modalBg').classList.remove('show'); $('modalBg').setAttribute('aria-hidden', 'true'); }
+  function preflight() {
+    const mismatches = [];
+    for (const e of employeesForStore()) for (let d = 1; d <= daysInMonth(state.year, state.month); d++) {
+      const day = dayKey(state.year, state.month, d);
+      const mm = cellMismatch(e.id, day);
+      if (mm) mismatches.push(`${e.name}, ${d} ${monthName(state.month)}: ${mm}`);
+    }
+    return { blockers: [], warnings: mismatches };
+  }
+  function monthName(m) { return ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m]; }
+  function openCloseModal() {
+    const pf = preflight();
+    const totalHours = employeesForStore().reduce((sum, e) => {
+      for (let d = 1; d <= daysInMonth(state.year, state.month); d++) {
+        const p = cellPlan(e.id, dayKey(state.year, state.month, d));
+        if (p && p.status === 'work') { const [fh, fm] = p.from.split(':').map(Number), [th, tm] = p.to.split(':').map(Number); sum += Math.max(0, th * 60 + tm - (fh * 60 + fm)); }
+      }
+      return sum;
+    }, 0) / 60;
+    const body = `
+      <div class="muted">Закрытие зафиксирует снимок плана, эффективного факта, ставок и сумм. После закрытия правки запрещены до открытия с указанием причины.</div>
+      <ul>
+        <li>Сотрудников из Эвтора: <b>${employeesForStore().length}</b></li>
+        <li>Часов по плану: <b>${Number(totalHours.toFixed(1))} ч</b></li>
+        <li>Блокеров: <b class="ok">${pf.blockers.length}</b></li>
+        <li>Предупреждений: <b class="${pf.warnings.length ? 'warn' : 'ok'}">${pf.warnings.length}</b></li>
+      </ul>
+      ${pf.warnings.length ? `<div class="factbox"><b>Предупреждения:</b>${pf.warnings.map(w => `<div>• ${w}</div>`).join('')}<label class="checkline"><input type="checkbox" id="ackWarn"> Понимаю и принимаю предупреждения</label></div>` : ''}
+    `;
+    openModal('Закрыть период 01–15 декабря', body, [
+      { label: 'Отмена', onClick: closeModal },
+      { label: 'Закрыть период', className: 'primary', onClick: () => {
+          if (pf.warnings.length && !$('ackWarn').checked) { toast('Подтвердите предупреждения'); return; }
+          if (pf.blockers.length) { toast('Есть блокеры'); return; }
+          state.status = 'closed'; state.revision += 1;
+          addAudit('period.close', `Закрыт период 01–15 декабря · рев. ${state.revision} · снимок сохранён${pf.warnings.length ? ' · предупреждений: ' + pf.warnings.length : ''}`);
+          closeModal(); renderAll(); toast('Период закрыт');
+      }}
+    ]);
+  }
+  function openPostModal() {
+    const body = `<div class="muted">Проводка сформирует неизменяемую запись реестра и файл выгрузки для бухгалтерии. После проводки период остаётся read-only.</div>
+      <ul><li>Статус: <b>закрыт</b>, ревизия ${state.revision}</li><li>Формат: внутренний ledger + XLSX/CSV</li><li>Изменения после проводки: корректировка следующего периода или reopen владельцем с reversing-записью.</li></ul>`;
+    openModal('Провести период', body, [
+      { label: 'Отмена', onClick: closeModal },
+      { label: 'Провести', className: 'primary', onClick: () => {
+          state.status = 'posted';
+          state.posting = { id: `POST-${state.year}-${pad(state.month + 1)}-1`, amount: 'по расчёту ставок · RUB', createdAt: new Date().toLocaleString('ru-RU') };
+          addAudit('period.post', `Проведено · ${state.posting.id}`);
+          closeModal(); renderAll(); toast('Проводка создана');
+      }}
+    ]);
+  }
+  function openReopenModal() {
+    const posted = state.status === 'posted';
+    const body = `
+      <div class="muted">${posted ? 'Период уже проведён. Потребуется reversing-проводка и новая ревизия. Это действие доступно только владельцу.' : 'Закрытый период будет переоткрыт; предыдущий снимок сохранится в истории.'}</div>
+      <div class="checkline"><input type="checkbox" id="ackReopen"> <label for="ackReopen">Я понимаю, что изменение будет зафиксировано в аудите${posted ? ' и создаст обратную проводку' : ''}.</label></div>
+      <div class="field"><label>Причина (обязательно)</label><input type="text" id="reopenReason" placeholder="Например: ошибка корректировки сотрудника, согласовано с бухгалтером"></div>
+      <div class="field"><label>Подтверждение действия</label><input type="text" id="reopenConfirm" placeholder="Введите ЗАКРЫТЬ"></div>
+    `;
+    openModal(posted ? 'Открыть проведённый период' : 'Открыть закрытый период', body, [
+      { label: 'Отмена', onClick: closeModal },
+      { label: 'Открыть для исправления', className: 'danger', onClick: () => {
+          if (!$('ackReopen').checked) { toast('Подтвердите действие'); return; }
+          const reason = $('reopenReason').value.trim();
+          if (reason.length < 10) { toast('Укажите причину подробнее (минимум 10 символов)'); return; }
+          if ($('reopenConfirm').value.trim().toUpperCase() !== 'ЗАКРЫТЬ') { toast('Введите слово ЗАКРЫТЬ для подтверждения'); return; }
+          state.status = 'draft'; state.revision += 1; state.posting = posted ? { ...state.posting, reversedBy: state.revision } : null;
+          addAudit(posted ? 'period.reopen_posted' : 'period.reopen', `Причина: ${reason} · рев. ${state.revision}${posted ? ' · reversing' : ''}`);
+          closeModal(); renderAll(); toast('Период открыт для исправления');
+      }}
+    ]);
+  }
+  function bindEvents() {
+    $('storeSelect').addEventListener('change', (e) => {
+      state.storeId = e.target.value; state.selected = null;
+      seedData(); addAudit('store.switch', `Точка: ${e.target.options[e.target.selectedIndex].text}`); renderAll();
+    });
+    $('viewCal').addEventListener('click', () => { state.view = 'calendar'; $('viewCal').classList.add('on'); $('viewGrid').classList.remove('on'); renderAll(); });
+    $('viewGrid').addEventListener('click', () => { state.view = 'grid'; $('viewGrid').classList.add('on'); $('viewCal').classList.remove('on'); renderAll(); });
+    $('prevMonth').addEventListener('click', () => { if (state.status !== 'draft') { toast('Сначала откройте/закройте текущий период'); return; } state.month--; if (state.month < 0) { state.month = 11; state.year--; } state.selected = null; seedData(); renderAll(); });
+    $('nextMonth').addEventListener('click', () => { if (state.status !== 'draft') { toast('Сначала откройте/закройте текущий период'); return; } state.month++; if (state.month > 11) { state.month = 0; state.year++; } state.selected = null; seedData(); renderAll(); });
+    $('todayBtn').addEventListener('click', () => { state.month = 11; state.year = 2026; state.selected = null; seedData(); renderAll(); });
+    $('closeBtn').addEventListener('click', openCloseModal);
+    $('postBtn').addEventListener('click', openPostModal);
+    $('reopenBtn').addEventListener('click', openReopenModal);
+    $('modalBg').addEventListener('click', (e) => { if (e.target === $('modalBg')) closeModal(); });
+    document.addEventListener('keydown', (e) => {
+      if ($('modalBg').classList.contains('show')) { if (e.key === 'Escape') closeModal(); return; }
+      if (state.view === 'grid' && !['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) {
+        const emps = employeesForStore(), n = daysInMonth(state.year, state.month);
+        let { r, c } = state.gridSel; let moved = false;
+        if (e.key === 'ArrowUp') { r = Math.max(0, r - 1); moved = true; }
+        if (e.key === 'ArrowDown') { r = Math.min(emps.length - 1, r + 1); moved = true; }
+        if (e.key === 'ArrowLeft') { c = Math.max(0, c - 1); moved = true; }
+        if (e.key === 'ArrowRight') { c = Math.min(n - 1, c + 1); moved = true; }
+        if (moved) { e.preventDefault(); state.gridSel = { r, c }; const emp = emps[r].id, day = dayKey(state.year, state.month, c + 1); state.selected = { emp, day }; renderAll(); }
+        if (e.key === 'Enter') { e.preventDefault(); const emp = emps[r].id, day = dayKey(state.year, state.month, c + 1); selectCell(emp, day); document.getElementById('planStatus')?.focus(); }
+      }
+    });
+  }
+  function init() {
+    const sel = $('storeSelect');
+    sel.innerHTML = stores.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+    state.storeId = 's1'; seedData(); bindEvents(); renderAll();
+    $('evotorSync').textContent = `Синхронизировано из Эвотора: ${employeeSeed.length} сотрудника · 2 точки`;
+  }
+  init();
+})();
+</script>
+</body>
+</html>

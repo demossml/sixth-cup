@@ -8,8 +8,12 @@ import {
   publishMonth, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
-  approvePayroll, computePayroll, getPayroll, listPayRates, reopenPayroll, savePayRate, type PayrollPeriod,
+  computePayroll, getPayroll, listPayRates, savePayRate, type PayrollPeriod,
 } from './payroll'
+import { ensurePeriodRow, periodBoundsFor, periodKindFromPayroll } from './timesheetLocks'
+import {
+  closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
+} from './timesheetPeriods'
 
 function roleOf(c: unknown): string {
   return ((c as { get?: (k: string) => string }).get?.('adminRole') || 'owner')
@@ -55,7 +59,38 @@ export const staffTimesheetAdminRoutes = new Hono()
     const month = c.req.query('month') || ''
     if (!validMonth(month)) throw bad('month must be YYYY-MM', 400)
     const staffIdRaw = Number(c.req.query('staffId') || 0)
-    return c.json({ ok: true, ...buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null }) })
+    const kindRaw = c.req.query('kind') || 'month'
+    const kind = kindRaw === 'half_1' || kindRaw === 'half_2' ? kindRaw : 'month'
+    const period = ensurePeriodRow(db, storeUuid, month, kind)
+    const live = buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null })
+    let ts: any = live
+    let fromSnapshot = false
+    if (['closed', 'posted'].includes(period.status) && period.current_snapshot_id) {
+      const snap = db.prepare(`SELECT payload_json FROM timesheet_period_snapshots WHERE id=?`).get(period.current_snapshot_id) as { payload_json: string } | undefined
+      if (snap) {
+        try {
+          const parsed = JSON.parse(snap.payload_json) as { timesheet?: any }
+          if (parsed.timesheet) { ts = parsed.timesheet; fromSnapshot = true }
+        } catch { /* live fallback */ }
+      }
+    }
+    let sync = { lastSyncedAt: null as number | null, employees: 0, devices: 0 }
+    try {
+      const e = db.prepare(`SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM evotor_employees`).get() as { n: number; at: number | null }
+      const d = db.prepare(`SELECT COUNT(*) AS n FROM evotor_devices`).get() as { n: number }
+      sync = { lastSyncedAt: e.at, employees: Number(e.n), devices: Number(d.n) }
+    } catch { /* optional */ }
+    let alerts: unknown[] = []
+    try { alerts = db.prepare(`SELECT * FROM timesheet_period_alerts WHERE period_id=? AND resolved_at IS NULL ORDER BY detected_at DESC`).all(period.id) }
+    catch { /* optional */ }
+    return c.json({
+      ok: true, ...ts, fromSnapshot, sync, alerts,
+      period: {
+        id: period.id, key: period.period_key, kind: period.kind, start: period.period_start, end: period.period_end,
+        status: period.status, revision: period.revision, locked: ['closed', 'posted'].includes(period.status),
+        closedAt: period.closed_at, postedAt: period.posted_at, currentSnapshotId: period.current_snapshot_id,
+      },
+    })
   })
   .get('/timesheet/day', (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
@@ -246,15 +281,103 @@ export const staffTimesheetAdminRoutes = new Hono()
     return c.json({ ok: true, ...data })
   })
   .post('/payroll/approve',
-    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1') })),
+    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'), acceptWarnings: z.array(z.string()).optional() })),
     (c) => {
       const p = c.req.valid('json')
-      return c.json({ ok: true, ...approvePayroll(db, { ...p, by: roleOf(c) }) })
+      const kind = periodKindFromPayroll(p.period)
+      const period = ensurePeriodRow(db, p.storeUuid, p.month, kind)
+      const pf = preflightPeriod(db, period)
+      const accepted = p.acceptWarnings ?? pf.warnings.map((w) => w.key)
+      return c.json({ ...closePeriod(db, { storeUuid: p.storeUuid, month: p.month, kind, actor: roleOf(c), actorRole: roleOf(c), acceptWarnings: accepted }) })
     })
   .post('/payroll/reopen',
-    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1') })),
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'),
+      reason: z.string().min(10).optional(), confirmation: z.string().optional(), reopenSecret: z.string().optional(),
+    })),
     (c) => {
-      if (roleOf(c) !== 'owner') throw bad('Only owner can reopen payroll period', 403)
       const p = c.req.valid('json')
-      return c.json({ ok: true, ...reopenPayroll(db, { ...p, by: roleOf(c) }) })
+      const kind = periodKindFromPayroll(p.period)
+      const period = ensurePeriodRow(db, p.storeUuid, p.month, kind)
+      if (db.prepare(`SELECT status FROM timesheet_periods WHERE id=?`).get(period.id) && !['closed','posted'].includes(period.status)) {
+        db.prepare(`UPDATE timesheet_periods SET status='closed', closed_at=COALESCE(closed_at,?), closed_by=COALESCE(closed_by,?) WHERE id=?`).run(Date.now(), roleOf(c), period.id)
+      }
+      return c.json({ ...reopenPeriod(db, {
+        periodId: period.id, reason: p.reason ?? 'reopen payroll period', confirmation: p.confirmation ?? 'ЗАКРЫТЬ',
+        reopenSecret: p.reopenSecret, actor: roleOf(c), actorRole: roleOf(c),
+      }) })
     })
+
+  .get('/timesheet/periods', (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    const year = Number(c.req.query('year') || new Date().getFullYear())
+    return c.json({ ok: true, periods: listPeriods(db, storeUuid, year) })
+  })
+  .get('/timesheet/periods/preflight', (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    const month = c.req.query('month') || ''
+    if (!validMonth(month)) throw bad('month must be YYYY-MM', 400)
+    const kindRaw = c.req.query('kind') || 'month'
+    const kind = kindRaw === 'half_1' || kindRaw === 'half_2' ? kindRaw : 'month'
+    const period = ensurePeriodRow(db, storeUuid, month, kind)
+    return c.json({ ok: true, period, ...preflightPeriod(db, period) })
+  })
+  .post('/timesheet/periods/close',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      kind: z.enum(['half_1', 'half_2', 'month']).default('month'), acceptWarnings: z.array(z.string()).optional(),
+    })),
+    (c) => {
+      const role = roleOf(c)
+      if (!['owner', 'manager'].includes(role)) throw bad('Insufficient role', 403)
+      const p = c.req.valid('json')
+      return c.json(closePeriod(db, { storeUuid: p.storeUuid, month: p.month, kind: p.kind, actor: role, actorRole: role, acceptWarnings: p.acceptWarnings }))
+    })
+  .get('/timesheet/periods/:id', (c) => {
+    const id = Number(c.req.param('id'))
+    const p = getPeriodById(db, id)
+    if (!p) throw bad('period not found', 404)
+    return c.json({ ok: true, period: p, history: periodHistory(db, id) })
+  })
+  .get('/timesheet/periods/:id/history', (c) => {
+    const id = Number(c.req.param('id'))
+    return c.json({ ok: true, ...periodHistory(db, id) })
+  })
+  .post('/timesheet/periods/:id/post',
+    zValidator('json', z.object({ format: z.enum(['xlsx', 'csv', 'json', 't13']).default('xlsx') })),
+    (c) => {
+      const role = roleOf(c)
+      if (!['owner', 'manager'].includes(role)) throw bad('Insufficient role', 403)
+      const id = Number(c.req.param('id'))
+      return c.json(postPeriod(db, { periodId: id, actor: role, actorRole: role, format: c.req.valid('json').format }))
+    })
+  .post('/timesheet/periods/:id/reopen',
+    zValidator('json', z.object({
+      reason: z.string().min(10).max(500), confirmation: z.string().min(1).max(32), reopenSecret: z.string().max(200).optional(),
+    })),
+    (c) => {
+      const role = roleOf(c)
+      const p = c.req.valid('json')
+      return c.json(reopenPeriod(db, { periodId: Number(c.req.param('id')), reason: p.reason, confirmation: p.confirmation, reopenSecret: p.reopenSecret, actor: role, actorRole: role }))
+    })
+  .get('/timesheet/periods/:id/export', (c) => {
+    const id = Number(c.req.param('id'))
+    const raw = (c.req.query('format') || 'xlsx') as 'xlsx' | 'csv' | 'json' | 't13'
+    const format = ['xlsx', 'csv', 'json', 't13'].includes(raw) ? raw : 'xlsx'
+    const out = periodExport(db, id, format)
+    return new Response(out.buffer as BodyInit, {
+      status: 200,
+      headers: {
+        'Content-Type': out.contentType,
+        'Content-Disposition': `attachment; filename="${out.filename.replace(/[^\w.-]/g, '_')}"`,
+      },
+    })
+  })
+  .get('/timesheet/audit', (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    const periodKey = c.req.query('periodKey') || null
+    const limit = Math.min(500, Math.max(1, Number(c.req.query('limit') || 100)))
+    const rows = db.prepare(`SELECT * FROM timesheet_audit_log WHERE store_uuid=? ${periodKey ? 'AND period_key=?' : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
+      .all(...(periodKey ? [storeUuid, periodKey, limit] : [storeUuid, limit]))
+    return c.json({ ok: true, audit: rows })
+  })

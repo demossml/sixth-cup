@@ -3,6 +3,8 @@ import type Database from 'better-sqlite3'
 import { bad } from '../../lib/errors'
 import { addDays, diffDays } from '../admin/analyticsV2/time'
 import { buildTimesheet, monthBounds, parseHM, validDay, validMonth } from './timesheet'
+import { periodBoundsFor, periodKindFromPayroll } from './timesheetLocks'
+import { auditTimesheet } from './timesheetAudit'
 
 export type PayrollPeriod = '1' | '2' | 'all'
 
@@ -38,12 +40,8 @@ export function savePayRate(
   const s = db.prepare(`SELECT id, name, evotor_employee_uuid AS uuid, store_uuid AS storeUuid FROM staff_members WHERE id=?`).get(input.staffId) as { id: number; name: string; uuid: string | null; storeUuid: string | null } | undefined
   if (!s) throw bad('Staff not found', 404)
   if (s.storeUuid && s.storeUuid !== input.storeUuid) throw bad('Staff belongs to another store', 400)
-  try {
-    const approved = db.prepare(`SELECT 1 FROM payroll_periods WHERE store_uuid=? AND status='approved' AND period_end>=? LIMIT 1`).get(input.storeUuid, input.effectiveFrom)
-    if (approved) throw bad('Cannot change rate overlapping an approved payroll period', 409)
-  } catch (e) {
-    if (e && typeof e === 'object' && 'status' in e) throw e
-  }
+  const locked = db.prepare(`SELECT period_key FROM timesheet_periods WHERE store_uuid=? AND status IN ('closed','posted') AND period_end>=? LIMIT 1`).get(input.storeUuid, input.effectiveFrom) as { period_key: string } | undefined
+  if (locked) throw bad(`period_locked:${locked.period_key}`, 423)
   const now = Date.now()
   const existingSame = db.prepare(`SELECT id FROM staff_pay_rates WHERE store_uuid=? AND staff_id=? AND effective_from=?`).get(input.storeUuid, input.staffId, input.effectiveFrom) as { id: number } | undefined
   if (existingSame) {
@@ -65,7 +63,9 @@ export function savePayRate(
     return Number(r.lastInsertRowid)
   })
   const id = tx()
-  return { ok: true, rate: db.prepare(`SELECT * FROM staff_pay_rates WHERE id=?`).get(id) }
+  const rate = db.prepare(`SELECT * FROM staff_pay_rates WHERE id=?`).get(id)
+  auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'rate', entityId: input.staffId, action: 'rate.set', after: rate, actor: input.by, at: now })
+  return { ok: true, rate }
 }
 
 export function computePayroll(
@@ -153,7 +153,8 @@ export function computePayroll(
       rateSegments: segments, amountKop, days, warnings,
     }
   })
-  const statusRow = db.prepare(`SELECT status, approved_by AS approvedBy, approved_at AS approvedAt, updated_at AS updatedAt FROM payroll_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, pb.key) as { status: string; approvedBy: string | null; approvedAt: number | null; updatedAt: number } | undefined
+  const periodKeyNew = periodBoundsFor(input.month, periodKindFromPayroll(period)).key
+  const statusRow = db.prepare(`SELECT status, closed_by AS approvedBy, closed_at AS approvedAt, updated_at AS updatedAt, revision FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, periodKeyNew) as { status: string; approvedBy: string | null; approvedAt: number | null; updatedAt: number; revision: number } | undefined
   const totalPlanned = rows.reduce((s, r) => s + r.plannedMinutes, 0)
   const totalRaw = rows.reduce((s, r) => s + r.rawActualMinutes, 0)
   const totalEffective = rows.reduce((s, r) => s + r.effectiveMinutes, 0)
@@ -161,6 +162,7 @@ export function computePayroll(
   return {
     storeUuid: input.storeUuid, month: input.month, period, periodKey: pb.key, periodStart: pb.start, periodEnd: pb.end,
     status: statusRow?.status ?? 'draft',
+    revision: statusRow?.revision ?? 0,
     approvedBy: statusRow?.approvedBy ?? null, approvedAt: statusRow?.approvedAt ?? null,
     rows,
     totals: { plannedMinutes: totalPlanned, rawActualMinutes: totalRaw, effectiveMinutes: totalEffective, amountKop: totalAmount },
@@ -170,14 +172,20 @@ export function computePayroll(
 export function getPayroll(db: Database.Database, input: { storeUuid: string; month: string; period?: PayrollPeriod; now?: number }) {
   const period = input.period ?? '1'
   const pb = periodBounds(input.month, period)
-  const statusRow = db.prepare(`SELECT status FROM payroll_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, pb.key) as { status: string } | undefined
-  if (statusRow?.status === 'approved') {
-    const snap = db.prepare(`SELECT payload_json FROM payroll_snapshots WHERE store_uuid=? AND period_key=? ORDER BY id DESC LIMIT 1`).get(input.storeUuid, pb.key) as { payload_json: string } | undefined
+  const key = periodBoundsFor(input.month, periodKindFromPayroll(period)).key
+  const statusRow = db.prepare(`SELECT status, revision, current_snapshot_id AS snapshotId FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, key) as { status: string; revision: number; snapshotId: number | null } | undefined
+  if (statusRow && ['closed', 'posted'].includes(statusRow.status) && statusRow.snapshotId) {
+    const snap = db.prepare(`SELECT payload_json FROM timesheet_period_snapshots WHERE id=?`).get(statusRow.snapshotId) as { payload_json: string } | undefined
     if (snap) {
-      try { return JSON.parse(snap.payload_json) } catch { /* пересчитаем */ }
+      try {
+        const parsed = JSON.parse(snap.payload_json) as { payroll?: Record<string, unknown> }
+        if (parsed.payroll) return { ...(parsed.payroll as ReturnType<typeof computePayroll>), status: statusRow.status, revision: statusRow.revision, fromSnapshot: true }
+      } catch { /* пересчитаем */ }
     }
   }
-  return computePayroll(db, input)
+  const computed = computePayroll(db, input)
+  if (statusRow) return { ...computed, status: statusRow.status, revision: statusRow.revision }
+  return computed
 }
 
 export function approvePayroll(db: Database.Database, input: { storeUuid: string; month: string; period: PayrollPeriod; by: string }) {

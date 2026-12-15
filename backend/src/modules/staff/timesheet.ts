@@ -6,6 +6,8 @@ import type Database from 'better-sqlite3'
 import { addDays, dayStartMs, diffDays, dowOfDay, localParts } from '../admin/analyticsV2/time'
 import { getDayStartHour } from '../admin/analyticsV2/settings'
 import { bad } from '../../lib/errors'
+import { assertWritable, findLockingPeriod } from './timesheetLocks'
+import { auditTimesheet } from './timesheetAudit'
 
 export type TimesheetMatch =
   | 'ok' | 'expected' | 'absent' | 'late' | 'early' | 'partial'
@@ -97,16 +99,27 @@ function employeeIdentity(staffId: number, evotorUuid: string | null | undefined
 }
 
 export function listStoreEmployees(db: Database.Database, storeUuid: string) {
-  const select = (strict: boolean) => db.prepare(`
-    SELECT id, name, role, store_uuid AS storeUuid, evotor_employee_uuid AS evotorEmployeeUuid
-    FROM staff_members
-    WHERE active=1 ${strict ? 'AND store_uuid=?' : "AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')"}
-    ORDER BY name, id
-  `).all(storeUuid) as { id: number; name: string; role: string; storeUuid: string | null; evotorEmployeeUuid: string | null }[]
+  type Emp = { id: number; name: string; role: string; position?: string | null; evotorRole?: string | null; storeUuid: string | null; evotorEmployeeUuid: string | null; stores?: string[] }
+  const load = (strict: boolean) => {
+    const rows = db.prepare(`
+      SELECT sm.id, sm.name, sm.role, sm.position, sm.evotor_role AS evotorRole,
+             sm.store_uuid AS storeUuid, sm.evotor_employee_uuid AS evotorEmployeeUuid
+      FROM staff_members sm
+      WHERE sm.active=1
+        ${strict ? "AND (sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?))" : "AND (sm.store_uuid=? OR sm.store_uuid IS NULL OR sm.store_uuid='')"}
+      ORDER BY sm.name, sm.id
+    `).all(...(strict ? [storeUuid, storeUuid] : [storeUuid])) as Emp[]
+    for (const e of rows) {
+      try {
+        e.stores = (db.prepare(`SELECT store_uuid FROM staff_store_links WHERE staff_id=? ORDER BY store_uuid`).all(e.id) as Array<{ store_uuid: string }>).map((x) => x.store_uuid)
+      } catch { e.stores = e.storeUuid ? [e.storeUuid] : [] }
+    }
+    return rows
+  }
   try {
-    const strict = select(true)
+    const strict = load(true)
     if (strict.length) return strict
-    return select(false)
+    return load(false)
   } catch {
     return []
   }
@@ -119,10 +132,7 @@ function planMinutes(status: string, start: string | null, end: string | null): 
 }
 
 function approvedForDaySync(db: Database.Database, storeUuid: string, day: string): boolean {
-  try {
-    return Boolean(db.prepare(`SELECT 1 FROM payroll_periods WHERE store_uuid=? AND period_start<=? AND period_end>=? AND status='approved' LIMIT 1`)
-      .get(storeUuid, day, day))
-  } catch { return false }
+  try { return Boolean(findLockingPeriod(db, storeUuid, day)) } catch { return false }
 }
 
 type RawActual = {
@@ -370,10 +380,10 @@ export function buildTimesheet(
       FROM staff_schedule_days sd
       JOIN staff_members sm ON sm.id=sd.staff_id
       WHERE sd.day>=? AND sd.day<=?
-        AND (sd.store_uuid=? OR sm.store_uuid=? OR (sd.store_uuid IS NULL AND (sm.store_uuid IS NULL OR sm.store_uuid='')))
+        AND (sd.store_uuid=? OR sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?) OR (sd.store_uuid IS NULL AND (sm.store_uuid IS NULL OR sm.store_uuid='')))
         ${input.staffId ? 'AND sd.staff_id=?' : ''}
       ORDER BY sd.day, sm.name, sd.id
-    `).all(...(input.staffId ? [b.start, b.end, storeUuid, storeUuid, input.staffId] : [b.start, b.end, storeUuid, storeUuid])) as Row[]
+    `).all(...(input.staffId ? [b.start, b.end, storeUuid, storeUuid, storeUuid, input.staffId] : [b.start, b.end, storeUuid, storeUuid, storeUuid])) as Row[]
   } catch { /* таблицы может не быть */ }
   const planned = plannedRows.map((r) => ({
     staffId: Number(r.staffId), evotorEmployeeUuid: (r.evotorEmployeeUuid as string | null) ?? null,
@@ -589,7 +599,8 @@ export function upsertTimesheet(
       if (a == null || b == null) throw bad('work day requires HH:MM start and end', 400)
       if (a >= b) throw bad('start must be before end', 400)
     }
-    if (approvedForDaySync(db, input.storeUuid, u.day)) throw bad('payroll period is approved', 409)
+    assertWritable(db, input.storeUuid, u.day)
+    if (approvedForDaySync(db, input.storeUuid, u.day)) throw bad('period_locked', 423)
   }
   const upsert = db.prepare(`
     INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label, store_uuid, updated_by, updated_at, source, version)
@@ -606,12 +617,16 @@ export function upsertTimesheet(
       version=staff_schedule_days.version + 1
   `)
   const now = Date.now()
-  db.transaction(() => {
+  const prevStmt = db.prepare(`SELECT status, start_hm AS start, end_hm AS end, label FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  const auditTx = db.transaction(() => {
     for (const u of input.updates) {
       const isWork = u.status === 'work'
+      const before = prevStmt.get(u.staffId, u.day) as Record<string, unknown> | undefined
       upsert.run(u.staffId, u.day, u.status, isWork ? u.start ?? null : null, isWork ? u.end ?? null : null, u.label ?? null, input.storeUuid, input.updatedBy, now)
+      auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${u.staffId}|${u.day}`, action: 'schedule.update', before, after: { status: u.status, start: isWork ? u.start ?? null : null, end: isWork ? u.end ?? null : null, label: u.label ?? null }, actor: input.updatedBy, at: now })
     }
-  })()
+  })
+  auditTx()
   return { ok: true, count: input.updates.length }
 }
 
@@ -632,25 +647,29 @@ export function unpublishMonth(db: Database.Database, storeUuid: string, month: 
   return { ok: true }
 }
 
-export function copyMonth(db: Database.Database, input: { storeUuid: string; fromMonth: string; toMonth: string; by: string }) {
+export function copyMonth(db: Database.Database, input: { storeUuid: string; fromMonth: string; toMonth: string; by: string; overwrite?: boolean }) {
   const from = monthBounds(input.fromMonth), to = monthBounds(input.toMonth)
-  if (approvedForDaySync(db, input.storeUuid, to.start)) throw bad('target period is approved', 409)
   const rows = db.prepare(`
     SELECT sd.staff_id AS staffId, sd.day, sd.status, sd.start_hm AS start, sd.end_hm AS end, sd.label, sm.evotor_employee_uuid AS evotorUuid
     FROM staff_schedule_days sd JOIN staff_members sm ON sm.id=sd.staff_id
-    WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sm.store_uuid=?)
-  `).all(from.start, from.end, input.storeUuid, input.storeUuid) as Row[]
+    WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?))
+  `).all(from.start, from.end, input.storeUuid, input.storeUuid, input.storeUuid) as Row[]
   const updates: { staffId: number; day: string; status: string; start?: string | null; end?: string | null; label?: string | null }[] = []
+  const existingStmt = db.prepare(`SELECT 1 FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  let skippedLocked = 0, skippedExisting = 0
   for (const r of rows) {
     const dayNum = Number(String(r.day).slice(8, 10))
     if (dayNum > to.days) continue
+    const day = `${input.toMonth}-${pad(dayNum)}`
+    if (findLockingPeriod(db, input.storeUuid, day)) { skippedLocked++; continue }
+    if (input.overwrite === false && existingStmt.get(Number(r.staffId), day)) { skippedExisting++; continue }
     updates.push({
-      staffId: Number(r.staffId), day: `${input.toMonth}-${pad(dayNum)}`, status: String(r.status),
+      staffId: Number(r.staffId), day, status: String(r.status),
       start: (r.start as string | null) ?? null, end: (r.end as string | null) ?? null, label: (r.label as string | null) ?? null,
     })
   }
   if (updates.length) upsertTimesheet(db, { storeUuid: input.storeUuid, updates, updatedBy: input.by })
-  return { ok: true, count: updates.length }
+  return { ok: true, count: updates.length, skippedLocked, skippedExisting }
 }
 
 // ---------- Actual overrides ----------
@@ -672,7 +691,8 @@ export function saveOverride(
 ) {
   if (!input.storeUuid || !validDay(input.day)) throw bad('storeUuid/day required', 400)
   if (!input.reason || !input.reason.trim()) throw bad('reason required', 400)
-  if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('payroll period is approved', 409)
+  assertWritable(db, input.storeUuid, input.day)
+  if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
   let uuid = input.effectiveEmployeeUuid?.trim() || null
   let name = input.effectiveEmployeeName?.trim() || null
   if (input.effectiveStaffId != null) {
@@ -708,14 +728,17 @@ export function saveOverride(
   })
   const id = tx()
   const row = db.prepare(`SELECT * FROM timesheet_actual_overrides WHERE id=?`).get(id) as OverrideRow
+  auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: id, action: 'override.create', after: row, reason: input.reason, actor: input.createdBy, at: now })
   return { ok: true, override: row }
 }
 
 export function revertOverride(db: Database.Database, id: number, by: string) {
   const cur = db.prepare(`SELECT * FROM timesheet_actual_overrides WHERE id=?`).get(id) as OverrideRow | undefined
   if (!cur) throw bad('override not found', 404)
-  if (approvedForDaySync(db, cur.store_uuid, cur.business_day)) throw bad('payroll period is approved', 409)
+  assertWritable(db, cur.store_uuid, cur.business_day)
+  if (approvedForDaySync(db, cur.store_uuid, cur.business_day)) throw bad('period_locked', 423)
   db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=?, created_by=COALESCE(created_by,?) WHERE id=?`).run(Date.now(), by, id)
+  auditTimesheet(db, { storeUuid: cur.store_uuid, entityType: 'override', entityId: id, action: 'override.revert', before: cur, actor: by })
   return { ok: true }
 }
 

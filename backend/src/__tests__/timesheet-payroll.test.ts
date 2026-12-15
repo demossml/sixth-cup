@@ -64,7 +64,7 @@ describe('timesheet plan/fact, override and payroll', () => {
 
     expect((await admin('POST', '/payroll/approve', { storeUuid: STORE, month: '2026-12', period: '1' })).status).toBe(200)
     const locked = await admin('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: 1, day: '2026-12-02', status: 'work', start: '09:00', end: '18:00' }] })
-    expect(locked.status).toBe(409)
+    expect(locked.status).toBe(423)
   })
 
   it('device timesheet is read-only and write wishes is disabled', async () => {

@@ -1,47 +1,64 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, download } from '../api/client'
 import { useApi } from '../api/useApi'
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Select, Spinner, useToast } from '../ui/kit'
+import PeriodCloseDialog from '../timesheet/PeriodCloseDialog'
+import ReopenDialog from '../timesheet/ReopenDialog'
+import PeriodHistory from '../timesheet/PeriodHistory'
+import type { Me, PeriodListResp } from '../timesheet/types'
 
 type StoreRow = { uuid: string; name: string }
-type StaffRow = { id: number; name: string; storeUuid: string | null }
 type RateRow = { id: number; staffId: number; employeeName: string | null; hourlyRateKop: number; effectiveFrom: string; effectiveTo: string | null }
 type PayrollRow = { staffId: number; employeeName: string; role: string; plannedMinutes: number; rawActualMinutes: number; overrideMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; warnings: string[] }
-type PayrollResp = { storeUuid: string; month: string; period: string; periodKey: string; periodStart: string; periodEnd: string; status: string; approvedAt: number | null; rows: PayrollRow[]; totals: { plannedMinutes: number; rawActualMinutes: number; effectiveMinutes: number; amountKop: number | null } }
-
+type PayrollResp = {
+  storeUuid: string; month: string; period: string; periodKey: string; periodStart: string; periodEnd: string;
+  status: string; revision?: number; fromSnapshot?: boolean; approvedAt: number | null;
+  rows: PayrollRow[]; totals: { plannedMinutes: number; rawActualMinutes: number; effectiveMinutes: number; amountKop: number | null }
+}
+const STATUS_LABEL: Record<string, string> = { draft: 'Черновик', reopened: 'Открыт для правок', closed: 'Закрыт', posted: 'Проведён', approved: 'Закрыт' }
+const STATUS_TONE: Record<string, 'ok' | 'warn' | 'brand' | 'neutral'> = { draft: 'brand', reopened: 'brand', closed: 'warn', posted: 'ok', approved: 'warn' }
 function hours(m: number) { return (m / 60).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) }
 function rub(kop: number | null | undefined) { return kop == null ? '—' : (kop / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₽' }
+function kindOf(period: '1' | '2' | 'all'): 'half_1' | 'half_2' | 'month' { return period === '1' ? 'half_1' : period === '2' ? 'half_2' : 'month' }
+function periodKeyOf(month: string, period: '1' | '2' | 'all') { return period === '1' ? `${month}-1` : period === '2' ? `${month}-2` : month }
 
 export default function Payroll() {
   const { push } = useToast()
   const storesApi = useApi<{ stores: StoreRow[] }>('/evotor/stores')
+  const meApi = useApi<Me>('/me')
   const storeList = storesApi.data?.stores ?? []
   const [storeUuid, setStoreUuid] = useState('')
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [period, setPeriod] = useState<'1' | '2' | 'all'>('1')
   const [busy, setBusy] = useState('')
+  const [closeOpen, setCloseOpen] = useState(false)
+  const [reopenOpen, setReopenOpen] = useState(false)
+  const [historyId, setHistoryId] = useState<number | null>(null)
   const [rateStaffId, setRateStaffId] = useState('')
   const [rateRub, setRateRub] = useState('')
   const [rateFrom, setRateFrom] = useState(() => new Date().toISOString().slice(0, 10))
 
   useEffect(() => { if (!storeUuid && storeList.length) setStoreUuid(storeList[0].uuid) }, [storeList, storeUuid])
-
   const path = storeUuid ? `/payroll?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&period=${period}` : null
   const payroll = useApi<PayrollResp>(path)
-  const staffApi = useApi<{ staff: StaffRow[] }>('/staff')
+  const tsMeta = useApi<{ employees: Array<{ id: number; name: string }> }>(storeUuid ? `/timesheet?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : null)
   const ratesApi = useApi<{ rates: RateRow[] }>(storeUuid ? `/pay-rates?storeUuid=${encodeURIComponent(storeUuid)}` : null)
-  const staff = (staffApi.data?.staff ?? []).filter((s) => !s.storeUuid || s.storeUuid === storeUuid)
+  const periodsApi = useApi<PeriodListResp>(storeUuid ? `/timesheet/periods?storeUuid=${encodeURIComponent(storeUuid)}&year=${month.slice(0, 4)}` : null)
+  const me = meApi.data
+  const canClose = me ? (me.canClose ?? (me.role === 'owner' || me.role === 'manager')) : true
+  const canPost = me ? (me.canPost ?? (me.role === 'owner' || me.role === 'manager')) : true
+  const canReopen = me ? (me.canReopen ?? (me.role === 'owner' || me.role === 'manager')) : true
+  const staff = tsMeta.data?.employees ?? []
+  const pRow = useMemo(() => (periodsApi.data?.periods ?? []).find((p) => p.periodKey === periodKeyOf(month, period)), [periodsApi.data, month, period])
+  const status = payroll.data?.status ?? pRow?.status ?? 'draft'
+  const locked = ['closed', 'posted'].includes(status)
+  const canReopenThis = Boolean(pRow && canReopen && (status === 'posted' ? (me?.canReopenPosted ?? me?.role === 'owner') : true))
 
-  const approve = async () => {
-    if (!storeUuid) return
-    setBusy('approve')
-    try { await api('/payroll/approve', { method: 'POST', body: { storeUuid, month, period } }); push('Период утверждён'); payroll.reload() }
-    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
-  }
-  const reopen = async () => {
-    if (!storeUuid) return
-    setBusy('reopen')
-    try { await api('/payroll/reopen', { method: 'POST', body: { storeUuid, month, period } }); push('Период открыт заново'); payroll.reload() }
+  const reloadAll = () => { payroll.reload(); periodsApi.reload(); ratesApi.reload() }
+  const post = async () => {
+    if (!pRow) return
+    setBusy('post')
+    try { await api(`/timesheet/periods/${pRow.id}/post`, { method: 'POST', body: { format: 'xlsx' } }); push('Проводка создана'); reloadAll() }
     catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
   const saveRate = async () => {
@@ -49,10 +66,13 @@ export default function Payroll() {
     setBusy('rate')
     try {
       await api(`/staff/${rateStaffId}/pay-rate`, { method: 'PUT', body: { storeUuid, hourlyRateKop: Math.round(Number(rateRub.replace(',', '.')) * 100), effectiveFrom: rateFrom } })
-      push('Ставка сохранена')
-      setRateRub('')
-      ratesApi.reload(); payroll.reload()
+      push('Ставка сохранена'); setRateRub(''); ratesApi.reload(); payroll.reload()
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const exportFile = (format: 'xlsx' | 'csv' | 'json' | 't13') => {
+    if (pRow && locked) { void download(`/timesheet/periods/${pRow.id}/export?format=${format}`, `payroll-${pRow.periodKey}.${format}`); return }
+    if (format === 'csv') void download(`/payroll?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&period=${period}&format=csv`, `payroll-${month}-${period}.csv`)
+    else push('XLSX/Т-13 доступны после закрытия периода')
   }
 
   return (
@@ -60,7 +80,13 @@ export default function Payroll() {
       <PageHeader
         title="Зарплата"
         subtitle="Расчёт за 1–15 и 16–конец месяца по эффективным фактическим часам и часовой ставке."
-        actions={<Button variant="secondary" disabled={!storeUuid} onClick={() => download(`/payroll?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&period=${period}&format=csv`, `payroll-${month}-${period}.csv`)}>CSV</Button>}
+        actions={(
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('csv')}>CSV</Button>
+            <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('xlsx')}>XLSX</Button>
+            <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('t13')}>Т-13</Button>
+          </div>
+        )}
       />
       <div className="an2-filters" style={{ marginBottom: 12 }}>
         <Select aria-label="Точка" value={storeUuid} onChange={(e) => setStoreUuid(e.target.value)}>
@@ -82,13 +108,16 @@ export default function Payroll() {
           <Card className="mb-3">
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>Период: <b>{payroll.data.periodStart} – {payroll.data.periodEnd}</b></span>
-              <Badge tone={payroll.data.status === 'approved' ? 'ok' : 'warn'}>{payroll.data.status === 'approved' ? 'Утверждён' : 'Черновик'}</Badge>
+              <Badge tone={STATUS_TONE[status] ?? 'neutral'}>{STATUS_LABEL[status] ?? status}{pRow?.revision ? ` · рев. ${pRow.revision}` : ''}</Badge>
+              {payroll.data.fromSnapshot && <Badge tone="neutral">снимок</Badge>}
               <span>План: {hours(payroll.data.totals.plannedMinutes)} ч</span>
               <span>В расчёте: {hours(payroll.data.totals.effectiveMinutes)} ч</span>
               <span>К выплате: <b>{rub(payroll.data.totals.amountKop)}</b></span>
-              {payroll.data.status === 'draft'
-                ? <Button loading={busy === 'approve'} onClick={approve}>Утвердить период</Button>
-                : <Button variant="secondary" loading={busy === 'reopen'} onClick={reopen}>Открыть заново</Button>}
+              <div style={{ flex: 1 }} />
+              {!locked && canClose && <Button loading={busy === 'close'} onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
+              {status === 'closed' && canPost && <Button loading={busy === 'post'} onClick={() => void post()}>Провести</Button>}
+              {locked && pRow && <Button variant="secondary" onClick={() => setHistoryId(pRow.id)}>История</Button>}
+              {canReopenThis && pRow && <Button variant="danger" size="sm" onClick={() => setReopenOpen(true)}>Открыть для исправления…</Button>}
             </div>
           </Card>
           <Card pad={false} className="overflow-auto">
@@ -128,6 +157,9 @@ export default function Payroll() {
           {!ratesApi.loading && !(ratesApi.data?.rates ?? []).length && <span className="text-ink-secondary">Ставки ещё не заданы.</span>}
         </div>
       </Card>
+      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
+      <ReopenDialog open={reopenOpen} periodId={pRow?.id ?? null} periodKey={pRow?.periodKey ?? periodKeyOf(month, period)} posted={status === 'posted'} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
+      <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
     </section>
   )
 }

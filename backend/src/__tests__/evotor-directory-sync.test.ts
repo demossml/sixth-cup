@@ -18,13 +18,17 @@ const { syncEvotorDirectory } = await import('../integrations/evotor/directorySy
 const ADMIN = { 'X-Admin-Token': 'test-admin' }
 const STORE = '8f1c1a52-1111-4c4c-9c9c-000000000011'
 const DEVICE = '8f1c1a52-2222-4c4c-9c9c-000000000022'
+const STORE2 = '8f1c1a52-3333-4c4c-9c9c-000000000033'
 const PROXY = { Authorization: 'Bearer proxy-secret', 'X-Evotor-Store-Uuid': STORE, 'X-Evotor-Device-UUID': DEVICE }
 
 describe('Evotor directory sync and identity', () => {
   it('syncs stores, devices and employees from token data into local mirror', async () => {
     const client = {
       getStores: async () => ({
-        items: [{ uuid: STORE, name: 'Кофейня Багратиона', address: 'ул. Багратиона, 1', code: 'B1' }],
+        items: [
+          { uuid: STORE, name: 'Кофейня Багратиона', address: 'ул. Багратиона, 1', code: 'B1' },
+          { uuid: STORE2, name: 'Кофейня Центр', address: 'ул. Центральная, 2', code: 'B2' },
+        ],
       }),
       getDevices: async () => ({
         items: [{
@@ -35,8 +39,8 @@ describe('Evotor directory sync and identity', () => {
       }),
       getEmployees: async () => ({
         items: [{
-          id: 'emp-1', last_name: 'Иванова', name: 'Анна', position: 'Кассир',
-          phone: '79990000000', user_id: 'evotor-user-1', stores: [STORE],
+          id: 'emp-1', last_name: 'Иванова', name: 'Анна', position: 'Кассир', role: 'CASHIER',
+          phone: '79990000000', user_id: 'evotor-user-1', stores: [STORE, STORE2],
         }],
       }),
     }
@@ -48,7 +52,7 @@ describe('Evotor directory sync and identity', () => {
     })
 
     expect(result.ok).toBe(true)
-    expect(result.stores).toBe(1)
+    expect(result.stores).toBe(2)
     expect(result.devices).toBe(1)
     expect(result.employees).toBe(1)
 
@@ -58,8 +62,10 @@ describe('Evotor directory sync and identity', () => {
     const device = db.prepare('SELECT store_uuid, name, evotor_user_id, device_model FROM evotor_devices WHERE device_uuid=?').get(DEVICE) as Record<string, unknown>
     expect(device).toMatchObject({ store_uuid: STORE, name: 'Касса №1', evotor_user_id: 'evotor-user-1', device_model: 'POWER' })
 
-    const employee = db.prepare('SELECT name, role, store_uuid, evotor_employee_uuid FROM staff_members WHERE evotor_employee_uuid=?').get('emp-1') as Record<string, unknown>
-    expect(employee).toMatchObject({ name: 'Иванова Анна', role: 'Кассир', store_uuid: STORE, evotor_employee_uuid: 'emp-1' })
+    const employee = db.prepare('SELECT name, role, position, evotor_role, store_uuid, evotor_employee_uuid FROM staff_members WHERE evotor_employee_uuid=?').get('emp-1') as Record<string, unknown>
+    expect(employee).toMatchObject({ name: 'Иванова Анна', role: 'Кассир', position: 'Кассир', evotor_role: 'CASHIER', store_uuid: STORE, evotor_employee_uuid: 'emp-1' })
+    const links = db.prepare('SELECT store_uuid FROM staff_store_links WHERE evotor_employee_uuid=? ORDER BY store_uuid').all('emp-1') as Array<{ store_uuid: string }>
+    expect(links.map((x) => x.store_uuid).sort()).toEqual([STORE, STORE2].sort())
 
     const adminDevices = await app.request('/api/admin/evotor/devices', { headers: ADMIN })
     expect(adminDevices.status).toBe(200)

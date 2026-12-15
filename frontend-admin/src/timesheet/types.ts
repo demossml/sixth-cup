@@ -1,0 +1,90 @@
+export type StoreRow = { uuid: string; name: string }
+export type Employee = {
+  id: number; name: string; role: string; position?: string | null; evotorRole?: string | null;
+  storeUuid: string | null; evotorEmployeeUuid: string | null; stores?: string[];
+}
+export type Plan = {
+  staffId: number; evotorEmployeeUuid?: string | null; employeeName?: string; day: string; status: string;
+  start: string | null; end: string | null; label: string | null; source: string; version: number; updatedAt?: number | null;
+}
+export type Actual = {
+  day: string; employeeUuid: string | null; employeeName: string | null; sourceKind: string; sourceRef: string | null;
+  startedAt: number | null; endedAt: number | null; minutes: number; openUuid?: string | null; closeUuid?: string | null;
+  openName?: string | null; closeName?: string | null; corrected?: boolean; overrideId?: number | null;
+  overrideReason?: string | null; payrollInclude?: boolean; startedAtText?: string | null; endedAtText?: string | null;
+}
+export type Recon = {
+  staffId: number | null; evotorEmployeeUuid: string | null; employeeName: string; day: string; planStatus: string | null;
+  match: string; plannedMinutes: number; rawMinutes: number; actualMinutes: number; overrideMinutes: number;
+  plannedStart?: string | null; plannedEnd?: string | null; actual: Actual[]; rawActual: Actual[]; overrides: number[]; warnings: string[];
+}
+export type PeriodInfo = {
+  id: number; key: string; kind: 'half_1' | 'half_2' | 'month'; start: string; end: string;
+  status: 'draft' | 'closed' | 'posted' | 'reopened' | 'reversed'; revision: number; locked: boolean;
+  closedAt: number | null; postedAt: number | null; currentSnapshotId: number | null;
+}
+export type TSResp = {
+  storeUuid: string; month: string; timezone: string; storeName?: string | null;
+  employees: Employee[]; days: string[]; planned: Plan[]; rawActual: Actual[]; actual: Actual[];
+  reconciliation: Recon[]; published: { publishedAt: number | null; publishedBy: string | null; version: number } | null;
+  summary: Record<string, number>; period: PeriodInfo; sync?: { lastSyncedAt: number | null; employees: number; devices: number };
+  alerts?: Array<{ id: number; kind: string; day?: string | null; employee_uuid?: string | null; minutes?: number | null }>;
+  fromSnapshot?: boolean;
+}
+export type Template = { id: number; storeUuid?: string; name: string; isDefault: number; days: { weekday: number; status: string; start?: string | null; end?: string | null }[] }
+export type Override = {
+  id: number; business_day: string; source_kind: string; source_ref: string | null; effective_employee_uuid: string | null;
+  effective_employee_name: string | null; minutes_override: number | null; payroll_include: number; reason: string;
+  status: string; created_by: string; created_at: number;
+}
+export type Me = {
+  role: 'owner' | 'manager' | 'accountant' | 'viewer' | string;
+  canWrite?: boolean; canTimesheetWrite?: boolean; canClose?: boolean; canPost?: boolean;
+  canReopen?: boolean; canReopenPosted?: boolean; canPayroll?: boolean; canExport?: boolean;
+  permissions?: string[];
+}
+export type PeriodListResp = { periods: Array<{ id: number; periodKey: string; kind: string; periodStart: string; periodEnd: string; status: string; revision: number }> }
+export type PreflightResp = {
+  period: PeriodInfoLike;
+  blockers: Array<{ code: string; key: string; message: string; day?: string | null; staffId?: number | null; employeeName?: string | null }>;
+  warnings: Array<{ code: string; key: string; message: string; day?: string | null; staffId?: number | null; employeeName?: string | null }>;
+}
+export type PeriodInfoLike = {
+  id: number; store_uuid: string; period_key: string; kind: string; period_start: string; period_end: string;
+  status: string; revision: number; current_snapshot_id: number | null;
+}
+export const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+export const STATUS_LABEL: Record<string, string> = {
+  work: 'Работа', off: 'Выходной', vacation: 'Отпуск', sick: 'Больничный', draft: 'Черновик',
+  preliminary: 'Предварительно', approved: 'Утверждено',
+}
+export const MATCH_LABEL: Record<string, string> = {
+  ok: 'Совпало', expected: 'Ожидается', absent: 'Не вышел', late: 'Опоздание', early: 'Ранний уход',
+  partial: 'Частично', replacement: 'Замена', unscheduled: 'Вне графика', off_but_worked: 'Работал в выходной',
+  open_shift: 'Смена открыта', unknown_employee: 'Сотрудник не определён', no_plan: 'Нет плана', off: 'Выходной',
+}
+export function minuteText(m: number | null | undefined) {
+  const v = Number(m) || 0
+  const h = Math.floor(v / 60), mi = v % 60
+  return mi ? `${h} ч ${mi} мин` : `${h} ч`
+}
+export function planText(p: Plan | undefined): string {
+  if (!p) return ''
+  if (p.status === 'work' || p.status === 'approved') return p.start && p.end ? `${p.start}–${p.end}` : 'Работа'
+  return STATUS_LABEL[p.status] ?? p.status
+}
+export function cellCode(p: Plan | undefined): string {
+  if (!p) return ''
+  if (p.status === 'work' || p.status === 'approved') return p.start && p.end ? `${p.start}-${p.end}` : 'Я'
+  if (p.status === 'off') return 'В'
+  if (p.status === 'vacation') return 'ОТ'
+  if (p.status === 'sick') return 'Б'
+  return p.status
+}
+export function matchTone(m: string): 'ok' | 'warn' | 'bad' | 'neutral' | 'brand' {
+  if (m === 'ok') return 'ok'
+  if (m === 'absent') return 'bad'
+  if (['replacement', 'unscheduled', 'off_but_worked', 'unknown_employee'].includes(m)) return 'warn'
+  if (m === 'open_shift' || m === 'expected') return 'brand'
+  return 'neutral'
+}

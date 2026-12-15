@@ -133,6 +133,11 @@ export const staffDeviceRoutes = new Hono()
         enriched.sort((a, b) => String(a.date).localeCompare(String(b.date)))
       } catch { /* факты могут отсутствовать - план остаётся доступен */ }
     }
+    let published = false
+    try {
+      const pub = db.prepare(`SELECT published_at FROM staff_schedule_publications WHERE store_uuid=? AND month=?`).get(storeUuid, month) as { published_at: number | null } | undefined
+      published = Boolean(pub?.published_at)
+    } catch { /* */ }
     return c.json({
       ok: true,
       month,
@@ -141,6 +146,7 @@ export const staffDeviceRoutes = new Hono()
       employeeName: staff?.name ?? null,
       readOnly: true,
       editable: false,
+      published,
       scheduleStatus,
       days: enriched,
       actual: actualDays,

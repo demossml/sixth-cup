@@ -7,44 +7,20 @@ import { bad } from '../../lib/errors'
 export const staffAdminRoutes = new Hono()
   .get('/staff', (c) => {
     const rows = db.prepare(`
-      SELECT id, store_id AS storeId, store_uuid AS storeUuid, name, role, active, created_at AS createdAt
+      SELECT id, store_id AS storeId, store_uuid AS storeUuid, name, role, position, evotor_role AS evotorRole,
+             evotor_employee_uuid AS evotorEmployeeUuid, source, active, created_at AS createdAt
       FROM staff_members ORDER BY active DESC, id
-    `).all()
+    `).all() as Array<Record<string, unknown>>
+    for (const r of rows) {
+      try {
+        r.stores = (db.prepare(`SELECT store_uuid FROM staff_store_links WHERE staff_id=? ORDER BY store_uuid`).all(r.id) as Array<{ store_uuid: string }>).map((x) => x.store_uuid)
+      } catch { r.stores = r.storeUuid ? [r.storeUuid] : [] }
+    }
     return c.json({ staff: rows })
   })
 
-  .post('/staff',
-    zValidator('json', z.object({
-      id: z.number().int().optional(),
-      name: z.string().min(1).max(120),
-      role: z.string().min(1).max(80).default('Кассир'),
-      storeId: z.number().int().nullable().optional(),
-      storeUuid: z.string().max(80).nullable().optional(),
-      active: z.boolean().optional(),
-    })),
-    (c) => {
-      const p = c.req.valid('json')
-      const now = Date.now()
-      if (p.id) {
-        const cur = db.prepare(`SELECT id FROM staff_members WHERE id=?`).get(p.id)
-        if (!cur) throw bad('Staff not found', 404)
-        db.prepare(`
-          UPDATE staff_members SET name=?, role=?, store_id=?, store_uuid=?, active=? WHERE id=?
-        `).run(p.name, p.role, p.storeId ?? null, p.storeUuid ?? null, p.active === false ? 0 : 1, p.id)
-        return c.json({ ok: true, id: p.id })
-      }
-      db.prepare(`
-        INSERT INTO staff_members(store_id, store_uuid, name, role, active, created_at)
-        VALUES(?,?,?,?,1,?)
-      `).run(p.storeId ?? null, p.storeUuid ?? null, p.name, p.role, now)
-      const id = (db.prepare(`SELECT last_insert_rowid() AS id`).get() as { id: number }).id
-      return c.json({ ok: true, id })
-    })
+  .post('/staff', () => { throw bad('manual_staff_disabled', 410) })
 
-  /**
-   * PATCH /staff/:id — переименование/смена роли без удаления (R-07).
-   * PATCH, а не второй POST: частичное обновление, остальные поля не затираются.
-   */
   .patch(
     '/staff/:id',
     zValidator('json', z.object({
@@ -54,9 +30,10 @@ export const staffAdminRoutes = new Hono()
     })),
     (c) => {
       const id = Number(c.req.param('id'))
-      const cur = db.prepare(`SELECT name, role, active FROM staff_members WHERE id=?`)
-        .get(id) as { name: string; role: string; active: number } | undefined
+      const cur = db.prepare(`SELECT name, role, active, source FROM staff_members WHERE id=?`)
+        .get(id) as { name: string; role: string; active: number; source: string | null } | undefined
       if (!cur) throw bad('Staff not found', 404)
+      if ((cur.source || 'evotor') === 'evotor') throw bad('evotor_staff_readonly', 410)
       const p = c.req.valid('json')
       db.prepare(`UPDATE staff_members SET name=?, role=?, active=? WHERE id=?`).run(
         p.name ?? cur.name,
@@ -70,6 +47,9 @@ export const staffAdminRoutes = new Hono()
 
   .delete('/staff/:id', (c) => {
     const id = Number(c.req.param('id'))
+    const cur = db.prepare(`SELECT source FROM staff_members WHERE id=?`).get(id) as { source: string | null } | undefined
+    if (!cur) throw bad('Staff not found', 404)
+    if ((cur.source || 'evotor') === 'evotor') throw bad('evotor_staff_readonly', 410)
     db.prepare(`UPDATE staff_members SET active=0 WHERE id=?`).run(id)
     return c.json({ ok: true })
   })
