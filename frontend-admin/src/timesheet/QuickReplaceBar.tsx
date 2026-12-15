@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Select } from '../ui/kit'
-import ReplaceReasonDialog from './ReplaceReasonDialog'
+import ReplaceReasonDialog, { type ReplaceReasonPayload } from './ReplaceReasonDialog'
 import type { Employee, TSResp } from './types'
 import { employeeFirstName, planText } from './types'
 
@@ -10,7 +10,7 @@ export default function QuickReplaceBar({
   ts: TSResp | null
   selected: { staffId: number; day: string } | null
   locked: boolean
-  onReplace: (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null; reason: string }) => void | Promise<void>
+  onReplace: (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null; reason: string; reasonCode: ReplaceReasonPayload['reasonCode']; reasonDetail: string | null }) => void | Promise<void>
   onMatch: (day: string) => void | Promise<void>
   onAddPlan: (start: string, end: string) => void | Promise<void>
   onDeletePlan: () => void | Promise<void>
@@ -76,7 +76,7 @@ export default function QuickReplaceBar({
       <Button size="sm" variant="ghost" onClick={onOpenDrawer}>Подробнее…</Button>
       <Button size="sm" variant="ghost" onClick={onClose}>Скрыть</Button>
     </div>
-    <ReplaceReasonDialog open={reasonOpen} previousName={factNames} toName={toEmp ? employeeFirstName(toEmp) : 'Сотрудник'} onClose={() => setReasonOpen(false)} onConfirm={(reason) => onReplace({ staffId: selected.staffId, day: selected.day, effectiveStaffId, minutesOverride: minutesNum, reason })} />
+    <ReplaceReasonDialog open={reasonOpen} previousName={factNames} toName={toEmp ? employeeFirstName(toEmp) : 'Сотрудник'} onClose={() => setReasonOpen(false)} onConfirm={(p) => onReplace({ staffId: selected.staffId, day: selected.day, effectiveStaffId, minutesOverride: minutesNum, reason: p.reason, reasonCode: p.reasonCode, reasonDetail: p.reasonDetail })} />
     </>
   )
 }

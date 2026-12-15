@@ -220,7 +220,9 @@ export const staffTimesheetAdminRoutes = new Hono()
       startedAt: z.number().int().nullable().optional(),
       endedAt: z.number().int().nullable().optional(),
       payrollInclude: z.boolean().optional(),
-      reason: z.string().min(1).max(300),
+      reason: z.string().max(300).optional(),
+      reasonCode: z.enum(['worked_under_other_login', 'employee_replacement', 'other']).nullable().optional(),
+      reasonDetail: z.string().max(300).nullable().optional(),
     })),
     (c) => {
       const p = c.req.valid('json')
@@ -235,7 +237,9 @@ export const staffTimesheetAdminRoutes = new Hono()
       startedAt: z.number().int().nullable().optional(),
       endedAt: z.number().int().nullable().optional(),
       payrollInclude: z.boolean().optional(),
-      reason: z.string().min(1).max(300).optional(),
+      reason: z.string().max(300).optional(),
+      reasonCode: z.enum(['worked_under_other_login', 'employee_replacement', 'other']).nullable().optional(),
+      reasonDetail: z.string().max(300).nullable().optional(),
     })),
     (c) => {
       const id = Number(c.req.param('id'))
@@ -253,6 +257,8 @@ export const staffTimesheetAdminRoutes = new Hono()
         endedAt: p.endedAt !== undefined ? p.endedAt : (cur.ended_at as number | null),
         payrollInclude: p.payrollInclude !== undefined ? p.payrollInclude : Number(cur.payroll_include) !== 0,
         reason: p.reason ?? String(cur.reason ?? ''),
+        reasonCode: p.reasonCode ?? null,
+        reasonDetail: p.reasonDetail ?? null,
         createdBy: roleOf(c),
       })
       return c.json(r)
@@ -589,6 +595,8 @@ export const staffTimesheetAdminRoutes = new Hono()
       mode: z.enum(['all_day', 'session']).optional(),
       sourceRef: z.string().max(200).nullable().optional(),
       reason: z.string().max(300).optional(),
+      reasonCode: z.enum(['worked_under_other_login', 'employee_replacement', 'other']).nullable().optional(),
+      reasonDetail: z.string().max(300).nullable().optional(),
     })),
     (c) => c.json(replaceDayActual(db, { ...c.req.valid('json'), createdBy: roleOf(c) })))
   .post('/timesheet/actual/match',

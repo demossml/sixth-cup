@@ -52,6 +52,21 @@ describe('half-month payroll, templates and quick fact replace', () => {
     const restored = buildTimesheet(db, { storeUuid: STORE, month: '2026-12' })
     const recA = restored.reconciliation.find((x) => x.day === workDay && x.staffId === staffA)
     expect(recA?.actual.some((a) => a.employeeName === 'Анна')).toBe(true)
+
+    // structured reason: 'other' requires detail; detail is stored and audited
+    const bad = await call('POST', '/timesheet/actual/replace', {
+      storeUuid: STORE, day: workDay, staffId: staffA, effectiveStaffId: staffB, mode: 'all_day', reasonCode: 'other', reasonDetail: '',
+    })
+    expect(bad.status).toBe(400)
+    const good = await call('POST', '/timesheet/actual/replace', {
+      storeUuid: STORE, day: workDay, staffId: staffA, effectiveStaffId: staffB, mode: 'all_day', reasonCode: 'other', reasonDetail: 'Работал за коллегой',
+    })
+    expect(good.status).toBe(200)
+    const row = db.prepare(`SELECT reason_code, reason_detail, reason FROM timesheet_actual_overrides WHERE store_uuid=? AND business_day=? AND status='active' ORDER BY id DESC LIMIT 1`).get(STORE, workDay) as any
+    expect(row.reason_code).toBe('other')
+    expect(row.reason_detail).toBe('Работал за коллегой')
+    expect(row.reason).toContain('Работал за коллегой')
+    await call('POST', '/timesheet/actual/match', { storeUuid: STORE, day: workDay })
   })
 
   it('template applies to all Evotor staff; preserves manual split and day override', async () => {

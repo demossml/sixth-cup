@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 
-export type ReplaceReasonKind = 'other_login' | 'replacement' | 'other'
+export type ReplaceReasonCode = 'worked_under_other_login' | 'employee_replacement' | 'other'
+export type ReplaceReasonPayload = { reasonCode: ReplaceReasonCode; reasonDetail: string | null; reason: string }
+
+export function makeReplaceReason(code: ReplaceReasonCode, detailRaw: string): ReplaceReasonPayload {
+  const detail = detailRaw.trim()
+  if (code === 'worked_under_other_login') return { reasonCode: code, reasonDetail: null, reason: 'Работал не под своим паролем' }
+  if (code === 'employee_replacement') return { reasonCode: code, reasonDetail: detail || null, reason: detail ? `Менял сотрудника: ${detail}` : 'Менял сотрудника' }
+  return { reasonCode: code, reasonDetail: detail || null, reason: detail || 'Прочее' }
+}
 
 export default function ReplaceReasonDialog({
   open, toName, previousName, onClose, onConfirm,
@@ -10,22 +18,17 @@ export default function ReplaceReasonDialog({
   toName: string
   previousName?: string
   onClose: () => void
-  onConfirm: (reason: string) => void | Promise<void>
+  onConfirm: (payload: ReplaceReasonPayload) => void | Promise<void>
 }) {
-  const [kind, setKind] = useState<ReplaceReasonKind>('other_login')
+  const [kind, setKind] = useState<ReplaceReasonCode>('worked_under_other_login')
   const [detail, setDetail] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => { if (open) { setKind('other_login'); setDetail(''); setErr(''); setBusy(false) } }, [open])
+  useEffect(() => { if (open) { setKind('worked_under_other_login'); setDetail(''); setErr(''); setBusy(false) } }, [open])
   const confirm = async () => {
     if (kind === 'other' && !detail.trim()) { setErr('Для пункта «Прочее» напишите, что сделали'); return }
-    const reason = kind === 'other_login'
-      ? 'Работал не под своим логином'
-      : kind === 'replacement'
-        ? (detail.trim() ? `Замена сотрудника: ${detail.trim()}` : 'Замена сотрудника')
-        : detail.trim()
     setBusy(true); setErr('')
-    try { await onConfirm(reason); onClose() }
+    try { await onConfirm(makeReplaceReason(kind, detail)); onClose() }
     catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка сохранения причины') }
     finally { setBusy(false) }
   }
@@ -37,13 +40,13 @@ export default function ReplaceReasonDialog({
           Выбранный сотрудник: <b style={{ color: '#1c1f24' }}>{toName}</b>
         </div>
         <Field label="Причина">
-          <Select value={kind} onChange={(e) => { setKind(e.target.value as ReplaceReasonKind); setErr('') }}>
-            <option value="other_login">Работал не под своим логином</option>
-            <option value="replacement">Замена сотрудника в связи с...</option>
+          <Select value={kind} onChange={(e) => { setKind(e.target.value as ReplaceReasonCode); setErr('') }}>
+            <option value="worked_under_other_login">Работал не под своим паролем</option>
+            <option value="employee_replacement">Менял сотрудника</option>
             <option value="other">Прочее</option>
           </Select>
         </Field>
-        {kind === 'replacement' && (
+        {kind === 'employee_replacement' && (
           <Field label="В связи с чем (необязательно)">
             <Input value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Например: замена заболевшего сотрудника" />
           </Field>

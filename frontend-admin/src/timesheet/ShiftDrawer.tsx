@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
 import { MATCH_LABEL, STATUS_LABEL, employeeFirstName, minuteText, templateHoursForDay } from './types'
-import ReplaceReasonDialog from './ReplaceReasonDialog'
+import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type ReplaceReasonPayload } from './ReplaceReasonDialog'
 
 export default function ShiftDrawer({
   open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride,
@@ -11,8 +11,8 @@ export default function ShiftDrawer({
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onDeletePlan?: () => Promise<void> | void;
-  onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null, reason: string) => Promise<void> | void;
-  onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string }) => Promise<void>;
+  onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null, reason: ReplaceReasonPayload) => Promise<void> | void;
+  onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string; reasonCode?: ReplaceReasonCode; reasonDetail?: string | null }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
 }) {
   const emp = selected && ts ? ts.employees.find((e) => e.id === selected.staffId) : null
@@ -27,7 +27,8 @@ export default function ShiftDrawer({
   const [ovMinutes, setOvMinutes] = useState('')
   const [ovSourceKind, setOvSourceKind] = useState('cash_shift')
   const [ovSourceRef, setOvSourceRef] = useState('')
-  const [ovReason, setOvReason] = useState('')
+  const [ovReasonCode, setOvReasonCode] = useState<ReplaceReasonCode>('worked_under_other_login')
+  const [ovReasonDetail, setOvReasonDetail] = useState('')
   const [ovInclude, setOvInclude] = useState(true)
   const [quickStaffId, setQuickStaffId] = useState<number>(0)
   const [replaceTarget, setReplaceTarget] = useState<{ id: number; name: string } | null>(null)
@@ -43,7 +44,7 @@ export default function ShiftDrawer({
     setOvSourceRef(raw?.sourceRef ?? '')
     setOvStaff('')
     setOvMinutes(raw?.minutes ? String(raw.minutes) : '')
-    setOvReason('')
+    setOvReasonCode('worked_under_other_login'); setOvReasonDetail('')
     setOvInclude(true)
   }, [selected?.staffId, day, ts?.templateStatus?.template?.version])
 
@@ -82,10 +83,10 @@ export default function ShiftDrawer({
                   <option value="">— выбрать сотрудника —</option>
                   {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)}</option>)}
                 </Select>
-                <ReplaceReasonDialog open={replaceTarget != null} previousName={effNames || 'нет факта'} toName={replaceTarget?.name || ''} onClose={() => setReplaceTarget(null)} onConfirm={(reason) => {
+                <ReplaceReasonDialog open={replaceTarget != null} previousName={effNames || 'нет факта'} toName={replaceTarget?.name || ''} onClose={() => setReplaceTarget(null)} onConfirm={(payload) => {
                   const target = replaceTarget
                   setReplaceTarget(null)
-                  if (target && onQuickReplace) return onQuickReplace(target.id, null, reason)
+                  if (target && onQuickReplace) return onQuickReplace(target.id, null, payload)
                 }} />
               </div>
             )}
@@ -132,14 +133,26 @@ export default function ShiftDrawer({
                 </Field>
               </div>
               {ovSourceKind !== 'manual' && <Field label="Source ref (session/doc id)"><Input value={ovSourceRef} onChange={(e) => setOvSourceRef(e.target.value)} disabled={locked} /></Field>}
-              <Field label="Причина (обязательно)"><Input value={ovReason} onChange={(e) => setOvReason(e.target.value)} disabled={locked} placeholder="Например: работал под логином Анны" /></Field>
+              <Field label="Причина замены (обязательно)">
+                <Select value={ovReasonCode} onChange={(e) => { setOvReasonCode(e.target.value as ReplaceReasonCode); setOvReasonDetail('') }} disabled={locked}>
+                  <option value="worked_under_other_login">Работал не под своим паролем</option>
+                  <option value="employee_replacement">Менял сотрудника</option>
+                  <option value="other">Прочее</option>
+                </Select>
+              </Field>
+              {ovReasonCode === 'employee_replacement' && (
+                <Field label="В связи с чем (необязательно)"><Input value={ovReasonDetail} onChange={(e) => setOvReasonDetail(e.target.value)} disabled={locked} placeholder="Например: замена заболевшего сотрудника" /></Field>
+              )}
+              {ovReasonCode === 'other' && (
+                <Field label="Что сделали / причина (обязательно)"><Input value={ovReasonDetail} onChange={(e) => setOvReasonDetail(e.target.value)} disabled={locked} placeholder="Опишите, что произошло" /></Field>
+              )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                 <input type="checkbox" checked={ovInclude} onChange={(e) => setOvInclude(e.target.checked)} disabled={locked} /> включать в расчёт зарплаты
               </label>
               <Button
-                disabled={locked || !ovStaff || !ovReason.trim() || busy === 'override'}
+                disabled={locked || !ovStaff || (ovReasonCode === 'other' && !ovReasonDetail.trim()) || busy === 'override'}
                 loading={busy === 'override'}
-                onClick={() => void onSaveOverride({ effectiveStaffId: Number(ovStaff), minutesOverride: ovMinutes.trim() !== '' ? Number(ovMinutes) : null, sourceKind: ovSourceKind, sourceRef: ovSourceKind === 'manual' ? null : ovSourceRef || null, reason: ovReason.trim() })}
+                onClick={() => { const payload = makeReplaceReason(ovReasonCode, ovReasonDetail); void onSaveOverride({ effectiveStaffId: Number(ovStaff), minutesOverride: ovMinutes.trim() !== '' ? Number(ovMinutes) : null, sourceKind: ovSourceKind, sourceRef: ovSourceKind === 'manual' ? null : ovSourceRef || null, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail }) }}
               >Применить корректировку</Button>
             </div>
             {dayOverrides.length > 0 && (

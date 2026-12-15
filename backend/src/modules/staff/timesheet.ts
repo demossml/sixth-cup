@@ -704,11 +704,19 @@ export function saveOverride(
     storeUuid: string; day: string; sourceKind: string; sourceRef?: string | null;
     effectiveStaffId?: number | null; effectiveEmployeeUuid?: string | null; effectiveEmployeeName?: string | null;
     minutesOverride?: number | null; startedAt?: number | null; endedAt?: number | null;
-    payrollInclude?: boolean; reason: string; createdBy: string;
+    payrollInclude?: boolean; reason?: string | null; reasonCode?: string | null; reasonDetail?: string | null; createdBy: string;
   },
 ) {
   if (!input.storeUuid || !validDay(input.day)) throw bad('storeUuid/day required', 400)
-  if (!input.reason || !input.reason.trim()) throw bad('reason required', 400)
+  const code = input.reasonCode?.trim() || null
+  if (code && !['worked_under_other_login', 'employee_replacement', 'other'].includes(code)) throw bad('invalid reasonCode', 400)
+  const detail = input.reasonDetail?.trim() || null
+  if (code === 'other' && !detail) throw bad('reason_detail_required', 400)
+  const automaticReason = code === 'worked_under_other_login' ? 'Работал не под своим паролем'
+    : code === 'employee_replacement' ? (detail ? `Менял сотрудника: ${detail}` : 'Менял сотрудника')
+    : null
+  const reasonText = (automaticReason ?? input.reason?.trim() ?? '').slice(0, 300)
+  if (!reasonText) throw bad('reason required', 400)
   assertWritable(db, input.storeUuid, input.day)
   if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
   let uuid = input.effectiveEmployeeUuid?.trim() || null
@@ -734,19 +742,19 @@ export function saveOverride(
     const r = db.prepare(`
       INSERT INTO timesheet_actual_overrides(store_uuid, business_day, source_kind, source_ref, original_employee_uuid,
         effective_employee_uuid, effective_employee_name, minutes_override, started_at, ended_at, payroll_include,
-        reason, created_by, created_at, updated_at, status)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active')
+        reason, reason_code, reason_detail, created_by, created_at, updated_at, status)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active')
     `).run(
       input.storeUuid, input.day, sourceKind, input.sourceRef ?? null, null,
       uuid, name, input.minutesOverride != null ? Math.round(Number(input.minutesOverride)) : null,
       input.startedAt ?? null, input.endedAt ?? null, input.payrollInclude === false ? 0 : 1,
-      input.reason.trim().slice(0, 300), input.createdBy, now, now,
+      reasonText, code, detail, input.createdBy, now, now,
     )
     return Number(r.lastInsertRowid)
   })
   const id = tx()
   const row = db.prepare(`SELECT * FROM timesheet_actual_overrides WHERE id=?`).get(id) as OverrideRow
-  auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: id, action: 'override.create', after: row, reason: input.reason, actor: input.createdBy, at: now })
+  auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: id, action: 'override.create', after: row, reason: reasonText, actor: input.createdBy, at: now })
   return { ok: true, override: row }
 }
 
@@ -995,7 +1003,7 @@ export function replaceDayActual(
   db: Database.Database,
   input: {
     storeUuid: string; day: string; staffId: number; effectiveStaffId: number;
-    minutesOverride?: number | null; mode?: 'all_day' | 'session'; sourceRef?: string | null; reason?: string | null; createdBy: string
+    minutesOverride?: number | null; mode?: 'all_day' | 'session'; sourceRef?: string | null; reason?: string | null; reasonCode?: string | null; reasonDetail?: string | null; createdBy: string
   },
 ) {
   if (!validDay(input.day)) throw bad('day must be YYYY-MM-DD', 400)
@@ -1007,7 +1015,7 @@ export function replaceDayActual(
   if (input.minutesOverride != null && (!Number.isFinite(Number(input.minutesOverride)) || Number(input.minutesOverride) < 0 || Number(input.minutesOverride) > 1440)) {
     throw bad('minutesOverride must be 0..1440', 400)
   }
-  const reason = (input.reason?.trim() || 'Замена фактического сотрудника').slice(0, 300)
+  const reason = (input.reason?.trim() || (input.reasonCode === 'worked_under_other_login' ? 'Работал не под своим паролем' : input.reasonCode === 'employee_replacement' ? 'Менял сотрудника' : input.reasonCode === 'other' && input.reasonDetail?.trim() ? input.reasonDetail.trim() : 'Замена фактического сотрудника')).slice(0, 300)
   const month = input.day.slice(0, 7)
   const ts = buildTimesheet(db, { storeUuid: input.storeUuid, month })
   const raw = ts.rawActual.filter((r) => r.day === input.day && (mode === 'all_day' || (input.sourceRef && String(r.sourceRef ?? '') === String(input.sourceRef))))
@@ -1032,7 +1040,7 @@ export function replaceDayActual(
     const r = saveOverride(db, {
       storeUuid: input.storeUuid, day: input.day, sourceKind: 'manual', sourceRef: null,
       effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
-      minutesOverride: minutes, reason, createdBy: input.createdBy,
+      minutesOverride: minutes, reason, reasonCode: input.reasonCode ?? null, reasonDetail: input.reasonDetail ?? null, createdBy: input.createdBy,
     })
     created.push(Number(r.override.id))
   } else {
@@ -1053,7 +1061,7 @@ export function replaceDayActual(
       const r = saveOverride(db, {
         storeUuid: input.storeUuid, day: input.day, sourceKind: g.sourceKind, sourceRef: g.sourceRef,
         effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
-        minutesOverride: minutes, reason, createdBy: input.createdBy,
+        minutesOverride: minutes, reason, reasonCode: input.reasonCode ?? null, reasonDetail: input.reasonDetail ?? null, createdBy: input.createdBy,
       })
       created.push(Number(r.override.id))
     }
