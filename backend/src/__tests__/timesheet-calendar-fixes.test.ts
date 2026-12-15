@@ -84,6 +84,11 @@ describe('timesheet calendar regression fixes', () => {
     expect(cross.body.deleted).toBe(0)
     expect(buildTimesheet(db, { storeUuid: STORE, month: '2026-12' }).planned.some((p: any) => p.staffId === A && p.day === crossDay)).toBe(true)
 
+    // no Evotor token: month reset must not delete plan before history job is possible
+    const noTokenReset = await call('POST', '/timesheet/month/reset', { storeUuid: STORE, month: '2026-12' })
+    expect(noTokenReset.status).toBe(503)
+    expect(buildTimesheet(db, { storeUuid: STORE, month: '2026-12' }).planned.some((p: any) => p.staffId === A && p.day === crossDay)).toBe(true)
+
     // 5. delete with includeOverrides reverts override and removes plan
     const delDay = '2026-12-14'
     await addShift(A, delDay)
@@ -110,5 +115,10 @@ describe('timesheet calendar regression fixes', () => {
     // 7. cash_shift override without sourceRef is rejected
     const badRef = await call('POST', '/timesheet/actual/override', { storeUuid: STORE, day: DAY, sourceKind: 'cash_shift', sourceRef: null, effectiveStaffId: B, reasonCode: 'employee_replacement' })
     expect(badRef.status).toBe(400)
+
+    // posted month cannot be reset
+    db.prepare(`INSERT INTO timesheet_periods(store_uuid, period_key, kind, period_start, period_end, status, revision, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(store_uuid, period_key) DO UPDATE SET status='posted'`).run(STORE, '2026-12', 'month', '2026-12-01', '2026-12-31', 'posted', 1, now, now)
+    const postedReset = await call('POST', '/timesheet/month/reset', { storeUuid: STORE, month: '2026-12' })
+    expect(postedReset.status).toBe(409)
   })
 })

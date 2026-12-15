@@ -20,6 +20,8 @@ import {
   closeMonthRollup, closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
 } from './timesheetPeriods'
 import { getHistoryJob, listHistoryJobs, runHistoryJob, startTimesheetHistoryJob } from './timesheetHistory'
+import { auditTimesheet } from './timesheetAudit'
+import { listActivePlainTokens } from '../../integrations/evotor/tokenStore'
 
 function roleOf(c: unknown): string {
   return ((c as { get?: (k: string) => string }).get?.('adminRole') || 'owner')
@@ -557,6 +559,36 @@ export const staffTimesheetAdminRoutes = new Hono()
     (c) => {
       const p = c.req.valid('json')
       return c.json(cancelDeduction(db, Number(c.req.param('id')), { ...p, by: roleOf(c) }))
+    })
+  .post('/timesheet/month/reset',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80),
+      month: z.string().regex(/^\d{4}-\d{2}$/),
+      reason: z.string().max(500).nullable().optional(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      const period = db.prepare(`SELECT status FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(p.storeUuid, p.month) as { status?: string } | undefined
+      if (period?.status === 'posted') throw bad('month_posted', 409)
+      if (period?.status === 'closed' && (!p.reason || p.reason.trim().length < 3)) throw bad('deletion_requires_reason', 400)
+      if (!listActivePlainTokens(db).length) throw bad('evotor_token_not_configured', 503)
+      const running = db.prepare(`SELECT id FROM timesheet_history_jobs WHERE status IN ('queued','running') AND (store_uuid=? OR store_uuid IS NULL) LIMIT 1`).get(p.storeUuid)
+      if (running) throw bad('history_job_running', 409)
+      const b = monthBounds(p.month)
+      const del = deletePlan(db, { storeUuid: p.storeUuid, month: p.month, scope: 'month', reason: p.reason ?? null, includeOverrides: false, by: roleOf(c) })
+      const now = Date.now()
+      const rev = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day>=? AND business_day<=? AND status='active'`)
+        .run(now, p.storeUuid, b.start, b.end)
+      const overridesCleared = Number(rev.changes)
+      if (overridesCleared > 0) auditTimesheet(db, { storeUuid: p.storeUuid, entityType: 'override', entityId: p.month, action: 'override.month_reset', after: { month: p.month, reverted: overridesCleared }, reason: p.reason ?? null, actor: roleOf(c), at: now })
+      const job = startTimesheetHistoryJob(db, { storeUuid: p.storeUuid, all: false, from: b.start, to: b.end, actor: roleOf(c) })
+      void runHistoryJob(db, job.id).catch(() => {
+        try {
+          db.prepare(`UPDATE timesheet_history_jobs SET status='failed', error_text=?, finished_at=?, updated_at=? WHERE id=?`)
+            .run('history job failed', Date.now(), Date.now(), job.id)
+        } catch { /* ignore */ }
+      })
+      return c.json({ ok: true, deleted: del.deleted, overridesCleared, job })
     })
   .post('/timesheet/history/refresh',
     zValidator('json', z.object({

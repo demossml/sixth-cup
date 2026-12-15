@@ -171,6 +171,32 @@ export default function Timesheet() {
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); return false } finally { setBusy('') }
   }
 
+  const resetMonth = async () => {
+    if (!storeUuid || !canWrite || busy) return
+    if (period?.status === 'posted') { push('Месяц проведён — очистка недоступна', 'bad'); return }
+    let reason: string | null = null
+    if (period?.status === 'closed') {
+      reason = window.prompt('Месяц закрыт. Укажите причину очистки плана:')
+      if (!reason || !reason.trim()) return
+    }
+    if (!window.confirm(`Очистить весь план за ${month} и заново загрузить данные из Эвотора? План и ручные корректировки факта будут удалены.`)) return
+    setBusy('reset')
+    try {
+      const r = await api<{ deleted: number; overridesCleared: number; job: { id: number; status: string; errorText?: string | null } }>('/timesheet/month/reset', {
+        method: 'POST', body: { storeUuid, month, reason },
+      })
+      let job: { id: number; status: string; errorText?: string | null } = r.job
+      const deadline = Date.now() + 10 * 60_000
+      while (job && ['queued', 'running'].includes(job.status) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        job = (await api<{ job: { id: number; status: string; errorText?: string | null } }>(`/timesheet/history/jobs/${job.id}`)).job
+      }
+      reloadAll(true)
+      if (job?.status === 'failed') push(job.errorText || 'План очищен, но загрузка данных Эвотора не удалась', 'bad')
+      else push(`Месяц очищен: план ${r.deleted}, корректировок ${r.overridesCleared}; данные Эвотора загружены`)
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка очистки месяца', 'bad') } finally { setBusy('') }
+  }
+
   const dragMove = async (staffId: number, fromDay: string, toDay: string) => {
     if (locked || !canWrite) { push('Период закрыт или нет прав на изменение', 'bad'); return }
     if (lockedDays.includes(fromDay) || lockedDays.includes(toDay)) { push('День закрыт или проведён', 'bad'); return }
@@ -357,6 +383,8 @@ export default function Timesheet() {
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setTplOpen(true)}>Шаблон недели{ts.data?.templateStatus?.hasTemplate && !ts.data.templateStatus.applied ? ' · применить' : ''}</Button>}
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setDayOpen(true)}>День для всех…</Button>}
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setClearOpen(true)}>Очистить план…</Button>}
+              {canWrite && <Button size="sm" variant="secondary" loading={busy === 'reset'} disabled={isMonthPosted} onClick={() => void resetMonth()}>Очистить месяц</Button>}
+              {canWrite && <Button size="sm" variant="secondary" loading={busy === 'reset'} disabled={isMonthPosted} onClick={() => void resetMonth()}>Очистить месяц</Button>}
               <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Обновить историю из Эвотора</Button>
               <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setClearOpen(true)}>Очистить план…</Button>}
