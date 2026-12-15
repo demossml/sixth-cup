@@ -3170,3 +3170,32 @@ input.pl-12 { padding-left: 48px; }
   .hourly-head { justify-content: flex-end; }
   .hourly-metric-label { display: none; }
 }
+
+/* Topbar search: input must be an inner field of the pill, not a second 44/64px input. */
+.top-search input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px;
+}
+.top-search input:focus {
+  outline: none;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+@media (max-width: 760px) {
+  .top-search input { font-size: 14px; }
+}
+.top-search:focus-within {
+  border-color: var(--c-blue);
+  box-shadow: 0 0 0 2px var(--c-blue-soft);
+}
+.top-search input:focus-visible { outline: none; }
