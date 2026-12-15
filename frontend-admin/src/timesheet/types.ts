@@ -30,8 +30,21 @@ export type TSResp = {
   summary: Record<string, number>; period: PeriodInfo; sync?: { lastSyncedAt: number | null; employees: number; devices: number };
   alerts?: Array<{ id: number; kind: string; day?: string | null; employee_uuid?: string | null; minutes?: number | null }>;
   fromSnapshot?: boolean;
+  periods?: { half_1: PeriodLite; half_2: PeriodLite; month: PeriodLite };
+  templateStatus?: TemplateStatus;
 }
-export type Template = { id: number; storeUuid?: string; name: string; isDefault: number; days: { weekday: number; status: string; start?: string | null; end?: string | null }[] }
+export type PeriodLite = { id: number; key: string; kind: string; start: string; end: string; status: string; revision: number; locked: boolean };
+export type TemplateStatus = {
+  hasTemplate: boolean; applied: boolean;
+  template: { id: number; name: string; isDefault: number; workdayStart: string; workdayEnd: string; autoApply: boolean; version: number } | null;
+  employees: number; manualDays: number; templateDays: number; lockedDays: number; currentMonth?: string;
+  application?: unknown;
+};
+export type Template = {
+  id: number; storeUuid?: string; name: string; isDefault: number
+  workdayStart?: string | null; workdayEnd?: string | null; autoApply?: number; version?: number
+  days: { weekday: number; status: string; start?: string | null; end?: string | null }[]
+}
 export type Override = {
   id: number; business_day: string; source_kind: string; source_ref: string | null; effective_employee_uuid: string | null;
   effective_employee_name: string | null; minutes_override: number | null; payroll_include: number; reason: string;

@@ -13,9 +13,9 @@ function initials(name: string) {
 }
 
 export default function TimesheetCalendar({
-  ts, month, locked, selected, onlyDiff, onSelectCell, onQuickAdd, onDragMove,
+  ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onQuickAdd, onDragMove,
 }: {
-  ts: TSResp; month: string; locked: boolean; selected: { staffId: number; day: string } | null;
+  ts: TSResp; month: string; locked: boolean; lockedDays?: string[]; selected: { staffId: number; day: string } | null;
   onlyDiff: boolean; onSelectCell: (staffId: number, day: string) => void;
   onQuickAdd: (day: string, staffId?: number) => void;
   onDragMove: (staffId: number, fromDay: string, toDay: string) => void;
@@ -52,16 +52,17 @@ export default function TimesheetCalendar({
               if (onlyDiff && !mm && !(plan && (plan.status === 'work' || plan.status === 'approved') && !hasActual)) return null
               return { emp, plan, rec, mm, hasActual }
             }).filter(Boolean) as Array<{ emp: Employee; plan: Plan | undefined; rec: Recon | undefined; mm: string; hasActual: boolean }>
+            const dayLocked = locked || lockedDays.includes(day)
             return (
               <div
                 key={day}
-                className={`ts-day ${isToday ? 'today' : ''} ${dow >= 5 ? 'wknd' : ''}`}
+                className={`ts-day ${isToday ? 'today' : ''} ${dow >= 5 ? 'wknd' : ''} ${dayLocked ? 'day-locked' : ''}`}
                 data-day={day}
-                onDragOver={(e) => { if (!locked) { e.preventDefault(); e.currentTarget.classList.add('drop') } }}
+                onDragOver={(e) => { if (!dayLocked) { e.preventDefault(); e.currentTarget.classList.add('drop') } }}
                 onDragLeave={(e) => e.currentTarget.classList.remove('drop')}
                 onDrop={(e) => {
                   e.preventDefault(); e.currentTarget.classList.remove('drop')
-                  if (locked) return
+                  if (dayLocked) return
                   const empId = Number(e.dataTransfer.getData('text/staffId'))
                   const fromDay = e.dataTransfer.getData('text/day')
                   if (empId && fromDay && fromDay !== day) onDragMove(empId, fromDay, day)
@@ -69,7 +70,7 @@ export default function TimesheetCalendar({
               >
                 <div className="ts-daynum">
                   <span>{cell.day}</span>
-                  <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={locked} onClick={() => onQuickAdd(day)}>+</button>
+                  <button className="ts-add" type="button" title="Добавить смену" aria-label={`Добавить смену ${day}`} disabled={dayLocked} onClick={() => onQuickAdd(day)}>+</button>
                 </div>
                 {entries.map(({ emp, plan, rec, mm, hasActual }) => {
                   const color = employeeColor(emp, ts.employees)
@@ -80,12 +81,12 @@ export default function TimesheetCalendar({
                     <button
                       key={emp.id}
                       type="button"
-                      className={`ts-chip ${locked ? 'locked' : ''}`}
-                      draggable={!locked}
+                      className={`ts-chip ${dayLocked ? 'locked' : ''}`}
+                      draggable={!dayLocked}
                       style={{ background: `${color}1c`, color, outline: isSel ? '2px solid #2f6bff' : undefined }}
                       title={`${emp.name} · ${chipText}${fact ? ' · факт: ' + fact : ''}${mm ? ' · ' + MATCH_LABEL[mm] : ''}`}
                       onDragStart={(e) => {
-                        if (locked) { e.preventDefault(); return }
+                        if (dayLocked) { e.preventDefault(); return }
                         e.dataTransfer.setData('text/staffId', String(emp.id))
                         e.dataTransfer.setData('text/day', day)
                       }}

@@ -7,16 +7,17 @@ import type { PreflightResp } from './types'
 const KIND_LABEL: Record<string, string> = { half_1: '1–15', half_2: '16–конец', month: 'весь месяц' }
 
 export default function PeriodCloseDialog({
-  open, storeUuid, month, onClose, onDone,
+  open, storeUuid, month, initialKind = 'month', onClose, onDone,
 }: {
-  open: boolean; storeUuid: string; month: string; onClose: () => void; onDone: () => void
+  open: boolean; storeUuid: string; month: string; initialKind?: 'half_1' | 'half_2' | 'month'; onClose: () => void; onDone: () => void
 }) {
-  const [kind, setKind] = useState<'half_1' | 'half_2' | 'month'>('month')
+  const [kind, setKind] = useState<'half_1' | 'half_2' | 'month'>(initialKind)
   const [accepted, setAccepted] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const pre = useApi<PreflightResp>(open && storeUuid ? `/timesheet/periods/preflight?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=${kind}` : null)
-  useEffect(() => { if (open) { setAccepted({}); setErr('') } }, [open, kind, month, storeUuid])
+  useEffect(() => { if (open) { setKind(initialKind); setAccepted({}); setErr('') } }, [open, month, storeUuid, initialKind])
+  useEffect(() => { setAccepted({}); setErr('') }, [kind])
   const warnings = pre.data?.warnings ?? []
   const blockers = pre.data?.blockers ?? []
   const allAck = useMemo(() => warnings.every((w) => accepted[w.key]), [warnings, accepted])

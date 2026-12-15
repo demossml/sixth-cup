@@ -4,9 +4,9 @@ import type { Employee, Override, Plan, Recon, TSResp } from './types'
 import { MATCH_LABEL, STATUS_LABEL, minuteText } from './types'
 
 export default function ShiftDrawer({
-  ts, selected, overrides, locked, busy, onClose, onSavePlan, onSaveOverride, onRevertOverride,
+  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onSaveOverride, onRevertOverride,
 }: {
-  ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
+  open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string }) => Promise<void>;
@@ -47,7 +47,7 @@ export default function ShiftDrawer({
   const employees = ts?.employees ?? []
 
   return (
-    <Drawer open={Boolean(selected)} onClose={onClose} title={selected && emp ? `${emp.name} · ${Number(day.slice(8, 10))} число` : 'Редактор'} wide>
+    <Drawer open={Boolean(open && selected)} onClose={onClose} title={selected && emp ? `${emp.name} · ${Number(day.slice(8, 10))} число` : 'Редактор'} wide>
       {!selected || !emp ? null : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--c-ink-2, #667085)' }}>

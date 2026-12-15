@@ -12,9 +12,9 @@ function initials(name: string) {
 }
 
 export default function TimesheetGrid({
-  ts, locked, selected, onlyDiff, onSelectCell, onSaveUpdates,
+  ts, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onSaveUpdates,
 }: {
-  ts: TSResp; locked: boolean; selected: { staffId: number; day: string } | null; onlyDiff: boolean;
+  ts: TSResp; locked: boolean; lockedDays?: string[]; selected: { staffId: number; day: string } | null; onlyDiff: boolean;
   onSelectCell: (staffId: number, day: string) => void;
   onSaveUpdates: (updates: CellUpdate[]) => Promise<boolean>;
 }) {
@@ -58,7 +58,7 @@ export default function TimesheetGrid({
   }
   const commit = async (updates: CellUpdate[]) => {
     if (!updates.length) return
-    if (locked) return
+    if (locked || updates.some((u) => lockedDays.includes(u.day))) return
     const { before, after } = changesFrom(updates)
     const ok = await onSaveUpdates(updates)
     if (ok) {
@@ -80,7 +80,7 @@ export default function TimesheetGrid({
   }
 
   const startEdit = (value?: string) => {
-    if (locked || !employees.length) return
+    if (locked || lockedDays.includes(dayOf(focus.c)) || !employees.length) return
     const p = cellPlan(focus.r, focus.c)
     setEditing({ r: focus.r, c: focus.c, value: value ?? cellCode(p) })
   }

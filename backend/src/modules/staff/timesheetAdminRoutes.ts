@@ -5,8 +5,8 @@ import { db } from '../../db'
 import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directorySync'
 import { bad } from '../../lib/errors'
 import {
-  applyTemplate, buildTimesheet, copyMonth, listOverrides, listTemplates, monthBounds,
-  publishMonth, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
+  applyTemplate, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listTemplates, matchDayActual, monthBounds,
+  overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
   computePayroll, getPayroll, listPayRates, type PayrollPeriod,
@@ -17,7 +17,7 @@ import {
 } from './timesheetDeductions'
 import { ensurePeriodRow, periodBoundsFor, periodKindFromPayroll } from './timesheetLocks'
 import {
-  closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
+  closeMonthRollup, closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
 } from './timesheetPeriods'
 import { getHistoryJob, listHistoryJobs, runHistoryJob, startTimesheetHistoryJob } from './timesheetHistory'
 
@@ -68,7 +68,11 @@ export const staffTimesheetAdminRoutes = new Hono()
     const staffIdRaw = Number(c.req.query('staffId') || 0)
     const kindRaw = c.req.query('kind') || 'month'
     const kind = kindRaw === 'half_1' || kindRaw === 'half_2' ? kindRaw : 'month'
+    try { ensureAutoTemplate(db, { storeUuid, month }) } catch { /* auto apply must not break GET */ }
     const period = ensurePeriodRow(db, storeUuid, month, kind)
+    const p1 = ensurePeriodRow(db, storeUuid, month, 'half_1')
+    const p2 = ensurePeriodRow(db, storeUuid, month, 'half_2')
+    const pm = ensurePeriodRow(db, storeUuid, month, 'month')
     const live = buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null })
     let ts: any = live
     let fromSnapshot = false
@@ -92,6 +96,12 @@ export const staffTimesheetAdminRoutes = new Hono()
     catch { /* optional */ }
     return c.json({
       ok: true, ...ts, fromSnapshot, sync, alerts,
+      templateStatus: getTemplateStatus(db, storeUuid, month),
+      periods: {
+        half_1: { id: p1.id, key: p1.period_key, kind: p1.kind, start: p1.period_start, end: p1.period_end, status: p1.status, revision: p1.revision, locked: ['closed', 'posted'].includes(p1.status) },
+        half_2: { id: p2.id, key: p2.period_key, kind: p2.kind, start: p2.period_start, end: p2.period_end, status: p2.status, revision: p2.revision, locked: ['closed', 'posted'].includes(p2.status) },
+        month: { id: pm.id, key: pm.period_key, kind: pm.kind, start: pm.period_start, end: pm.period_end, status: pm.status, revision: pm.revision, locked: ['closed', 'posted'].includes(pm.status) },
+      },
       period: {
         id: period.id, key: period.period_key, kind: period.kind, start: period.period_start, end: period.period_end,
         status: period.status, revision: period.revision, locked: ['closed', 'posted'].includes(period.status),
@@ -230,7 +240,8 @@ export const staffTimesheetAdminRoutes = new Hono()
   .post('/timesheet/templates',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), name: z.string().min(1).max(120),
-      isDefault: z.boolean().optional(), days: z.array(templateDaySchema).max(7),
+      isDefault: z.boolean().optional(), workdayStart: z.string().max(5).nullable().optional(), workdayEnd: z.string().max(5).nullable().optional(),
+      autoApply: z.boolean().optional(), days: z.array(templateDaySchema).max(7),
     })),
     (c) => {
       const p = c.req.valid('json')
@@ -239,18 +250,47 @@ export const staffTimesheetAdminRoutes = new Hono()
   .put('/timesheet/templates/:id',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), name: z.string().min(1).max(120),
-      isDefault: z.boolean().optional(), days: z.array(templateDaySchema).max(7),
+      isDefault: z.boolean().optional(), workdayStart: z.string().max(5).nullable().optional(), workdayEnd: z.string().max(5).nullable().optional(),
+      autoApply: z.boolean().optional(), days: z.array(templateDaySchema).max(7),
     })),
     (c) => c.json(saveTemplate(db, { ...c.req.valid('json'), id: Number(c.req.param('id')) })))
   .post('/timesheet/apply-template',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
       templateId: z.number().int(), staffIds: z.array(z.number().int()).optional(), overwrite: z.boolean().optional(),
+      mode: z.enum(['empty', 'template', 'all']).optional(),
     })),
     (c) => {
       const p = c.req.valid('json')
       return c.json(applyTemplate(db, { ...p, by: roleOf(c) }))
     })
+  .get('/timesheet/templates/status', (c) => {
+    const storeUuid = requireStore(c.req.query('storeUuid'))
+    const month = c.req.query('month') || ''
+    if (!validMonth(month)) throw bad('month must be YYYY-MM', 400)
+    return c.json({ ok: true, ...getTemplateStatus(db, storeUuid, month) })
+  })
+  .post('/timesheet/templates/:id/apply-preview',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      mode: z.enum(['empty', 'template', 'all']).optional(), staffIds: z.array(z.number().int()).optional(),
+    })),
+    (c) => c.json(previewApplyTemplate(db, { ...c.req.valid('json'), templateId: Number(c.req.param('id')) })))
+  .post('/timesheet/templates/:id/apply',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      mode: z.enum(['empty', 'template', 'all']).optional(), staffIds: z.array(z.number().int()).optional(),
+    })),
+    (c) => c.json(applyTemplate(db, { ...c.req.valid('json'), templateId: Number(c.req.param('id')), by: roleOf(c) })))
+  .post('/timesheet/day-override',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      mode: z.enum(['off', 'short', 'work']),
+      start: z.string().max(5).nullable().optional(), end: z.string().max(5).nullable().optional(),
+      reason: z.string().max(300).optional(),
+    })),
+    (c) => c.json(overrideDay(db, { ...c.req.valid('json'), by: roleOf(c) })))
   .get('/pay-rates', (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
     const staffId = Number(c.req.query('staffId') || 0)
@@ -342,6 +382,13 @@ export const staffTimesheetAdminRoutes = new Hono()
     const period = ensurePeriodRow(db, storeUuid, month, kind)
     return c.json({ ok: true, period, ...preflightPeriod(db, period) })
   })
+  .post('/timesheet/periods/close-month',
+    zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/) })),
+    (c) => {
+      const p = c.req.valid('json')
+      const role = roleOf(c)
+      return c.json(closeMonthRollup(db, { storeUuid: p.storeUuid, month: p.month, actor: role, actorRole: role }))
+    })
   .post('/timesheet/periods/close',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
@@ -503,3 +550,20 @@ export const staffTimesheetAdminRoutes = new Hono()
     if (!job) throw bad('history job not found', 404)
     return c.json({ ok: true, job })
   })
+  .post('/timesheet/actual/replace',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      staffId: z.number().int(), effectiveStaffId: z.number().int(),
+      minutesOverride: z.number().int().min(0).max(1440).nullable().optional(),
+      mode: z.enum(['all_day', 'session']).optional(),
+      sourceRef: z.string().max(200).nullable().optional(),
+      reason: z.string().max(300).optional(),
+    })),
+    (c) => c.json(replaceDayActual(db, { ...c.req.valid('json'), createdBy: roleOf(c) })))
+  .post('/timesheet/actual/match',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      sourceRef: z.string().max(200).nullable().optional(),
+    })),
+    (c) => c.json(matchDayActual(db, { ...c.req.valid('json'), by: roleOf(c) })))

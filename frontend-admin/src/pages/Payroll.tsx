@@ -53,11 +53,21 @@ export default function Payroll() {
   const canReopen = me ? (me.canReopen ?? (me.role === 'owner' || me.role === 'manager')) : true
   const staff = tsMeta.data?.employees ?? []
   const pRow = useMemo(() => (periodsApi.data?.periods ?? []).find((p) => p.periodKey === periodKeyOf(month, period)), [periodsApi.data, month, period])
+  const h1 = (periodsApi.data?.periods ?? []).find((p) => p.periodKey === `${month}-1`)
+  const h2 = (periodsApi.data?.periods ?? []).find((p) => p.periodKey === `${month}-2`)
   const status = payroll.data?.status ?? pRow?.status ?? 'draft'
   const locked = ['closed', 'posted'].includes(status)
+  const rollupReady = period === 'all' && Boolean(h1 && h2 && ['closed', 'posted'].includes(h1.status) && ['closed', 'posted'].includes(h2.status) && !['closed', 'posted'].includes(status))
   const canReopenThis = Boolean(pRow && canReopen && (status === 'posted' ? (me?.canReopenPosted ?? me?.role === 'owner') : true))
 
   const reloadAll = () => { payroll.reload(); periodsApi.reload(); ratesApi.reload() }
+  const closeMonthUnchanged = async () => {
+    if (!storeUuid) return
+    if (!window.confirm(`Закрыть месяц ${month} без изменений? Будут использованы закрытые половины; новая выплата не создаётся.`)) return
+    setBusy('close-month')
+    try { await api('/timesheet/periods/close-month', { method: 'POST', body: { storeUuid, month } }); push('Месяц закрыт без изменений'); reloadAll() }
+    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
   const post = async () => {
     if (!pRow) return
     setBusy('post')
@@ -120,7 +130,8 @@ export default function Payroll() {
               <span>Удержания: {rub(payroll.data.totals.deductionsKop ?? 0)}</span>
               <span>К выплате: <b>{rub(payroll.data.totals.netAmountKop ?? payroll.data.totals.amountKop)}</b></span>
               <div style={{ flex: 1 }} />
-              {!locked && canClose && <Button loading={busy === 'close'} onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
+              {!locked && canClose && rollupReady && <Button loading={busy === 'close-month'} onClick={() => void closeMonthUnchanged()}>Закрыть месяц без изменений</Button>}
+              {!locked && canClose && !rollupReady && <Button loading={busy === 'close'} onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
               {status === 'closed' && canPost && <Button loading={busy === 'post'} onClick={() => void post()}>Провести</Button>}
               {locked && pRow && <Button variant="secondary" onClick={() => setHistoryId(pRow.id)}>История</Button>}
               {canReopenThis && pRow && <Button variant="danger" size="sm" onClick={() => setReopenOpen(true)}>Открыть для исправления…</Button>}
@@ -160,7 +171,7 @@ export default function Payroll() {
           <Button variant="secondary" onClick={() => nav('/timesheet/settings')}>Открыть настройки табеля</Button>
         </div>
       </Card>
-      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
+      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={kindOf(period)} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       <ReopenDialog open={reopenOpen} periodId={pRow?.id ?? null} periodKey={pRow?.periodKey ?? periodKeyOf(month, period)} posted={status === 'posted'} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
     </section>

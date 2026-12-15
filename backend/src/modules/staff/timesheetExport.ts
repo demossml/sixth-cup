@@ -14,6 +14,7 @@ export type PeriodSnapshotPayload = {
   payroll?: AnyRow
   audit?: AnyRow[]
   acceptedWarnings?: string[]
+  rollupOf?: unknown
   generatedAt?: number
 }
 

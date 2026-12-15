@@ -10,6 +10,8 @@ import PeriodCloseDialog from '../timesheet/PeriodCloseDialog'
 import ReopenDialog from '../timesheet/ReopenDialog'
 import PeriodHistory from '../timesheet/PeriodHistory'
 import TemplateEditor from '../timesheet/TemplateEditor'
+import QuickReplaceBar from '../timesheet/QuickReplaceBar'
+import DayOverrideDialog from '../timesheet/DayOverrideDialog'
 import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
@@ -38,6 +40,9 @@ export default function Timesheet() {
   const [reopenOpen, setReopenOpen] = useState(false)
   const [historyId, setHistoryId] = useState<number | null>(null)
   const [tplOpen, setTplOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [dayOpen, setDayOpen] = useState(false)
+  const [closeKind, setCloseKind] = useState<'half_1' | 'half_2' | 'month'>('month')
   const [historyOpen, setHistoryOpen] = useState(false)
 
   useEffect(() => { if (!storeUuid && storeList.length) setStoreUuid(storeList[0].uuid) }, [storeList, storeUuid])
@@ -58,6 +63,18 @@ export default function Timesheet() {
   const canReopen = me ? (me.canReopen ?? (me.role === 'owner' || me.role === 'manager')) : true
   const period = ts.data?.period
   const locked = Boolean(period?.locked) || Boolean(ts.data?.fromSnapshot)
+  const periods = ts.data?.periods
+  const lockedDays = useMemo(() => {
+    const out = new Set<string>()
+    for (const p of Object.values(periods ?? {})) {
+      if (!p?.locked) continue
+      const cur = new Date(`${p.start}T00:00:00Z`)
+      const last = new Date(`${p.end}T00:00:00Z`)
+      while (cur.getTime() <= last.getTime()) { out.add(cur.toISOString().slice(0, 10)); cur.setUTCDate(cur.getUTCDate() + 1) }
+    }
+    return [...out]
+  }, [periods])
+  const selectedLocked = Boolean(selected && (locked || !canWrite || lockedDays.includes(selected.day)))
   const storeName = storeList.find((s) => s.uuid === storeUuid)?.name ?? ts.data?.storeName ?? ''
   const planMap = useMemo(() => new Map((ts.data?.planned ?? []).map((p) => [`${p.staffId}|${p.day}`, p])), [ts.data])
   const overrides = overridesApi.data?.overrides ?? []
@@ -168,6 +185,35 @@ export default function Timesheet() {
     }
   }
 
+  const postById = async (id: number) => {
+    setBusy('post')
+    try { await api(`/timesheet/periods/${id}/post`, { method: 'POST', body: { format: 'xlsx' } }); push('Проводка создана'); reloadAll() }
+    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const closeMonthUnchanged = async () => {
+    if (!storeUuid) return
+    if (!window.confirm(`Закрыть месяц ${month} без изменений? Будут использованы закрытые половины, новые суммы не пересчитываются, выплата не создаётся.`)) return
+    setBusy('close-month')
+    try { await api('/timesheet/periods/close-month', { method: 'POST', body: { storeUuid, month } }); push('Месяц закрыт без изменений'); reloadAll() }
+    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const replaceActual = async (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null }) => {
+    if (!storeUuid) return
+    setBusy('actual')
+    try {
+      await api('/timesheet/actual/replace', { method: 'POST', body: { storeUuid, day: input.day, staffId: input.staffId, effectiveStaffId: input.effectiveStaffId, minutesOverride: input.minutesOverride, mode: 'all_day', reason: 'Замена фактического сотрудника' } })
+      push('Факт заменён'); reloadAll()
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const matchActual = async (day: string) => {
+    if (!storeUuid) return
+    setBusy('actual')
+    try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day } }); push('Факт возвращён как в Эвоторе'); reloadAll() }
+    catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const pStatusLabel = (st: string) => st === 'posted' ? 'Проведён' : st === 'closed' ? 'Закрыт' : st === 'reopened' ? 'Открыт' : 'Черновик'
+  const pTone = (st: string) => st === 'posted' ? 'ok' as const : st === 'closed' ? 'warn' as const : 'brand' as const
+
   const isMonthClosed = period?.status === 'closed'
   const isMonthPosted = period?.status === 'posted'
   const canReopenThis = Boolean(period && (isMonthClosed || isMonthPosted) && canReopen && (isMonthPosted ? me?.canReopenPosted ?? me?.role === 'owner' : true))
@@ -218,6 +264,34 @@ export default function Timesheet() {
             </div>
           )}
 
+          {periods && (
+            <div className="ts-toolbar" style={{ marginBottom: 10, gap: 8 }}>
+              <span style={{ fontSize: 11, color: '#667085' }}>Периоды:</span>
+              {([
+                ['half_1', '1–15'], ['half_2', '16–конец'], ['month', 'Месяц'],
+              ] as const).map(([k, label]) => {
+                const p = periods[k]
+                if (!p) return null
+                const halvesClosed = periods.half_1?.status === 'closed' || periods.half_1?.status === 'posted'
+                const halves2Closed = periods.half_2?.status === 'closed' || periods.half_2?.status === 'posted'
+                return (
+                  <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 6px', border: '1px solid #e3e5ea', borderRadius: 8 }}>
+                    <b style={{ fontSize: 11 }}>{label}</b>
+                    <Badge tone={pTone(p.status)}>{pStatusLabel(p.status)}{p.revision ? ` · р.${p.revision}` : ''}</Badge>
+                    {canWrite && ['draft', 'reopened'].includes(p.status) && (
+                      k === 'month' && halvesClosed && halves2Closed
+                        ? <Button size="sm" variant="secondary" loading={busy === 'close-month'} onClick={() => void closeMonthUnchanged()}>Закрыть месяц без изменений</Button>
+                        : <Button size="sm" variant="secondary" onClick={() => { setCloseKind(k); setCloseOpen(true) }}>Закрыть…</Button>
+                    )}
+                    {canPost && p.status === 'closed' && (
+                      <Button size="sm" loading={busy === 'post'} onClick={() => void postById(p.id)}>{k === 'month' ? 'Провести итог' : 'Провести выплату'}</Button>
+                    )}
+                  </span>
+                )
+              })}
+            </div>
+          )}
+
           {locked && (
             <div className={`ts-banner ${isMonthPosted ? 'posted' : 'locked'}`}>
               <b>Период {isMonthPosted ? 'проведён' : 'закрыт'}</b> · ревизия {period?.revision} · правки заблокированы. Для изменения откройте период с указанием причины.
@@ -225,7 +299,8 @@ export default function Timesheet() {
           )}
           {!locked && ts.data && (
             <div className="ts-toolbar" style={{ marginBottom: 10 }}>
-              {canWrite && <Button size="sm" variant="secondary" onClick={() => setTplOpen(true)}>Шаблон недели</Button>}
+              {canWrite && <Button size="sm" variant="secondary" onClick={() => setTplOpen(true)}>Шаблон недели{ts.data?.templateStatus?.hasTemplate && !ts.data.templateStatus.applied ? ' · применить' : ''}</Button>}
+              {canWrite && <Button size="sm" variant="secondary" onClick={() => setDayOpen(true)}>День для всех…</Button>}
               <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Обновить историю из Эвотора</Button>
               <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => void copyPrev()} loading={busy === 'copy'}>Копировать прошлый месяц</Button>}
@@ -233,7 +308,7 @@ export default function Timesheet() {
               <Button size="sm" variant="secondary" onClick={() => exportPeriod('csv')}>CSV</Button>
               <Button size="sm" variant="secondary" onClick={() => exportPeriod('xlsx')}>XLSX</Button>
               <div className="grow" />
-              {canClose && <Button size="sm" onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
+              {canClose && <Button size="sm" onClick={() => { setCloseKind('month'); setCloseOpen(true) }}>Закрыть период…</Button>}
             </div>
           )}
           {locked && (
@@ -251,21 +326,24 @@ export default function Timesheet() {
 
           {ts.loading && !ts.data && <Spinner />}
           {ts.error && <ErrorBox message={ts.error} onRetry={ts.reload} />}
+          {ts.data && view === 'grid' && selected && !locked && (
+            <QuickReplaceBar ts={ts.data} selected={selected} locked={selectedLocked} busy={busy === 'actual'} onReplace={replaceActual} onMatch={matchActual} onOpenDrawer={() => setDrawerOpen(true)} onClose={() => setSelected(null)} />
+          )}
           {ts.data && (
             <Card pad={false}>
               {ts.data.employees.length === 0 ? (
                 <EmptyState title="Сотрудники ещё не синхронизированы" text="Они появятся автоматически после синхронизации с Эвотор. Ручное заведение не требуется." action={<Button size="sm" variant="secondary" loading={busy === 'sync'} onClick={() => void resyncDirectory()}>Повторить синхронизацию</Button>} />
               ) : view === 'calendar' ? (
                 <TimesheetCalendar
-                  ts={ts.data} month={month} locked={locked || !canWrite} selected={selected} onlyDiff={onlyDiff}
-                  onSelectCell={(staffId, day) => setSelected({ staffId, day })}
+                  ts={ts.data} month={month} locked={locked || !canWrite} lockedDays={lockedDays} selected={selected} onlyDiff={onlyDiff}
+                  onSelectCell={(staffId, day) => { setSelected({ staffId, day }); setDrawerOpen(true) }}
                   onQuickAdd={quickAdd}
                   onDragMove={dragMove}
                 />
               ) : (
                 <TimesheetGrid
-                  ts={ts.data} locked={locked || !canWrite} selected={selected} onlyDiff={onlyDiff}
-                  onSelectCell={(staffId, day) => setSelected({ staffId, day })}
+                  ts={ts.data} locked={locked || !canWrite} lockedDays={lockedDays} selected={selected} onlyDiff={onlyDiff}
+                  onSelectCell={(staffId, day) => { setSelected({ staffId, day }); setDrawerOpen(false) }}
                   onSaveUpdates={saveCells}
                 />
               )}
@@ -294,10 +372,11 @@ export default function Timesheet() {
       )}
 
       <ShiftDrawer
-        ts={ts.data} selected={selected} overrides={activeOverrides} locked={locked || !canWrite} busy={busy}
-        onClose={() => setSelected(null)} onSavePlan={savePlan} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
+        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
       />
-      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
+      {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
+      {storeUuid && <DayOverrideDialog open={dayOpen} storeUuid={storeUuid} month={month} defaultDay={selected?.day || month + '-01'} onClose={() => setDayOpen(false)} onDone={(m) => { push(m); reloadAll() }} />}
       <ReopenDialog open={reopenOpen} periodId={period?.id ?? null} periodKey={period?.key ?? month} posted={isMonthPosted} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
       <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(); push('История из Эвотора загружена') }} />

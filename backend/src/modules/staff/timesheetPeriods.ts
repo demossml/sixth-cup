@@ -127,6 +127,133 @@ export function preflightPeriod(db: Database.Database, period: PeriodRow) {
   return { blockers, warnings, acceptedWarningKeys: warnings.map((w) => w.key) }
 }
 
+function daysInRange(start: string, end: string): string[] {
+  const out: string[] = []
+  const cur = new Date(`${start}T00:00:00Z`)
+  const last = new Date(`${end}T00:00:00Z`)
+  while (cur.getTime() <= last.getTime()) {
+    out.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
+  }
+  return out
+}
+
+function ensureNoPaidDays(db: Database.Database, storeUuid: string, start: string, end: string) {
+  try {
+    const row = db.prepare(`SELECT day FROM payroll_paid_days WHERE store_uuid=? AND day>=? AND day<=? LIMIT 1`).get(storeUuid, start, end) as { day?: string } | undefined
+    if (row?.day) throw bad(`days_already_paid:${row.day}`, 409)
+  } catch (e) {
+    if (e instanceof Error && (e as { status?: number }).status === 409) throw e
+    if (String(e).includes('days_already_paid')) throw e
+  }
+}
+
+function markPaidDays(db: Database.Database, storeUuid: string, periodId: number, postingId: number, start: string, end: string, now: number) {
+  const ins = db.prepare(`INSERT INTO payroll_paid_days(store_uuid, day, period_id, posting_id, created_at) VALUES(?,?,?,?,?)`)
+  for (const day of daysInRange(start, end)) ins.run(storeUuid, day, periodId, postingId, now)
+}
+
+function mergeRollupPayload(h1p: PeriodSnapshotPayload, h2p: PeriodSnapshotPayload, input: { storeUuid: string; month: string; h1: PeriodRow; h2: PeriodRow; s1: { id: number; payload_hash?: string }; s2: { id: number; payload_hash?: string }; revision: number }): PeriodSnapshotPayload {
+  const t1 = (h1p.timesheet ?? {}) as Record<string, any>
+  const t2 = (h2p.timesheet ?? {}) as Record<string, any>
+  const concat = (a: unknown, b: unknown) => [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]
+  const timesheet: Record<string, any> = {
+    ...t1,
+    month: input.month,
+    employees: t1.employees ?? t2.employees ?? [],
+    days: concat(t1.days, t2.days),
+    planned: concat(t1.planned, t2.planned),
+    rawActual: concat(t1.rawActual, t2.rawActual),
+    actual: concat(t1.actual, t2.actual),
+    reconciliation: concat(t1.reconciliation, t2.reconciliation),
+    mismatches: concat(t1.mismatches, t2.mismatches),
+    summary: {
+      plannedMinutes: Number(t1.summary?.plannedMinutes ?? 0) + Number(t2.summary?.plannedMinutes ?? 0),
+      rawActualMinutes: Number(t1.summary?.rawActualMinutes ?? 0) + Number(t2.summary?.rawActualMinutes ?? 0),
+      effectiveMinutes: Number(t1.summary?.effectiveMinutes ?? 0) + Number(t2.summary?.effectiveMinutes ?? 0),
+      absent: Number(t1.summary?.absent ?? 0) + Number(t2.summary?.absent ?? 0),
+      unscheduled: Number(t1.summary?.unscheduled ?? 0) + Number(t2.summary?.unscheduled ?? 0),
+      replacement: Number(t1.summary?.replacement ?? 0) + Number(t2.summary?.replacement ?? 0),
+      offButWorked: Number(t1.summary?.offButWorked ?? 0) + Number(t2.summary?.offButWorked ?? 0),
+      corrected: Number(t1.summary?.corrected ?? 0) + Number(t2.summary?.corrected ?? 0),
+      unknownEmployee: Number(t1.summary?.unknownEmployee ?? 0) + Number(t2.summary?.unknownEmployee ?? 0),
+    },
+  }
+  const p1 = (h1p.payroll ?? {}) as Record<string, any>
+  const p2 = (h2p.payroll ?? {}) as Record<string, any>
+  const rowsBy = new Map<number, Record<string, any>>()
+  for (const r of [...(Array.isArray(p1.rows) ? p1.rows : []), ...(Array.isArray(p2.rows) ? p2.rows : [])]) {
+    const id = Number(r.staffId)
+    const cur = rowsBy.get(id)
+    if (!cur) {
+      rowsBy.set(id, { ...r, plannedMinutes: Number(r.plannedMinutes ?? 0), rawActualMinutes: Number(r.rawActualMinutes ?? 0), overrideMinutes: Number(r.overrideMinutes ?? 0), effectiveMinutes: Number(r.effectiveMinutes ?? 0), amountKop: r.amountKop ?? null, grossAmountKop: r.grossAmountKop ?? r.amountKop ?? null, deductionsKop: Number(r.deductionsKop ?? 0), netAmountKop: r.netAmountKop ?? null, deductions: [...(Array.isArray(r.deductions) ? r.deductions : [])], warnings: [...(Array.isArray(r.warnings) ? r.warnings : [])] })
+      continue
+    }
+    cur.plannedMinutes += Number(r.plannedMinutes ?? 0)
+    cur.rawActualMinutes += Number(r.rawActualMinutes ?? 0)
+    cur.overrideMinutes += Number(r.overrideMinutes ?? 0)
+    cur.effectiveMinutes += Number(r.effectiveMinutes ?? 0)
+    cur.deductionsKop += Number(r.deductionsKop ?? 0)
+    cur.deductions.push(...(Array.isArray(r.deductions) ? r.deductions : []))
+    for (const w of (Array.isArray(r.warnings) ? r.warnings : [])) if (!cur.warnings.includes(w)) cur.warnings.push(w)
+    if (cur.amountKop != null || r.amountKop != null) cur.amountKop = Number(cur.amountKop ?? 0) + Number(r.amountKop ?? 0)
+    if (cur.grossAmountKop != null || r.grossAmountKop != null) cur.grossAmountKop = Number(cur.grossAmountKop ?? 0) + Number(r.grossAmountKop ?? r.amountKop ?? 0)
+    if (cur.netAmountKop != null || r.netAmountKop != null) cur.netAmountKop = Number(cur.netAmountKop ?? 0) + Number(r.netAmountKop ?? r.amountKop ?? 0)
+  }
+  const rows = [...rowsBy.values()]
+  const sum = (key: string) => rows.reduce((acc, r) => acc + Number(r[key] ?? 0), 0)
+  const payroll: Record<string, any> = {
+    ...p1, month: input.month, period: 'all', periodKey: `${input.month}`, periodStart: `${input.month}-01`, periodEnd: input.h1.period_end,
+    rows,
+    totals: {
+      plannedMinutes: sum('plannedMinutes'), rawActualMinutes: sum('rawActualMinutes'), effectiveMinutes: sum('effectiveMinutes'),
+      amountKop: rows.reduce((a, r) => a + (r.amountKop == null ? 0 : Number(r.amountKop)), 0),
+      grossAmountKop: rows.reduce((a, r) => a + (r.grossAmountKop == null ? 0 : Number(r.grossAmountKop)), 0),
+      deductionsKop: sum('deductionsKop'),
+      netAmountKop: rows.reduce((a, r) => a + (r.netAmountKop == null ? 0 : Number(r.netAmountKop)), 0),
+    },
+  }
+  return {
+    period: { store_uuid: input.storeUuid, period_key: `${input.month}`, kind: 'month', period_start: `${input.month}-01`, period_end: input.h2.period_end, status: 'closed', revision: input.revision },
+    storeName: h1p.storeName ?? h2p.storeName ?? null,
+    timezone: h1p.timezone ?? h2p.timezone,
+    timesheet, payroll,
+    rollupOf: {
+      half_1: { periodId: input.h1.id, snapshotId: input.s1.id, hash: input.s1.payload_hash ?? null },
+      half_2: { periodId: input.h2.id, snapshotId: input.s2.id, hash: input.s2.payload_hash ?? null },
+    },
+    generatedAt: Date.now(),
+  }
+}
+
+export function closeMonthRollup(db: Database.Database, input: { storeUuid: string; month: string; actor: string; actorRole?: string; now?: number }) {
+  if (!validMonth(input.month)) throw bad('month must be YYYY-MM', 400)
+  const h1 = ensurePeriodRow(db, input.storeUuid, input.month, 'half_1')
+  const h2 = ensurePeriodRow(db, input.storeUuid, input.month, 'half_2')
+  const monthP = ensurePeriodRow(db, input.storeUuid, input.month, 'month')
+  if (!['draft', 'reopened'].includes(monthP.status)) throw bad(`period_already_${monthP.status}`, 409)
+  if (!['closed', 'posted'].includes(h1.status) || !['closed', 'posted'].includes(h2.status)) throw bad('half_periods_not_closed', 409)
+  if (!h1.current_snapshot_id || !h2.current_snapshot_id) throw bad('half_snapshots_missing', 409)
+  const s1 = db.prepare(`SELECT * FROM timesheet_period_snapshots WHERE id=?`).get(h1.current_snapshot_id) as { id: number; payload_json: string; payload_hash?: string } | undefined
+  const s2 = db.prepare(`SELECT * FROM timesheet_period_snapshots WHERE id=?`).get(h2.current_snapshot_id) as { id: number; payload_json: string; payload_hash?: string } | undefined
+  if (!s1 || !s2) throw bad('half_snapshots_missing', 409)
+  const p1 = JSON.parse(s1.payload_json) as PeriodSnapshotPayload
+  const p2 = JSON.parse(s2.payload_json) as PeriodSnapshotPayload
+  const now = input.now ?? Date.now()
+  const revision = monthP.status === 'reopened' ? Math.max(1, monthP.revision) : monthP.revision + 1
+  const payload = mergeRollupPayload(p1, p2, { storeUuid: input.storeUuid, month: input.month, h1, h2, s1, s2, revision })
+  const hash = hashPayload(payload)
+  const tx = db.transaction(() => {
+    const r = db.prepare(`INSERT INTO timesheet_period_snapshots(period_id, revision, payload_json, payload_hash, created_at, created_by) VALUES(?,?,?,?,?,?)`).run(monthP.id, revision, JSON.stringify(payload), hash, now, input.actor)
+    const snapshotId = Number(r.lastInsertRowid)
+    db.prepare(`UPDATE timesheet_periods SET status='closed', revision=?, closed_at=?, closed_by=?, current_snapshot_id=?, updated_at=? WHERE id=?`).run(revision, now, input.actor, snapshotId, now, monthP.id)
+    return snapshotId
+  })
+  const snapshotId = tx()
+  auditTimesheet(db, { storeUuid: input.storeUuid, periodKey: `${input.month}`, entityType: 'period', entityId: monthP.id, action: 'period.close_month_rollup', before: { status: monthP.status, revision: monthP.revision }, after: { status: 'closed', revision, hash, halves: [h1.id, h2.id] }, actor: input.actor, actorRole: input.actorRole ?? null, revision, at: now })
+  return { ok: true, period: getPeriodById(db, monthP.id), snapshot: { id: snapshotId, revision, hash }, rollup: true }
+}
+
 export function closePeriod(
   db: Database.Database,
   input: {
@@ -143,6 +270,14 @@ export function closePeriod(
   const period = ensurePeriodRow(db, input.storeUuid, input.month, input.kind)
   if (!['draft', 'reopened'].includes(period.status)) {
     if (period.status === 'closed' || period.status === 'posted') throw bad(`period_already_${period.status}`, 409)
+  }
+  if (input.kind === 'month') {
+    const h1 = ensurePeriodRow(db, input.storeUuid, input.month, 'half_1')
+    const h2 = ensurePeriodRow(db, input.storeUuid, input.month, 'half_2')
+    if (['closed', 'posted'].includes(h1.status) && ['closed', 'posted'].includes(h2.status) && h1.current_snapshot_id && h2.current_snapshot_id) {
+      return closeMonthRollup(db, { storeUuid: input.storeUuid, month: input.month, actor: input.actor, actorRole: input.actorRole, now: input.now })
+    }
+    if (['closed', 'posted'].includes(h1.status) || ['closed', 'posted'].includes(h2.status)) throw bad('half_periods_not_closed', 409)
   }
   const pf = preflightPeriod(db, period)
   if (pf.blockers.length) throw bad(`preflight_blocked:${pf.blockers.map((b) => b.code).join(',')}`, 409)
@@ -196,10 +331,11 @@ export function postPeriod(
   if (!['closed', 'posted'].includes(period.status)) throw bad('period must be closed before posting', 409)
   if (!period.current_snapshot_id) throw bad('snapshot missing', 409)
   const existing = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status IN ('posted','reversed') ORDER BY id DESC LIMIT 1`).get(period.id) as Record<string, unknown> | undefined
-  if (period.status === 'posted' && existing) return { ok: true, posting: existing, alreadyPosted: true }
+  if (period.status === 'posted' && existing && existing.status === 'posted') return { ok: true, posting: existing, alreadyPosted: true }
   const snap = db.prepare(`SELECT * FROM timesheet_period_snapshots WHERE id=?`).get(period.current_snapshot_id) as { id: number; revision: number; payload_json: string; payload_hash: string } | undefined
   if (!snap) throw bad('snapshot not found', 404)
   const payload = JSON.parse(snap.payload_json) as PeriodSnapshotPayload
+  const now = input.now ?? Date.now()
   const format: ExportFormat = input.format ?? 'xlsx'
   const exported = buildTimesheetExport(payload, format)
   const outDir = join(config.uploadsDir, 'timesheet-exports')
@@ -207,22 +343,31 @@ export function postPeriod(
   const storedName = `${Date.now()}-${exported.filename}`
   const storedPath = join(outDir, storedName)
   try { writeFileSync(storedPath, exported.buffer) } catch { /* export can still be regenerated on demand */ }
-  const now = input.now ?? Date.now()
   const pt = (payload.payroll as { totals?: { amountKop?: number | null; grossAmountKop?: number | null; deductionsKop?: number | null; netAmountKop?: number | null } } | undefined)?.totals
   const gross = pt?.grossAmountKop ?? pt?.amountKop ?? null
   const deductions = pt?.deductionsKop ?? 0
   const net = pt?.netAmountKop ?? gross
-  // amount_kop сохраняет прежнюю семантику (gross) для совместимости; выплата - net_amount_kop.
-  const amount = gross
-  const r = db.prepare(`
-    INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, export_path, created_at, created_by, posted_at, gross_amount_kop, deductions_kop, net_amount_kop)
-    VALUES(?,?,?,?,?, 'posted', ?,?,?,?,?,?,?,?)
-  `).run(period.id, snap.id, period.store_uuid, period.period_key, amount, format, storedName, now, input.actor, now, gross, deductions, net)
-  const postingId = Number(r.lastInsertRowid)
-  db.prepare(`UPDATE timesheet_periods SET status='posted', posted_at=?, posted_by=?, updated_at=? WHERE id=?`).run(now, input.actor, now, period.id)
+  const isMonth = period.kind === 'month'
+  const isSummary = isMonth && Boolean(payload.rollupOf)
+  const postingKind = isSummary ? 'month_summary' : isMonth ? 'month_payment' : 'half_payment'
+  if (!isSummary) ensureNoPaidDays(db, period.store_uuid, period.period_start, period.period_end)
+  const paymentAmount = isSummary ? 0 : net
+  const summaryAmount = isSummary ? net : null
+  const rollupJson = payload.rollupOf ? JSON.stringify(payload.rollupOf) : null
+  let postingId = 0
+  const tx = db.transaction(() => {
+    const r = db.prepare(`
+      INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, export_path, created_at, created_by, posted_at, gross_amount_kop, deductions_kop, net_amount_kop, posting_kind, payment_amount_kop, summary_amount_kop, rollup_of_json)
+      VALUES(?,?,?,?,?, 'posted', ?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(period.id, snap.id, period.store_uuid, period.period_key, gross, format, storedName, now, input.actor, now, gross, deductions, net, postingKind, paymentAmount, summaryAmount, rollupJson)
+    postingId = Number(r.lastInsertRowid)
+    if (!isSummary) markPaidDays(db, period.store_uuid, period.id, postingId, period.period_start, period.period_end, now)
+    db.prepare(`UPDATE timesheet_periods SET status='posted', posted_at=?, posted_by=?, updated_at=? WHERE id=?`).run(now, input.actor, now, period.id)
+  })
+  tx()
   auditTimesheet(db, {
     storeUuid: period.store_uuid, periodKey: period.period_key, entityType: 'posting', entityId: postingId,
-    action: 'period.post', before: { status: period.status }, after: { status: 'posted', postingId, format, amountKop: amount, netAmountKop: net, deductionsKop: deductions },
+    action: 'period.post', before: { status: period.status }, after: { status: 'posted', postingId, format, postingKind, amountKop: gross, paymentAmountKop: paymentAmount, netAmountKop: net, deductionsKop: deductions },
     actor: input.actor, actorRole: input.actorRole ?? null, revision: period.revision, at: now,
   })
   return {
@@ -256,22 +401,34 @@ export function reopenPeriod(
   if (config.timesheetReopenSecret && input.reopenSecret !== config.timesheetReopenSecret) throw bad('reopen_secret_required', 403)
   const now = input.now ?? Date.now()
   const revision = period.revision + 1
-  if (period.status === 'posted') {
-    const orig = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status='posted' ORDER BY id DESC LIMIT 1`).get(period.id) as Record<string, unknown> | undefined
-    const tx = db.transaction(() => {
+  const monthKey = periodMonth(period)
+  const tx = db.transaction(() => {
+    if (period.status === 'posted') {
+      const orig = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status='posted' ORDER BY id DESC LIMIT 1`).get(period.id) as Record<string, unknown> | undefined
       if (orig) {
         db.prepare(`UPDATE payroll_postings SET status='reversed' WHERE id=?`).run(orig.id)
+        const net = orig.net_amount_kop != null ? Number(orig.net_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
+        const gross = orig.gross_amount_kop != null ? Number(orig.gross_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
         db.prepare(`
-          INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, note, created_at, created_by, reversed_by)
-          VALUES(?,?,?,?,?, 'reversed', ?, ?, ?, ?, ?)
-        `).run(period.id, orig.snapshot_id, period.store_uuid, period.period_key, orig.amount_kop != null ? -Number(orig.amount_kop) : null, orig.export_format ?? null, `reversal for posting ${orig.id}: ${reason}`, now, input.actor, orig.id)
+          INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, note, created_at, created_by, reversed_by, gross_amount_kop, deductions_kop, net_amount_kop, posting_kind, payment_amount_kop, summary_amount_kop)
+          VALUES(?,?,?,?,?, 'reversed', ?, ?, ?, ?, ?, ?, ?, ?, 'reversal', ?, ?)
+        `).run(period.id, orig.snapshot_id, period.store_uuid, period.period_key, gross != null ? -gross : null, orig.export_format ?? null, `reversal for posting ${orig.id}: ${reason}`, now, input.actor, orig.id, gross != null ? -gross : null, orig.deductions_kop != null ? -Number(orig.deductions_kop) : null, net != null ? -net : null, net != null ? -net : null, net != null ? -net : null)
       }
-      db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=?, updated_at=? WHERE id=?`).run(revision, now, period.id)
-    })
-    tx()
-  } else {
+      try { db.prepare(`DELETE FROM payroll_paid_days WHERE posting_id=? OR period_id=?`).run(orig?.id ?? -1, period.id) } catch { /* */ }
+    }
     db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=?, updated_at=? WHERE id=?`).run(revision, now, period.id)
-  }
+    if (period.kind !== 'month') {
+      try {
+        const monthP = db.prepare(`SELECT * FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(period.store_uuid, monthKey) as PeriodRow | undefined
+        if (monthP && ['closed', 'posted'].includes(monthP.status)) {
+          db.prepare(`UPDATE payroll_postings SET status='reversed' WHERE period_id=? AND status='posted'`).run(monthP.id)
+          db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=revision+1, updated_at=? WHERE id=?`).run(now, monthP.id)
+          auditTimesheet(db, { storeUuid: period.store_uuid, periodKey: monthKey, entityType: 'period', entityId: monthP.id, action: 'period.month_invalidated', before: { status: monthP.status, revision: monthP.revision }, after: { status: 'reopened', reason }, reason, actor: input.actor, actorRole: role, at: now })
+        }
+      } catch { /* month rollup optional */ }
+    }
+  })
+  tx()
   auditTimesheet(db, {
     storeUuid: period.store_uuid, periodKey: period.period_key, entityType: 'period', entityId: period.id,
     action: period.status === 'posted' ? 'period.reopen_posted' : 'period.reopen',
