@@ -230,11 +230,11 @@ export default function Timesheet() {
     try { await api('/timesheet/periods/close-month', { method: 'POST', body: { storeUuid, month } }); push('Месяц закрыт без изменений'); reloadAll() }
     catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
-  const replaceActual = async (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null }) => {
+  const replaceActual = async (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null; reason?: string }) => {
     if (!storeUuid) return
     setBusy('actual')
     try {
-      await api('/timesheet/actual/replace', { method: 'POST', body: { storeUuid, day: input.day, staffId: input.staffId, effectiveStaffId: input.effectiveStaffId, minutesOverride: input.minutesOverride, mode: 'all_day', reason: 'Замена фактического сотрудника' } })
+      await api('/timesheet/actual/replace', { method: 'POST', body: { storeUuid, day: input.day, staffId: input.staffId, effectiveStaffId: input.effectiveStaffId, minutesOverride: input.minutesOverride, mode: 'all_day', reason: input.reason?.trim() || 'Замена фактического сотрудника' } })
       push('Факт заменён'); reloadAll()
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
@@ -408,7 +408,7 @@ export default function Timesheet() {
 
       <ShiftDrawer
         open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
-        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan} onQuickReplace={(id, minutes) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes })} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan} onQuickReplace={(id, minutes, reason) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes, reason })} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
       />
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       {storeUuid && ts.data && <AddShiftDialog open={assignDay != null} day={assignDay || ''} employees={ts.data.employees} defaultStart={assignDay ? templateHoursFor(assignDay).start : '09:00'} defaultEnd={assignDay ? templateHoursFor(assignDay).end : '18:00'} onClose={() => setAssignDay(null)} onSave={(staffId, start, end) => addShift(staffId, assignDay || '', start, end)} />}

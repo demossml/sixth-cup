@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
 import { MATCH_LABEL, STATUS_LABEL, employeeFirstName, minuteText, templateHoursForDay } from './types'
+import ReplaceReasonDialog from './ReplaceReasonDialog'
 
 export default function ShiftDrawer({
   open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride,
@@ -10,7 +11,7 @@ export default function ShiftDrawer({
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onDeletePlan?: () => Promise<void> | void;
-  onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null) => Promise<void> | void;
+  onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null, reason: string) => Promise<void> | void;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
 }) {
@@ -29,6 +30,7 @@ export default function ShiftDrawer({
   const [ovReason, setOvReason] = useState('')
   const [ovInclude, setOvInclude] = useState(true)
   const [quickStaffId, setQuickStaffId] = useState<number>(0)
+  const [replaceTarget, setReplaceTarget] = useState<{ id: number; name: string } | null>(null)
 
   useEffect(() => {
     const def = templateHoursForDay(ts?.templateStatus?.template, day)
@@ -73,12 +75,18 @@ export default function ShiftDrawer({
                 <div style={{ fontSize: 11, color: '#667085', marginBottom: 4 }}>Нажмите на имя, чтобы выбрать другого сотрудника из списка:</div>
                 <Select value={quickStaffId || ''} disabled={locked} onChange={(e) => {
                   const id = Number(e.target.value)
-                  setQuickStaffId(id)
-                  if (id && onQuickReplace) void onQuickReplace(id, null)
+                  const picked = employees.find((x) => x.id === id)
+                  if (id && picked && id !== quickStaffId) setReplaceTarget({ id, name: employeeFirstName(picked) })
+                  else if (id) setQuickStaffId(id)
                 }}>
                   <option value="">— выбрать сотрудника —</option>
                   {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)}</option>)}
                 </Select>
+                <ReplaceReasonDialog open={replaceTarget != null} previousName={effNames || 'нет факта'} toName={replaceTarget?.name || ''} onClose={() => setReplaceTarget(null)} onConfirm={(reason) => {
+                  const target = replaceTarget
+                  setReplaceTarget(null)
+                  if (target && onQuickReplace) return onQuickReplace(target.id, null, reason)
+                }} />
               </div>
             )}
           </div>

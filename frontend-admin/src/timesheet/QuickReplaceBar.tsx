@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Select } from '../ui/kit'
+import ReplaceReasonDialog from './ReplaceReasonDialog'
 import type { Employee, TSResp } from './types'
 import { employeeFirstName, planText } from './types'
 
@@ -9,7 +10,7 @@ export default function QuickReplaceBar({
   ts: TSResp | null
   selected: { staffId: number; day: string } | null
   locked: boolean
-  onReplace: (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null }) => void | Promise<void>
+  onReplace: (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null; reason: string }) => void | Promise<void>
   onMatch: (day: string) => void | Promise<void>
   onAddPlan: (start: string, end: string) => void | Promise<void>
   onDeletePlan: () => void | Promise<void>
@@ -36,6 +37,7 @@ export default function QuickReplaceBar({
   }, [ts, selected, effActual, rawActual])
   const [effectiveStaffId, setEffectiveStaffId] = useState<number>(defaultEffectiveId)
   const [minutes, setMinutes] = useState('')
+  const [reasonOpen, setReasonOpen] = useState(false)
   useEffect(() => {
     setEffectiveStaffId(defaultEffectiveId)
     const m = rec?.actualMinutes || rec?.rawMinutes || rec?.plannedMinutes || 0
@@ -49,7 +51,9 @@ export default function QuickReplaceBar({
   const defStart = tday?.status === 'work' && tday.start ? tday.start : (tmpl?.workdayStart || '09:00')
   const defEnd = tday?.status === 'work' && tday.end ? tday.end : (tmpl?.workdayEnd || '18:00')
   const minutesNum = minutes.trim() === '' ? null : Number(minutes)
+  const toEmp = ts.employees.find((e) => e.id === effectiveStaffId)
   return (
+    <>
     <div className="ts-toolbar" style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: '8px 10px', marginBottom: 10, alignItems: 'end' }}>
       <div style={{ fontSize: 12, marginRight: 8 }}>
         <b title={emp.name}>{employeeFirstName(emp)}</b> · {selected.day}<br />
@@ -67,10 +71,12 @@ export default function QuickReplaceBar({
       </label>
       {(!plan || plan.status === 'off') && <Button size="sm" variant="secondary" disabled={locked || busy} onClick={() => void onAddPlan(defStart, defEnd)}>Поставить смену {defStart}–{defEnd}</Button>}
       {plan && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void onDeletePlan()}>Удалить смену</Button>}
-      <Button size="sm" disabled={locked || busy || !(effectiveStaffId > 0)} loading={busy} onClick={() => void onReplace({ staffId: selected.staffId, day: selected.day, effectiveStaffId, minutesOverride: minutesNum })}>Заменить факт</Button>
+      <Button size="sm" disabled={locked || busy || !(effectiveStaffId > 0)} loading={busy} onClick={() => setReasonOpen(true)}>Заменить факт</Button>
       <Button size="sm" variant="secondary" disabled={locked || busy} onClick={() => void onMatch(selected.day)}>Вернуть как в Эвоторе</Button>
       <Button size="sm" variant="ghost" onClick={onOpenDrawer}>Подробнее…</Button>
       <Button size="sm" variant="ghost" onClick={onClose}>Скрыть</Button>
     </div>
+    <ReplaceReasonDialog open={reasonOpen} previousName={factNames} toName={toEmp ? employeeFirstName(toEmp) : 'Сотрудник'} onClose={() => setReasonOpen(false)} onConfirm={(reason) => onReplace({ staffId: selected.staffId, day: selected.day, effectiveStaffId, minutesOverride: minutesNum, reason })} />
+    </>
   )
 }
