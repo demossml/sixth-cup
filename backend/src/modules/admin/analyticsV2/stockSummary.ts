@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
+import { margin } from './margin'
 
 export function stockSummary(db: Database.Database, ctx: Ctx) {
   try {

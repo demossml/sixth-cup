@@ -18,7 +18,7 @@ import {
   addCashNote, cashAlerts, cashLive, cashOps, cashPayouts, cashReturns, cashShifts, cashSummary,
 } from './cash'
 import { backfillCashDocuments } from '../../../integrations/evotor/cash/cashBackfill'
-import { clientForStore } from '../../../integrations/evotor/tokenStore'
+import { clientForStore, resolveToken } from '../../../integrations/evotor/tokenStore'
 import { formatDateWithTime } from '../../../integrations/evotor/client/EvotorClient'
 import { margin } from './margin'
 import { customers } from './customers'
@@ -49,6 +49,22 @@ function ctxOf(c: { req: { query: () => Record<string, string> } }): Ctx {
     if (e instanceof z.ZodError) throw bad(`Invalid params: ${e.issues.map((i) => i.path.join('.')).join(',')}`, 400)
     throw e
   }
+}
+
+
+function csvCell(v: unknown): string {
+  const t = v == null ? '' : String(v)
+  return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+}
+function csvResponse(filename: string, headers: string[], rows: unknown[][]): Response {
+  const body = '\uFEFF' + [headers, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n'
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    },
+  })
 }
 
 export const adminAnalyticsV2 = new Hono()
@@ -162,6 +178,7 @@ export const adminAnalyticsV2 = new Hono()
       return {
         key: r.key, name: r.name, category: r.category, qty: r.qty, revenueKop: r.revenue,
         costKop, profitKop, marginPct: mr?.marginPct ?? null, sharePct: r.share, abc: r.abc,
+        prevRevenue: r.prevRevenue, deltaPct: r.delta?.pct ?? null,
       }
     }).sort((a, b) => {
       const val = (x: typeof a) => metric === 'qty' ? x.qty : metric === 'margin' ? (x.marginPct ?? -Infinity) : metric === 'share' ? x.sharePct : x.revenueKop
@@ -188,7 +205,10 @@ export const adminAnalyticsV2 = new Hono()
   })
   .get('/analytics/v2/staffing', (c) => {
     const ctx = ctxOf(c)
-    return c.json({ meta: meta(ctx), ...staffing(db, ctx) })
+    const rawCap = c.req.query('capacity')
+    const cap = rawCap == null || rawCap === '' ? undefined : Number(rawCap)
+    if (cap != null && (!Number.isInteger(cap) || cap < 1 || cap > 100)) throw bad('capacity must be integer 1..100', 400)
+    return c.json({ meta: meta(ctx), ...staffing(db, ctx, cap) })
   })
   .get('/analytics/v2/staffing/settings', (c) => c.json({ capacityPerHour: getStaffCapacity(db), minStaffOpen: getMinStaffOpen(db) }))
   .put('/analytics/v2/staffing/settings', async (c) => {
@@ -219,40 +239,46 @@ export const adminAnalyticsV2 = new Hono()
   })
   .get('/analytics/v2/cash/shifts', (c) => {
     const ctx = ctxOf(c)
-    return c.json({ meta: meta(ctx), ...cashShifts(db, ctx) })
+    const res = cashShifts(db, ctx)
+    if (c.req.query('format') === 'csv') return csvResponse('cash-shifts.csv', ['store', 'session', 'opened_at', 'closed_at', 'employee', 'status', 'revenue_rub', 'cash_sales_rub', 'card_sales_rub', 'cash_outcome_rub', 'cash_close_rub', 'discrepancy_rub'], res.rows.map((r) => [r.storeName, r.sessionNumber ?? r.sessionId, r.openedAt ? new Date(r.openedAt).toISOString() : '', r.closedAt ? new Date(r.closedAt).toISOString() : '', r.closedByName ?? r.openedByName ?? '', r.status, r.revenueKop == null ? '' : (r.revenueKop / 100).toFixed(2).replace('.', ','), (r.cashSalesKop / 100).toFixed(2).replace('.', ','), (r.cardSalesKop / 100).toFixed(2).replace('.', ','), (r.cashOutcomeKop / 100).toFixed(2).replace('.', ','), r.cashCloseKop == null ? '' : (r.cashCloseKop / 100).toFixed(2).replace('.', ','), r.discrepancyKop == null ? '' : (r.discrepancyKop / 100).toFixed(2).replace('.', ',')]))
+    return c.json({ meta: meta(ctx), ...res })
   })
   .get('/analytics/v2/cash/shifts/:sessionId', (c) => {
     const ctx = ctxOf(c)
-    const row = cashShifts(db, ctx).rows.find((x) => x.sessionId === c.req.param('sessionId'))
+    const sessionId = c.req.param('sessionId')
+    const row = cashShifts(db, ctx).rows.find((x) => x.sessionId === sessionId)
     if (!row) throw bad('Shift not found', 404)
-    return c.json({ meta: meta(ctx), shift: row })
+    const ops = cashOps(db, ctx, { sessionId, limit: 200 })
+    const alerts = cashAlerts(db, ctx).filter((a) => a.sessionId === sessionId || (a as { docId?: string }).docId != null)
+    return c.json({ meta: meta(ctx), shift: row, ops: ops.rows, alerts })
   })
   .get('/analytics/v2/cash/ops', (c) => {
     const ctx = ctxOf(c)
     const q = c.req.query()
     const lim = Number(q.limit)
-    return c.json({
-      meta: meta(ctx),
-      ...cashOps(db, ctx, {
-        type: q.type || undefined, employeeUuid: q.employeeUuid || undefined, sessionId: q.sessionId || undefined,
-        cursor: q.cursor || undefined, limit: Number.isFinite(lim) ? lim : undefined,
-      }),
+    const res = cashOps(db, ctx, {
+      type: q.type || undefined, employeeUuid: q.employeeUuid || undefined, sessionId: q.sessionId || undefined,
+      cursor: q.cursor || undefined, limit: Number.isFinite(lim) ? lim : undefined,
     })
+    if (q.format === 'csv') return csvResponse('cash-ops.csv', ['date', 'type', 'store', 'session', 'employee', 'amount_rub', 'cash_rub', 'card_rub', 'other_rub', 'unknown_rub', 'category', 'receiver', 'note', 'doc_id'], res.rows.map((r) => [new Date(r.occurredAt).toISOString(), r.type, r.storeUuid, r.sessionNumber ?? r.sessionId ?? '', r.employeeName ?? '', (r.totalKop / 100).toFixed(2).replace('.', ','), (r.cashKop / 100).toFixed(2).replace('.', ','), (r.cardKop / 100).toFixed(2).replace('.', ','), (r.otherKop / 100).toFixed(2).replace('.', ','), (r.unknownKop / 100).toFixed(2).replace('.', ','), r.categoryName ?? '', r.receiver ?? '', r.note ?? '', r.docId]))
+    return c.json({ meta: meta(ctx), ...res })
   })
   .get('/analytics/v2/cash/payouts', (c) => {
     const ctx = ctxOf(c)
     const q = c.req.query()
     const cat = Number(q.categoryId)
     const lim = Number(q.limit)
-    return c.json({
-      meta: meta(ctx),
-      ...cashPayouts(db, ctx, { categoryId: Number.isFinite(cat) && q.categoryId ? cat : undefined, receiver: q.receiver || undefined, limit: Number.isFinite(lim) ? lim : undefined }),
-    })
+    const res = cashPayouts(db, ctx, { categoryId: Number.isFinite(cat) && q.categoryId ? cat : undefined, receiver: q.receiver || undefined, limit: Number.isFinite(lim) ? lim : undefined })
+    if (q.format === 'csv') return csvResponse('cash-payouts.csv', ['date', 'store', 'session', 'amount_rub', 'category', 'receiver', 'note', 'doc_id'], res.rows.map((r) => [new Date(r.occurredAt).toISOString(), r.storeUuid, r.sessionNumber ?? '', (Math.abs(r.totalKop) / 100).toFixed(2).replace('.', ','), r.categoryName ?? '', r.receiver ?? '', r.note ?? '', r.docId]))
+    return c.json({ meta: meta(ctx), ...res })
   })
   .get('/analytics/v2/cash/returns', (c) => {
     const ctx = ctxOf(c)
-    const lim = Number(c.req.query('limit'))
-    return c.json({ meta: meta(ctx), ...cashReturns(db, ctx, { limit: Number.isFinite(lim) ? lim : undefined }) })
+    const q = c.req.query()
+    const lim = Number(q.limit)
+    const res = cashReturns(db, ctx, { limit: Number.isFinite(lim) ? lim : undefined })
+    if (q.format === 'csv') return csvResponse('cash-returns.csv', ['date', 'store', 'session', 'employee', 'amount_rub', 'cash_rub', 'card_rub', 'base_doc_id', 'doc_id'], res.rows.map((r) => [new Date(r.occurredAt).toISOString(), r.storeUuid, r.sessionNumber ?? '', r.employeeName ?? '', (Math.abs(r.totalKop) / 100).toFixed(2).replace('.', ','), (Math.abs(r.cashKop) / 100).toFixed(2).replace('.', ','), (Math.abs(r.cardKop) / 100).toFixed(2).replace('.', ','), r.baseDocId ?? '', r.docId]))
+    return c.json({ meta: meta(ctx), ...res })
   })
   .get('/analytics/v2/cash/alerts', (c) => {
     const ctx = ctxOf(c)
@@ -267,11 +293,13 @@ export const adminAnalyticsV2 = new Hono()
     if (!body.success) throw bad('storeUuid/from/to invalid', 400)
     const days = Math.abs(Date.parse(body.data.to) - Date.parse(body.data.from)) / 86_400_000
     if (!Number.isFinite(days) || days > 90) throw bad('Диапазон backfill не больше 90 дней', 400)
+    if (!resolveToken(db, body.data.storeUuid)) throw bad('Не настроен токен Эвотор для точки', 503)
     try {
       const client = clientForStore(db, body.data.storeUuid)
       const fromIso = formatDateWithTime(new Date(`${body.data.from}T00:00:00`), false)
       const toIso = formatDateWithTime(new Date(`${body.data.to}T23:59:59`), true)
-      const result = await backfillCashDocuments(db, body.data.storeUuid, fromIso, toIso, client)
+      const actor = String((c as unknown as { get?: (k: string) => unknown }).get?.('adminRole') ?? 'admin')
+      const result = await backfillCashDocuments(db, body.data.storeUuid, fromIso, toIso, client, { actor })
       return c.json({ ...result })
     } catch (e) {
       throw bad(String(e), 502)

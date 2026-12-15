@@ -1,3 +1,4 @@
+// Deprecated legacy analytics endpoints: UI migrated to /analytics/v2; kept temporarily for compatibility.
 /**
  * "Studio" API — everything the audit UI (coffee.html) needs on top of the existing admin API.
  * ADDITIVE ONLY: no existing route/contract is touched. Mounted into adminRoutes (same X-Admin-Token auth/roles).

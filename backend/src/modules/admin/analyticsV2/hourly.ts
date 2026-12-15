@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
 import { getMinStaffOpen, getStaffCapacity } from './settings'
-import type { Range } from './time'
+import { localParts, type Range } from './time'
 
 export type HourMetric = 'revenue' | 'checks' | 'cups' | 'avg_check'
 type HourBucket = { hour: number; revenueKop: number; sellRevenueKop: number; checks: number; cups: number; avgCheckKop: number }
@@ -204,6 +204,7 @@ export function hourlyDemand(db: Database.Database, ctx: Ctx, metric: HourMetric
   }
   return {
     metric,
+    nowHour: localParts(ctx.now, ctx.tz, ctx.dayStartHour).hour,
     hours,
     compareHours,
     compareMode: ctx.compareMode,

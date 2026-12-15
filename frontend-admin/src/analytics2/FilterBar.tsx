@@ -11,15 +11,19 @@ const PRESETS: [string, string][] = [
 const COMPARE: [string, string][] = [
   ['none', 'Без сравнения'], ['prev_period', 'Прошлый период'], ['prev_year', 'Прошлый год'], ['same_weekday_avg4', 'Ср. по дню недели'],
 ]
+const presetLabel = (k: string) => PRESETS.find(([x]) => x === k)?.[1] ?? k
+const compareLabel = (k: string) => COMPARE.find(([x]) => x === k)?.[1] ?? k
 
 export function FilterBar({
-  value, onChange, stores,
+  value, onChange, stores, tab,
 }: {
   value: Filters
   onChange: (f: Filters) => void
   stores: { uuid: string; name: string }[]
+  tab?: string
 }) {
   const set = (p: Partial<Filters>) => onChange({ ...value, ...p })
+  const [open, setOpen] = useState(false)
   const [views, setViews] = useState<SavedView[]>([])
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
@@ -55,7 +59,8 @@ export function FilterBar({
   }
 
   const share = async () => {
-    const url = `${window.location.origin}${window.location.pathname}#/analytics?${filtersToQuery(value)}`
+    const extra = tab ? { tab } : undefined
+    const url = `${window.location.origin}${window.location.pathname}#/analytics?${filtersToQuery(value, extra)}`
     try {
       await navigator.clipboard.writeText(url)
       toast('Ссылка скопирована')
@@ -64,60 +69,80 @@ export function FilterBar({
     }
   }
 
-  return (
-    <div className="an2-filters">
-      <Select aria-label="Период" className="an2-field" value={value.preset} onChange={(e) => set({ preset: e.target.value })}>
-        {PRESETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </Select>
-      {value.preset === 'custom' && (
-        <>
-          <Input aria-label="С" type="date" className="an2-field" value={value.from} onChange={(e) => set({ from: e.target.value })} />
-          <Input aria-label="По" type="date" className="an2-field" value={value.to} onChange={(e) => set({ to: e.target.value })} />
-        </>
-      )}
-      <Select aria-label="Сравнение" className="an2-field" value={value.compare} onChange={(e) => set({ compare: e.target.value as Filters['compare'] })}>
-        {COMPARE.map(([k, l]) => (
-          <option key={k} value={k} disabled={k === 'same_weekday_avg4' && !['today', 'yesterday', 'custom'].includes(value.preset)}>{l}</option>
-        ))}
-      </Select>
-      <Select aria-label="Точка" className="an2-field" value={value.stores[0] ?? ''} onChange={(e) => set({ stores: e.target.value ? [e.target.value] : [] })}>
-        <option value="">Все точки</option>
-        {stores.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
-      </Select>
+  const storeName = value.stores[0] ? (stores.find((s) => s.uuid === value.stores[0])?.name ?? value.stores[0].slice(0, 8)) : 'Все точки'
 
-      <div className="an2-filters__right">
-        <Input
-          aria-label="Название представления"
-          placeholder="Название"
-          className="an2-field an2-field--name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') void save() }}
-        />
-        <Button variant="secondary" size="sm" loading={saving} disabled={!name.trim()} onClick={() => void save()}>Сохранить</Button>
-        {views.length > 0 && (
-          <Select
-            aria-label="Мои представления"
-            className="an2-field"
-            value=""
-            onChange={(e) => { if (e.target.value) onChange(filtersFromSearch(e.target.value)) }}
-          >
-            <option value="">Мои представления</option>
-            {views.map((v) => <option key={v.name} value={v.query}>{v.name}</option>)}
+  return (
+    <div className="an2-filterbar">
+      <div className="an2-filters">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="an2-filterbar__mobile-toggle"
+          aria-expanded={open}
+          aria-controls="an2-filter-fields"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? 'Скрыть фильтры' : 'Фильтры'}
+        </Button>
+        <div id="an2-filter-fields" className={`an2-filterbar__fields ${open ? 'is-open' : ''}`}>
+          <Select aria-label="Период" className="an2-field" value={value.preset} onChange={(e) => set({ preset: e.target.value })}>
+            {PRESETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>
-        )}
-        {views.length > 0 && (
-          <Select
-            aria-label="Удалить представление"
-            className="an2-field an2-field--narrow"
-            value=""
-            onChange={(e) => { if (e.target.value) void remove(e.target.value) }}
-          >
-            <option value="">Удалить</option>
-            {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+          {value.preset === 'custom' && (
+            <>
+              <Input aria-label="С" type="date" className="an2-field" value={value.from} onChange={(e) => set({ from: e.target.value })} />
+              <Input aria-label="По" type="date" className="an2-field" value={value.to} onChange={(e) => set({ to: e.target.value })} />
+            </>
+          )}
+          <Select aria-label="Сравнение" className="an2-field" value={value.compare} onChange={(e) => set({ compare: e.target.value as Filters['compare'] })}>
+            {COMPARE.map(([k, l]) => (
+              <option key={k} value={k} disabled={k === 'same_weekday_avg4' && !['today', 'yesterday', 'custom'].includes(value.preset)}>{l}</option>
+            ))}
           </Select>
-        )}
-        <Button variant="ghost" size="sm" onClick={() => void share()}>Ссылка</Button>
+          <Select aria-label="Точка" className="an2-field" value={value.stores[0] ?? ''} onChange={(e) => set({ stores: e.target.value ? [e.target.value] : [] })}>
+            <option value="">Все точки</option>
+            {stores.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
+          </Select>
+          <div className="an2-filters__right">
+            <Input
+              aria-label="Название представления"
+              placeholder="Название"
+              className="an2-field an2-field--name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void save() }}
+            />
+            <Button variant="secondary" size="sm" loading={saving} disabled={!name.trim()} onClick={() => void save()}>Сохранить</Button>
+            {views.length > 0 && (
+              <Select
+                aria-label="Мои представления"
+                className="an2-field"
+                value=""
+                onChange={(e) => { if (e.target.value) onChange(filtersFromSearch(e.target.value)) }}
+              >
+                <option value="">Мои представления</option>
+                {views.map((v) => <option key={v.name} value={v.query}>{v.name}</option>)}
+              </Select>
+            )}
+            {views.length > 0 && (
+              <Select
+                aria-label="Удалить представление"
+                className="an2-field an2-field--narrow"
+                value=""
+                onChange={(e) => { if (e.target.value) void remove(e.target.value) }}
+              >
+                <option value="">Удалить</option>
+                {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+              </Select>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => void share()}>Ссылка</Button>
+          </div>
+        </div>
+      </div>
+      <div className="an2-filter-chips" aria-label="Активные фильтры">
+        <span className="an2-filter-chip">{presetLabel(value.preset)}<button type="button" aria-label="Сбросить период" onClick={() => set({ preset: '7d' })}>×</button></span>
+        {value.compare !== 'none' && <span className="an2-filter-chip">{compareLabel(value.compare)}<button type="button" aria-label="Сбросить сравнение" onClick={() => set({ compare: 'none' })}>×</button></span>}
+        {value.stores.length > 0 && <span className="an2-filter-chip">{storeName}<button type="button" aria-label="Сбросить точку" onClick={() => set({ stores: [] })}>×</button></span>}
       </div>
     </div>
   )

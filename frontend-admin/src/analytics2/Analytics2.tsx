@@ -8,13 +8,16 @@ import { FilterBar } from './FilterBar'
 import { KpiCard } from './KpiCard'
 import { ChartFrame } from './ChartFrame'
 import { useBreakpoint } from './useBreakpoint'
+import CashTab from './tabs/CashTab'
+import { ProductHourlySheet } from './components/ProductHourlySheet'
+import { BottomSheet } from '../ui/BottomSheet'
 import { ReceiptsPanel } from './ReceiptsPanel'
-import { hBarOption, heatmapOption, hourlyOption, menuMatrixOption, paretoOption, revenueOption, staffingOption, withGoalLine } from './charts'
+import { axisLabel, hBarOption, heatmapOption, hourlyOption, menuMatrixOption, paretoOption, productCompareOption, revenueOption, staffingOption, withGoalLine } from './charts'
 import { useReport } from './useReport'
 import { DEFAULT_FILTERS, filtersFromSearch, filtersToQuery } from './types'
 import type {
   AlertsResp, CustomersResp, Filters, Goals, HeatResp, HourlyResp, MarginResp, MenuMatrixResp, Meta, ProductsResp, QualityResp,
-  SeriesResp, StoresResp, SummaryResp, CashSummaryResp, CashShiftRow, CashOpRow, CashAlertsResp, StaffingResp,
+  SeriesResp, StoresResp, SummaryResp, CashSummaryResp, CashShiftRow, CashOpRow, CashAlertsResp, StaffingResp, RankingResp,
 } from './types'
 
 type Tab = 'overview' | 'menu' | 'guests' | 'stores' | 'cash' | 'stock' | 'quality'
@@ -51,7 +54,7 @@ export default function Analytics2() {
   return (
     <div>
       <PageHeader title="Аналитика" subtitle="Данные из каждого чека кассы, время по часам точки · глубокая аналитика" />
-      <FilterBar value={f} onChange={setF} stores={storeList} />
+      <FilterBar value={f} onChange={setF} stores={storeList} tab={tab} />
       <div style={{ height: 12 }} />
       <div className="an2-tabs">
         <Tabs<Tab>
@@ -61,9 +64,9 @@ export default function Analytics2() {
             { key: 'overview', label: 'Обзор' },
             { key: 'menu', label: 'Меню и маржа' },
             { key: 'guests', label: 'Гости' },
-            { key: 'stores', label: 'Точки' },
-            { key: 'cash', label: 'Касса' },
-            { key: 'stock', label: 'Склад' },
+            { key: 'stores', label: 'Точки и смены' },
+            { key: 'cash', label: 'Касса и дисциплина' },
+            { key: 'stock', label: 'Склад и себестоимость' },
             { key: 'quality', label: 'Качество данных' },
           ]}
         />
@@ -72,7 +75,7 @@ export default function Analytics2() {
       {tab === 'overview' && <Pulse q={q} onGo={(next) => setTab(next)} />}
       {tab === 'menu' && <><MenuTab q={q} /><div style={{ height: 12 }} /><MarginTab q={q} /></>}
       {tab === 'guests' && <CustomersTab q={q} />}
-      {tab === 'stores' && <StoresTab data={stores.data} error={stores.error} />}
+      {tab === 'stores' && <StoresTab data={stores.data} error={stores.error} q={q} />}
       {tab === 'cash' && <CashTab q={q} />}
       {tab === 'stock' && <StockTab q={q} />}
       {tab === 'quality' && <QualityTab q={q} />}
@@ -102,7 +105,7 @@ function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
   const opt = useMemo(() => {
     if (!t.data) return null
     const base = revenueOption(t.data, mobile)
-    return goalDay ? withGoalLine(base, Math.round(goalDay) / 100, t.data.points) : base
+    return goalDay ? withGoalLine(base, Math.round(goalDay) / 100, t.data!.points) : base
   }, [t.data, goalDay, mobile])
 
   const hopt = useMemo(() => (h.data ? heatmapOption(h.data, 'revenue', mobile) : null), [h.data, mobile])
@@ -131,14 +134,27 @@ function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
         <Banner key={x.code} tone={x.level === 'bad' ? 'bad' : x.level === 'warn' ? 'warn' : 'neutral'}>
           <b>{x.title}.</b> {x.detail}{' '}
           {x.tab && x.tab !== 'pulse' && (
-            <Button variant="ghost" size="sm" onClick={() => onGo(x.tab as Tab)}>Открыть</Button>
+            <Button variant="ghost" size="sm" onClick={() => onGo(TAB_ALIAS[x.tab ?? ''] ?? 'overview')}>Открыть</Button>
           )}
         </Banner>
       ))}
       <div className="an2-kpi">
         {s.data.kpis.map((k) => <KpiCard key={k.key} k={k} meta={m} />)}
       </div>
-      <Card>{opt ? <EChart option={opt} /> : <Spinner />}</Card>
+      <ChartFrame
+        title="Выручка"
+        subtitle="Тренд за период и сравнение"
+        ariaLabel="Выручка за период"
+        size="lg"
+        table={t.data ? <DataTable rows={t.data!.points} rowKey={(r) => r.t} columns={[
+          { key: 't', header: 'Период', primary: true, render: (r) => axisLabel(r.t, t.data!.grain) },
+          { key: 'rev', header: 'Выручка', align: 'right', render: (r) => fmtKop(r.revenue) },
+          { key: 'ch', header: 'Чеки', align: 'right', render: (r) => fmtNum(r.checks) },
+        ]} /> : undefined}
+        csv={t.data ? { filename: 'revenue.csv', headers: ['Период', 'Выручка ₽', 'Чеки'], rows: t.data!.points.map((r) => [axisLabel(r.t, t.data!.grain), r.revenue / 100, r.checks]) } : undefined}
+      >
+        {opt ? <EChart option={opt} height={mobile ? 260 : 340} ariaLabel="Выручка за период" /> : <Spinner />}
+      </ChartFrame>
       <Card>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <label style={{ display: 'grid', gap: 4 }}>
@@ -157,7 +173,20 @@ function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
           </span>
         </div>
       </Card>
-      <Card>{hopt ? <EChart option={hopt} height={mobile ? 260 : 300} ariaLabel="Теплокарта выручки по дням и часам" /> : <Spinner />}</Card>
+      <ChartFrame
+        title="Теплокарта: дни и часы"
+        subtitle="Выручка по локальным часам точки"
+        ariaLabel="Теплокарта выручки по дням и часам"
+        height={mobile ? 260 : 300}
+        mobileHeight={260}
+        table={h.data ? <DataTable rows={h.data.cells} rowKey={(r) => `${r.d}-${r.h}`} columns={[
+          { key: 'd', header: 'День', render: (r) => ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][r.d] ?? r.d },
+          { key: 'h', header: 'Час', render: (r) => `${r.h}:00` },
+          { key: 'rev', header: 'Выручка', align: 'right', render: (r) => fmtKop(r.revenue) },
+        ]} /> : undefined}
+      >
+        {hopt ? <EChart option={hopt} height={mobile ? 260 : 300} ariaLabel="Теплокарта выручки по дням и часам" /> : <Spinner />}
+      </ChartFrame>
       <HourlySection q={q} />
       <ReceiptsPanel q={q} />
       <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>
@@ -172,52 +201,104 @@ function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
 function MenuTab({ q }: { q: string }) {
   const p = useReport<ProductsResp>(`${B}/products?${q}&limit=200`)
   const m = useReport<MenuMatrixResp>(`${B}/menu/matrix?${q}`)
+  const [rankMetric, setRankMetric] = useState<'revenue' | 'qty' | 'margin' | 'share'>('revenue')
+  const [rankSort, setRankSort] = useState<'desc' | 'asc'>('desc')
+  const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [compareKeys, setCompareKeys] = useState<string[]>([])
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
+  const ranking = useReport<RankingResp>(`${B}/products/ranking?${q}&metric=${rankMetric}&sort=${rankSort}&limit=${mobile ? 30 : 100}`)
+  const compareMetric = rankMetric === 'margin' || rankMetric === 'share' ? 'revenue' : rankMetric
+  const compare = useReport<{ series: { key: string; name: string; hours: { hour: number; value: number }[] }[] }>(
+    compareKeys.length >= 2 ? `${B}/products/compare?${q}&ids=${encodeURIComponent(compareKeys.join(','))}&metric=${compareMetric}` : null,
+  )
   const opt = useMemo(() => (p.data ? paretoOption(p.data.rows) : null), [p.data])
-  const rankOpt = useMemo(() => (p.data ? hBarOption(p.data.rows.slice(0, 12).map((r) => ({ name: r.name, value: r.revenue })), { money: true, label: 'Выручка', mobile }) : null), [p.data, mobile])
+  const rankRows = ranking.data?.rows ?? p.data?.rows.map((r) => ({
+    key: r.key, name: r.name, category: r.category, qty: r.qty, revenueKop: r.revenue,
+    costKop: null, profitKop: null, marginPct: null, sharePct: r.share, abc: r.abc,
+  })) ?? []
+  const rankOpt = useMemo(() => {
+    if (!rankRows.length) return null
+    const val = (r: typeof rankRows[number]) => rankMetric === 'qty' ? r.qty : rankMetric === 'margin' ? (r.marginPct ?? 0) : rankMetric === 'share' ? (r.sharePct ?? 0) : r.revenueKop
+    const rows = [...rankRows].sort((a, b) => (val(a) - val(b)) * (rankSort === 'asc' ? 1 : -1)).map((r) => ({ name: r.name, value: val(r) }))
+    return hBarOption(rows, { money: rankMetric === 'revenue', label: rankMetric === 'qty' ? 'Шт' : rankMetric === 'margin' ? 'Маржа %' : rankMetric === 'share' ? 'Доля %' : 'Выручка', mobile })
+  }, [rankRows, rankMetric, rankSort, mobile])
   const matrixOpt = useMemo(() => (m.data ? menuMatrixOption(m.data, mobile) : null), [m.data, mobile])
+  const compareOpt = useMemo(() => (compare.data ? productCompareOption(compare.data.series, { metric: compareMetric as 'qty' | 'revenue' | 'checks', mobile }) : null), [compare.data, compareMetric, mobile])
   if (p.error) return <ErrorBox message={p.error} onRetry={p.reload} />
   if (!p.data) return <Spinner />
   const rows = p.data.rows
+  const toggleCompare = (key: string) => setCompareKeys((cur) => cur.includes(key) ? cur.filter((k) => k !== key) : cur.length >= 3 ? cur : [...cur, key])
   return (
     <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
-      <ChartFrame title="Топ напитков по выручке" subtitle="Горизонтальный рейтинг · без поворота подписей" height={320} mobileHeight={240}>
-        {rankOpt ? <EChart option={rankOpt} height={mobile ? 240 : 320} ariaLabel="Топ напитков по выручке" /> : <Spinner />}
+      <div className="an2-filters">
+        <Select aria-label="Метрика рейтинга" value={rankMetric} onChange={(e) => setRankMetric(e.target.value as typeof rankMetric)}>
+          <option value="revenue">Выручка</option><option value="qty">Количество</option><option value="margin">Маржа</option><option value="share">Доля</option>
+        </Select>
+        <Select aria-label="Порядок рейтинга" value={rankSort} onChange={(e) => setRankSort(e.target.value as typeof rankSort)}>
+          <option value="desc">По убыванию</option><option value="asc">По возрастанию</option>
+        </Select>
+      </div>
+      <ChartFrame
+        title="Топ напитков"
+        subtitle="Горизонтальный рейтинг · без поворота подписей"
+        ariaLabel="Топ напитков"
+        height={340}
+        mobileHeight={250}
+        table={(
+          <DataTable rows={rankRows.slice(0, 50)} rowKey={(r) => r.key} columns={[
+            { key: 'n', header: 'Позиция', primary: true, render: (r) => <button type="button" className="card-link" onClick={() => setDetailKey(r.key)}>{r.name}</button> },
+            { key: 'q', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
+            { key: 'rev', header: 'Выручка', align: 'right', render: (r) => fmtKop(r.revenueKop) },
+            { key: 'm', header: 'Маржа', align: 'right', hideOnPhone: true, render: (r) => fmtPct(r.marginPct) },
+            { key: 'c', header: '', render: (r) => <Button variant="ghost" size="sm" onClick={() => toggleCompare(r.key)}>{compareKeys.includes(r.key) ? '−' : '+'}</Button> },
+          ]} />
+        )}
+        csv={{ filename: 'products-ranking.csv', headers: ['Позиция', 'Группа', 'Шт', 'Выручка ₽', 'Маржа %', 'Доля %', 'ABC'], rows: rankRows.map((r) => [r.name, r.category, r.qty, r.revenueKop / 100, r.marginPct ?? '', r.sharePct ?? '', r.abc ?? '']) }}
+      >
+        {rankOpt ? <EChart option={rankOpt} height={mobile ? 250 : 340} ariaLabel="Топ напитков" onPointClick={(p) => { const key = rankRows[p.dataIndex ?? -1]?.key; if (key) setDetailKey(key) }} /> : <Spinner />}
       </ChartFrame>
-      <ChartFrame title="Меню-инженерия" subtitle={`Порог по количеству ${m.data?.thresholds.qtyMedian ?? '—'} · по марже ${m.data?.thresholds.marginMedian ?? '—'}%`} height={360} mobileHeight={260}>
+      {compareKeys.length >= 2 && (
+        <ChartFrame title="Сравнение напитков" subtitle={`Выбрано: ${compareKeys.length} · можно менять метрику ниже`} ariaLabel="Сравнение напитков" height={280} mobileHeight={220}>
+          {compareOpt ? <EChart option={compareOpt} height={mobile ? 220 : 280} ariaLabel="Сравнение напитков" /> : <Spinner />}
+        </ChartFrame>
+      )}
+      <ChartFrame
+        title="Меню-инженерия"
+        subtitle={`Порог по количеству ${m.data?.thresholds.qtyMedian ?? '—'} · по марже ${m.data?.thresholds.marginMedian ?? '—'}% · по выручке ${m.data?.thresholds.revenueMedian ?? '—'} ₽`}
+        ariaLabel="Матрица популярность и маржа"
+        height={360} mobileHeight={260}
+        table={<DataTable rows={m.data?.rows ?? []} rowKey={(r) => r.key} columns={[
+          { key: 'n', header: 'Позиция', primary: true, render: (r) => r.name },
+          { key: 'q', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
+          { key: 'm', header: 'Маржа', align: 'right', render: (r) => fmtPct(r.marginPct) },
+          { key: 'q2', header: 'Квадрант', render: (r) => r.quadrant ?? 'нет техкарты' },
+        ]} />}
+        csv={{ filename: 'menu-matrix.csv', headers: ['Позиция', 'Группа', 'Шт', 'Выручка ₽', 'Маржа %', 'Квадрант'], rows: (m.data?.rows ?? []).map((r) => [r.name, r.category, r.qty, r.revenueKop / 100, r.marginPct ?? '', r.quadrant ?? '']) }}
+      >
         {m.data && mobile ? (
           <div className="matrix-cards">
             {['star', 'plowhorse', 'puzzle', 'dog'].map((qkey) => {
               const label = qkey === 'star' ? 'Звёзды' : qkey === 'plowhorse' ? 'Лошадки' : qkey === 'puzzle' ? 'Загадки' : 'Собаки'
-              const rows = (m.data?.rows ?? []).filter((r) => r.quadrant === qkey)
-              return <div className="matrix-card" key={qkey}><b>{label} · {rows.length}</b><div>{rows.slice(0, 5).map((r) => <div key={r.key} className="matrix-row"><span className="truncate">{r.name}</span><span>{fmtNum(r.qty)} шт · {fmtPct(r.marginPct)}</span></div>)}</div></div>
+              const rws = (m.data?.rows ?? []).filter((r) => r.quadrant === qkey)
+              return <div className="matrix-card" key={qkey}><b>{label} · {rws.length}</b><div>{rws.slice(0, 5).map((r) => <button type="button" key={r.key} className="matrix-row" onClick={() => setDetailKey(r.key)}><span className="truncate">{r.name}</span><span>{fmtNum(r.qty)} шт · {fmtPct(r.marginPct)}</span></button>)}</div></div>
             })}
           </div>
-        ) : matrixOpt ? <EChart option={matrixOpt} height={360} ariaLabel="Матрица популярность и маржа" /> : m.error ? <ErrorBox message={m.error} onRetry={m.reload} /> : <Spinner />}
+        ) : matrixOpt ? <EChart option={matrixOpt} height={360} ariaLabel="Матрица популярность и маржа" onPointClick={(p) => { const name = String((p as { name?: string }).name ?? ''); const row = m.data?.rows.find((r) => r.name === name); if (row) setDetailKey(row.key) }} /> : m.error ? <ErrorBox message={m.error} onRetry={m.reload} /> : <Spinner />}
       </ChartFrame>
-      <Card>{opt && <EChart option={opt} height={mobile ? 260 : 340} ariaLabel="Выручка по позициям меню" />}</Card>
-      <div>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => downloadCsv(csvName('menu-abc'), ['Позиция', 'Группа', 'Шт', 'Выручка ₽', 'Доля %', 'ABC'], rows.map((r) => [r.name, r.category, r.qty, r.revenue / 100, r.share, r.abc]))}
-        >
-          Скачать CSV
-        </Button>
-      </div>
-      <DataTable
-        rows={rows}
-        rowKey={(r) => r.key}
-        columns={[
-          { key: 'name', header: 'Позиция', primary: true, render: (r) => r.name },
-          { key: 'cat', header: 'Группа', render: (r) => r.category },
-          { key: 'qty', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
-          { key: 'rev', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
-          { key: 'share', header: 'Доля', align: 'right', hideOnPhone: true, render: (r) => fmtPct(r.share) },
-          { key: 'abc', header: 'ABC', render: (r) => r.abc },
-        ]}
-      />
+      <ChartFrame title="ABC / Парето" subtitle="Выручка по позициям" ariaLabel="Выручка по позициям меню" height={mobile ? 260 : 340} mobileHeight={260}>
+        {opt && <EChart option={opt} height={mobile ? 260 : 340} ariaLabel="Выручка по позициям меню" />}
+      </ChartFrame>
+      <div><Button variant="secondary" size="sm" onClick={() => downloadCsv(csvName('menu-abc'), ['Позиция', 'Группа', 'Шт', 'Выручка ₽', 'Доля %', 'ABC'], rows.map((r) => [r.name, r.category, r.qty, r.revenue / 100, r.share, r.abc]))}>Скачать CSV ABC</Button></div>
+      <DataTable rows={rows} rowKey={(r) => r.key} columns={[
+        { key: 'name', header: 'Позиция', primary: true, render: (r) => r.name },
+        { key: 'cat', header: 'Группа', render: (r) => r.category },
+        { key: 'qty', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
+        { key: 'rev', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
+        { key: 'share', header: 'Доля', align: 'right', hideOnPhone: true, render: (r) => fmtPct(r.share) },
+        { key: 'abc', header: 'ABC', render: (r) => r.abc },
+      ]} />
+      <ProductHourlySheet productKey={detailKey} q={q} metric={rankMetric === 'margin' || rankMetric === 'share' ? 'revenue' : rankMetric} onClose={() => setDetailKey(null)} />
     </div>
   )
 }
@@ -264,7 +345,9 @@ function MarginTab({ q }: { q: string }) {
           Маржа по ним не считается, чтобы не показывать ложные 100%.
         </Banner>
       )}
-      <Card>{opt && <EChart option={opt} height={360} />}</Card>
+      <ChartFrame title="Прибыль по позициям" ariaLabel="Прибыль по позициям" height={360} mobileHeight={260} csv={{ filename: 'margin.csv', headers: ['Позиция', 'Прибыль ₽', 'Маржа %'], rows: rows.map((r) => [r.name, (r.profit ?? 0) / 100, r.marginPct ?? '']) }}>
+        {opt && <EChart option={opt} height={360} ariaLabel="Прибыль по позициям" />}
+      </ChartFrame>
       <div>
         <Button
           variant="secondary"
@@ -348,14 +431,12 @@ function CustomersTab({ q }: { q: string }) {
         </Banner>
       )}
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-        <Card>
-          <b>Сколько раз приходят</b>
-          {visitsOpt && <EChart option={visitsOpt} height={220} />}
-        </Card>
-        <Card>
-          <b>Как давно были</b>
-          {recencyOpt && <EChart option={recencyOpt} height={220} />}
-        </Card>
+        <ChartFrame title="Сколько раз приходят" ariaLabel="Сколько раз приходят гости" height={240} mobileHeight={210} csv={{ filename: 'guest-visits.csv', headers: ['Визитов', 'Гостей'], rows: c.data.byVisits.map((b) => [b.label, b.value]) }}>
+          {visitsOpt && <EChart option={visitsOpt} height={220} ariaLabel="Сколько раз приходят гости" />}
+        </ChartFrame>
+        <ChartFrame title="Как давно были" ariaLabel="Как давно были гости" height={240} mobileHeight={210} csv={{ filename: 'guest-recency.csv', headers: ['Давность', 'Гостей'], rows: c.data.byRecency.map((b) => [b.label, b.value]) }}>
+          {recencyOpt && <EChart option={recencyOpt} height={220} ariaLabel="Как давно были гости" />}
+        </ChartFrame>
       </div>
       <Card>
         <b>Сегменты</b>
@@ -397,31 +478,33 @@ function CustomersTab({ q }: { q: string }) {
 
 /* ───────── Точки ───────── */
 
-function StoresTab({ data, error }: { data: StoresResp | null; error: string }) {
+function StoresTab({ data, error, q }: { data: StoresResp | null; error: string; q: string }) {
+  const staffing = useReport<StaffingResp>(`${B}/staffing?${q}`)
+  const bp = useBreakpoint()
+  const mobile = bp === 'mobile'
+  const opt = useMemo(() => (data ? hBarOption(data.rows.map((r) => ({ name: r.name, value: r.revenue })), { money: true, label: 'Выручка', mobile }) : null), [data, mobile])
   if (error) return <ErrorBox message={error} />
   if (!data) return <Spinner />
   return (
     <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      <ChartFrame title="Выручка по точкам" ariaLabel="Выручка по точкам" height={280} mobileHeight={220}>
+        {opt ? <EChart option={opt} height={mobile ? 220 : 280} ariaLabel="Выручка по точкам" /> : <Spinner />}
+      </ChartFrame>
       <div>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => downloadCsv(csvName('stores'), ['Точка', 'Выручка ₽', 'Чеки', 'Средний чек ₽', 'Чашки'], data.rows.map((r) => [r.name, r.revenue / 100, r.checks, r.avgCheck / 100, r.cups]))}
-        >
-          Скачать CSV
-        </Button>
+        <Button variant="secondary" size="sm" onClick={() => downloadCsv(csvName('stores'), ['Точка', 'Выручка ₽', 'Чеки', 'Средний чек ₽', 'Чашки'], data.rows.map((r) => [r.name, r.revenue / 100, r.checks, r.avgCheck / 100, r.cups]))}>Скачать CSV</Button>
       </div>
-      <DataTable
-        rows={data.rows}
-        rowKey={(r) => r.uuid}
-        columns={[
-          { key: 'n', header: 'Точка', primary: true, render: (r) => r.name },
-          { key: 'r', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
-          { key: 'c', header: 'Чеки', align: 'right', render: (r) => fmtNum(r.checks) },
-          { key: 'a', header: 'Средний чек, ₽', align: 'right', render: (r) => fmtKop(r.avgCheck) },
-          { key: 'u', header: 'Чашки', align: 'right', hideOnPhone: true, render: (r) => fmtNum(r.cups) },
-        ]}
-      />
+      <DataTable rows={data.rows} rowKey={(r) => r.uuid} columns={[
+        { key: 'n', header: 'Точка', primary: true, render: (r) => r.name },
+        { key: 'r', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
+        { key: 'c', header: 'Чеки', align: 'right', render: (r) => fmtNum(r.checks) },
+        { key: 'a', header: 'Средний чек, ₽', align: 'right', render: (r) => fmtKop(r.avgCheck) },
+        { key: 'u', header: 'Чашки', align: 'right', hideOnPhone: true, render: (r) => fmtNum(r.cups) },
+      ]} />
+      {staffing.data && (
+        <ChartFrame title="Загрузка и рекомендация по сотрудникам" subtitle={staffing.data.scheduleAvailable ? `Норма ${staffing.data.capacityPerHour} чек/час · минимум ${staffing.data.minStaffOpen} в открытые часы` : 'Табель не заполнен — рекомендация только по спросу'} ariaLabel="Загрузка и рекомендация по сотрудникам" height={260} mobileHeight={210}>
+          <EChart option={staffingOption(staffing.data)} height={mobile ? 210 : 260} ariaLabel="Загрузка и рекомендация по сотрудникам" />
+        </ChartFrame>
+      )}
     </div>
   )
 }
@@ -450,8 +533,19 @@ function QualityTab({ q }: { q: string }) {
 
 function HourlySection({ q }: { q: string }) {
   const [metric, setMetric] = useState<'revenue' | 'checks' | 'cups' | 'avg_check'>('revenue')
+  const [hourOpen, setHourOpen] = useState<number | null>(null)
   const h = useReport<HourlyResp>(`${B}/hourly?${q}&metric=${metric}`)
   const st = useReport<StaffingResp>(`${B}/staffing?${q}`)
+  const ss = useReport<{ capacityPerHour: number; minStaffOpen: number }>(`${B}/staffing/settings`)
+  const [cap, setCap] = useState('')
+  const [minStaff, setMinStaff] = useState('')
+  const { push } = useToast()
+  useEffect(() => { if (ss.data) { setCap(String(ss.data.capacityPerHour)); setMinStaff(String(ss.data.minStaffOpen)) } }, [ss.data])
+  const saveStaffSettings = async () => {
+    const capacityPerHour = Number(cap); const minStaffOpen = Number(minStaff)
+    if (!Number.isInteger(capacityPerHour) || capacityPerHour < 1 || capacityPerHour > 100 || !Number.isInteger(minStaffOpen) || minStaffOpen < 0 || minStaffOpen > 20) { push('Некорректные настройки', 'bad'); return }
+    try { await api(`${B}/staffing/settings`, { method: 'PUT', body: { capacityPerHour, minStaffOpen } }); push('Настройки сохранены'); st.reload(); ss.reload() } catch (e) { push(e instanceof Error ? e.message : 'Ошибка сохранения', 'bad') }
+  }
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
   const opt = useMemo(() => (h.data ? hourlyOption(h.data, { mobile, metric }) : null), [h.data, mobile, metric])
@@ -485,8 +579,19 @@ function HourlySection({ q }: { q: string }) {
           { key: 'ch', header: 'Чеки', align: 'right', hideOnPhone: true, render: (r) => fmtNum(r.checks) },
         ]} />}
       >
-        {opt && <EChart option={opt} height={mobile ? 220 : 300} ariaLabel="Спрос по часам" />}
+        {opt && <EChart option={opt} height={mobile ? 220 : 300} ariaLabel="Спрос по часам" onPointClick={(p) => { if (p.dataIndex != null) setHourOpen(d.hours[p.dataIndex]?.hour ?? null) }} />}
       </ChartFrame>
+      <BottomSheet open={hourOpen != null} title={hourOpen == null ? 'Час' : `Час ${String(hourOpen).padStart(2, '0')}:00`} onClose={() => setHourOpen(null)}>
+        {hourOpen != null && (() => { const cur = d.hours.find((x) => x.hour === hourOpen); const cmp = d.compareHours?.find((x) => x.hour === hourOpen); return (
+          <div className="today-hour-detail">
+            <div className="today-row"><span>Выручка</span><b>{fmtKop(cur?.revenueKop)} ₽</b></div>
+            <div className="today-row"><span>Чеки</span><b>{fmtNum(cur?.checks)}</b></div>
+            <div className="today-row"><span>Чашки</span><b>{fmtNum(cur?.cups)}</b></div>
+            {cmp && <div className="today-row"><span>Сравнение</span><b>{fmtKop(cmp.revenueKop)} ₽</b></div>}
+            <Button variant="secondary" size="sm" onClick={() => { setHourOpen(null) }}>Закрыть</Button>
+          </div>
+        ) })()}
+      </BottomSheet>
       {st.data && (
         <ChartFrame
           title="Загрузка и рекомендация по сотрудникам"
@@ -498,97 +603,15 @@ function HourlySection({ q }: { q: string }) {
           {st.data.warnings.length > 0 && <div className="muted">{st.data.warnings.join(' ')}</div>}
         </ChartFrame>
       )}
-    </div>
-  )
-}
-
-/* ───────── Касса и дисциплина ───────── */
-
-function paymentName(method: string): string {
-  return method === 'cash' ? 'Наличные' : method === 'card' ? 'Карта' : method === 'sbp' ? 'СБП' : method === 'other' ? 'Прочее' : 'Не указано'
-}
-
-function CashTab({ q }: { q: string }) {
-  const summary = useReport<CashSummaryResp>(`${B}/cash/summary?${q}`)
-  const shifts = useReport<{ meta: Meta; rows: CashShiftRow[] }>(`${B}/cash/shifts?${q}`)
-  const payouts = useReport<{ meta: Meta; rows: CashOpRow[] }>(`${B}/cash/payouts?${q}`)
-  const returns = useReport<{ meta: Meta; rows: CashOpRow[] }>(`${B}/cash/returns?${q}`)
-  const alerts = useReport<CashAlertsResp>(`${B}/cash/alerts?${q}`)
-  const { push } = useToast()
-  if (summary.error) return <ErrorBox message={summary.error} onRetry={summary.reload} />
-  if (!summary.data) return <Spinner />
-  const s = summary.data
-  const note = async (row: CashOpRow) => {
-    const receiver = window.prompt('Кому выплачено?', row.receiver ?? '')
-    if (receiver === null) return
-    try {
-      await api(`${B}/cash/ops/${encodeURIComponent(row.docId)}/note`, { method: 'PATCH', body: { storeUuid: row.storeUuid, receiver: receiver.trim() || null } })
-      push('Пометка сохранена')
-      payouts.reload()
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка сохранения', 'bad') }
-  }
-  return (
-    <div className="cash-tab">
-      {alerts.data?.rows.map((a, i) => <Banner key={i} tone={a.level === 'bad' ? 'bad' : a.level === 'warn' ? 'warn' : 'neutral'}><b>{a.title}.</b> {a.detail}</Banner>)}
-      <div className="kpi-grid">
-        <KpiTile label="Наличные" value={`${fmtKop(s.sales.cashKop)} ₽`} sub={`возвраты ${fmtKop(s.refunds.cashKop)} ₽`} />
-        <KpiTile label="Безнал" value={`${fmtKop(s.sales.cardKop)} ₽`} sub={`карта+СБП+прочее: ${fmtKop(s.sales.cardKop + s.sales.otherKop)} ₽`} />
-        <KpiTile label="Выплаты из кассы" value={`${fmtKop(s.cashOutcomeKop)} ₽`} sub={`внесения ${fmtKop(s.cashIncomeKop)} ₽`} />
-        <KpiTile label="Смены" value={fmtNum(s.shifts.total)} sub={`открыто ${fmtNum(s.shifts.open)} · закрыто ${fmtNum(s.shifts.closed)}`} />
-      </div>
-      {s.unknownSharePct != null && s.unknownSharePct > 0 && <Banner tone="warn">Доля оплат без разбивки: {fmtPct(s.unknownSharePct)}. Проверьте парсинг PAYMENT-транзакций на точке.</Banner>}
-      <Card>
-        <div className="card-head"><div><div className="card-title">Смены</div><div className="card-sub">Открытие, закрытие, сотрудники, наличные и расхождения</div></div></div>
-        {shifts.error ? <ErrorBox message={shifts.error} onRetry={shifts.reload} /> : !shifts.data ? <Spinner /> : (
-          <DataTable
-            rows={shifts.data.rows}
-            rowKey={(r) => `${r.storeUuid}:${r.sessionId}`}
-            columns={[
-              { key: 's', header: 'Смена', primary: true, render: (r) => `${r.sessionNumber ?? '—'} · ${r.storeName}` },
-              { key: 'o', header: 'Открыта', render: (r) => fmtDateTime(r.openedAt) },
-              { key: 'c', header: 'Закрыта', render: (r) => fmtDateTime(r.closedAt) },
-              { key: 'by', header: 'Сотрудник', render: (r) => r.closedByName ?? r.openedByName ?? '—' },
-              { key: 'rev', header: 'Выручка', align: 'right', render: (r) => fmtKop(r.revenueKop) },
-              { key: 'cash', header: 'Наличные', align: 'right', render: (r) => fmtKop(r.cashSalesKop) },
-              { key: 'payout', header: 'Выплаты', align: 'right', hideOnPhone: true, render: (r) => fmtKop(r.cashOutcomeKop) },
-              { key: 'disc', header: 'Расхождение', align: 'right', hideOnPhone: true, render: (r) => r.discrepancyKop == null ? '—' : fmtKop(r.discrepancyKop) },
-            ]}
-          />
-        )}
-      </Card>
-      <Card>
-        <div className="card-head"><div><div className="card-title">Выплаты</div><div className="card-sub">Кому, категория и сумма</div></div></div>
-        {payouts.error ? <ErrorBox message={payouts.error} onRetry={payouts.reload} /> : !payouts.data ? <Spinner /> : (
-          <DataTable
-            rows={payouts.data.rows}
-            rowKey={(r) => `${r.storeUuid}:${r.docId}`}
-            columns={[
-              { key: 'd', header: 'Дата', primary: true, render: (r) => fmtDateTime(r.occurredAt) },
-              { key: 'r', header: 'Получатель', render: (r) => r.receiver ?? 'не указан' },
-              { key: 'c', header: 'Категория', render: (r) => r.categoryName ?? '—' },
-              { key: 'a', header: 'Сумма', align: 'right', render: (r) => fmtKop(Math.abs(r.totalKop)) },
-              { key: 'n', header: 'Заметка', hideOnPhone: true, render: (r) => r.note ?? '—' },
-              { key: 'e', header: '', render: (r) => <Button variant="ghost" size="sm" onClick={() => void note(r)}>Уточнить</Button> },
-            ]}
-          />
-        )}
-      </Card>
-      <Card>
-        <div className="card-head"><div><div className="card-title">Возвраты</div><div className="card-sub">PAYBACK и способ возврата</div></div></div>
-        {returns.error ? <ErrorBox message={returns.error} onRetry={returns.reload} /> : !returns.data ? <Spinner /> : (
-          <DataTable
-            rows={returns.data.rows}
-            rowKey={(r) => `${r.storeUuid}:${r.docId}`}
-            columns={[
-              { key: 'd', header: 'Дата', primary: true, render: (r) => fmtDateTime(r.occurredAt) },
-              { key: 's', header: 'Смена', render: (r) => r.sessionNumber ?? '—' },
-              { key: 'e', header: 'Сотрудник', render: (r) => r.employeeName ?? '—' },
-              { key: 'a', header: 'Сумма', align: 'right', render: (r) => fmtKop(Math.abs(r.totalKop)) },
-              { key: 'p', header: 'Оплата', render: (r) => r.payments?.map((p) => paymentName(p.method)).join(', ') || '—' },
-            ]}
-          />
-        )}
-      </Card>
+      {ss.data && (
+        <Card>
+          <div className="an2-filters">
+            <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>Чек/час на бариста<Input inputMode="numeric" style={{ width: 100 }} value={cap} onChange={(e) => setCap(e.target.value)} /></label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>Минимум в открытые часы<Input inputMode="numeric" style={{ width: 100 }} value={minStaff} onChange={(e) => setMinStaff(e.target.value)} /></label>
+            <Button variant="secondary" size="sm" onClick={() => void saveStaffSettings()}>Сохранить настройки</Button>
+          </div>
+        </Card>
+      )}
     </div>
   )
 }
@@ -605,6 +628,7 @@ type StockSummaryResp = {
   lowItems: { id: number; name: string; unit: string; qty: number; minQty: number }[]
   negativeItems: { id: number; name: string; unit: string; qty: number; minQty: number }[]
   expiring: { id: number; name: string; qtyLeft: number; expiresAt: number | null }[]
+  margin?: { revenuePricedKop: number; grossProfitKop: number; marginPct: number | null; costCoveragePct: number | null }
 }
 
 function StockTab({ q }: { q: string }) {
@@ -620,6 +644,16 @@ function StockTab({ q }: { q: string }) {
         <KpiTile label="Отрицательные остатки" value={fmtNum(d.negativeCount)} tone={d.negativeCount ? 'bad' : 'ok'} />
         <KpiTile label="Истекает скоро" value={fmtNum(d.expiringCount)} tone={d.expiringCount ? 'warn' : 'ok'} sub={`ошибки списания 24ч: ${fmtNum(d.writeoffFailed24h)}`} />
       </div>
+      {d.margin && (
+        <Card>
+          <div className="card-head"><div><div className="card-title">Себестоимость и маржа</div><div className="card-sub">Покрытие техкартами {fmtPct(d.margin.costCoveragePct)}</div></div></div>
+          <div className="today-list">
+            <div className="today-row"><span>Выручка с себестоимостью</span><b>{fmtKop(d.margin.revenuePricedKop)} ₽</b></div>
+            <div className="today-row"><span>Валовая прибыль</span><b>{fmtKop(d.margin.grossProfitKop)} ₽</b></div>
+            <div className="today-row"><span>Маржинальность</span><b>{fmtPct(d.margin.marginPct)}</b></div>
+          </div>
+        </Card>
+      )}
       <Card>
         <div className="card-head"><div><div className="card-title">Дефицит</div><div className="card-sub">Позиции ниже минимального остатка</div></div></div>
         <DataTable rows={d.lowItems} rowKey={(r) => String(r.id)} columns={[

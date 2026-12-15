@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
+import { hourlyDemand } from './hourly'
 import type { Range } from './time'
 
 type Row = { hour: number; qty: number; revenueKop: number; checks: number }
@@ -57,6 +58,15 @@ export function productHourly(db: Database.Database, ctx: Ctx, productKey: strin
     compareHours = make(avg)
   }
   const meta = productMeta(db, productKey)
+  const openHours = hourlyDemand(db, ctx, 'checks').openHours
+  const openSet = new Set(openHours)
+  const openVals = hours.filter((h) => openSet.has(h.hour) && h.value > 0).map((h) => h.value)
+  const avgOpen = openVals.length ? openVals.reduce((s, v) => s + v, 0) / openVals.length : 0
+  const idleHours = hours
+    .filter((h) => openSet.has(h.hour) && (h.value === 0 || (avgOpen > 0 && h.value <= avgOpen * 0.5)))
+    .sort((a, b) => a.value - b.value || a.hour - b.hour)
+    .slice(0, 3)
+    .map((h) => h.hour)
   return {
     product: meta,
     metric,
@@ -65,6 +75,7 @@ export function productHourly(db: Database.Database, ctx: Ctx, productKey: strin
     totalQty: hours.reduce((s, x) => s + x.qty, 0),
     totalRevenueKop: hours.reduce((s, x) => s + x.revenueKop, 0),
     peakHours: [...hours].filter((x) => x.value > 0).sort((a, b) => b.value - a.value).slice(0, 3).map((x) => x.hour),
+    idleHours,
   }
 }
 

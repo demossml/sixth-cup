@@ -1,5 +1,5 @@
 /** Чистые построители опций ECharts (без React). Деньги в копейках → на оси рубли. */
-import type { HeatResp, HourlyResp, MenuMatrixResp, SeriesResp, StaffingResp } from './types'
+import type { CashDayRow, HeatResp, HourlyResp, MenuMatrixResp, SeriesResp, StaffingResp } from './types'
 
 const rub = (kop: number) => Math.round(kop) / 100
 const token = (name: string, fallback: string): string => {
@@ -121,6 +121,14 @@ export function hourlyOption(h: HourlyResp, opts: { mobile?: boolean; metric?: H
       },
     })),
     barMaxWidth: mobile ? 10 : 18,
+    ...(h.nowHour != null ? {
+      markLine: {
+        silent: true, symbol: 'none',
+        lineStyle: { color: '#e5484d', type: 'dashed' },
+        label: { formatter: 'сейчас', fontSize: 10 },
+        data: [{ xAxis: `${h.nowHour}:00` }],
+      },
+    } : {}),
   }]
   if (h.compareHours && metric !== 'avg_check') {
     series.push({ name: h.meta.compare?.mode === 'same_weekday_avg4' ? 'Обычно' : 'Сравнение', type: 'line', data: h.compareHours.map((p) => toVal(p)), showSymbol: false, lineStyle: { type: 'dashed', width: 2 } })
@@ -174,6 +182,63 @@ export function staffingOption(s: StaffingResp) {
     series: [
       { name: 'По графику', type: 'bar', data: s.hours.map((h) => h.scheduled ?? 0), barMaxWidth: 12 },
       { name: 'Рекомендуется', type: 'line', data: s.hours.map((h) => h.recommended ?? 0), showSymbol: false, step: 'end' },
+    ],
+  }
+}
+
+
+/** Сравнение 2-3 напитков по часам: линии, без двойных осей. */
+export function productCompareOption(series: { key: string; name: string; hours: { hour: number; value: number }[] }[], opts: { metric: 'qty' | 'revenue' | 'checks'; mobile?: boolean } = { metric: 'qty' }) {
+  const mobile = !!opts.mobile
+  const colors = [brandColor(), '#2bb673', '#f0a020']
+  return {
+    animation: false,
+    color: colors,
+    grid: { left: 4, right: mobile ? 8 : 14, top: 34, bottom: mobile ? 24 : 30, containLabel: true },
+    legend: { top: 0, type: 'scroll', textStyle: { fontSize: mobile ? 11 : 12 } },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, h) => `${h}:00`), axisLabel: { interval: mobile ? 3 : 1, fontSize: mobile ? 9 : 11 } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => (opts.metric === 'revenue' && v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    series: series.map((s, i) => ({ name: s.name, type: 'line', showSymbol: false, lineStyle: { width: 2 }, data: s.hours.map((h) => opts.metric === 'revenue' ? rub(h.value) : h.value), color: colors[i % colors.length] })),
+  }
+}
+
+/** Оплаты по дням: stacked bars cash/card/other/unknown + доход/расход кассы. */
+export function paymentMixOption(series: CashDayRow[], mobile = false) {
+  const days = series.map((d) => d.day.slice(5))
+  const mk = (name: string, key: keyof CashDayRow, color: string) => ({ name, type: 'bar', stack: 'pay', barMaxWidth: mobile ? 12 : 20, itemStyle: { color }, data: series.map((d) => rub(Number(d[key]) || 0)) })
+  return {
+    animation: false,
+    color: [brandColor(), '#2bb673', '#f0a020', mutedColor()],
+    grid: { left: 4, right: mobile ? 8 : 14, top: 34, bottom: mobile ? 24 : 30, containLabel: true },
+    legend: { top: 0, type: 'scroll', textStyle: { fontSize: mobile ? 11 : 12 } },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: days, axisLabel: { fontSize: 10, hideOverlap: true } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => (v >= 1000 ? `${v / 1000}k` : String(v)) } },
+    series: [
+      mk('Наличные', 'cashSalesKop', brandColor()),
+      mk('Карта', 'cardSalesKop', '#2bb673'),
+      mk('Прочее/СБП', 'otherSalesKop', '#f0a020'),
+      mk('Не указано', 'unknownSalesKop', mutedColor()),
+    ],
+  }
+}
+
+/** Часовой график одного товара: value уже в нужных единицах (qty/checks/рубли). */
+export function productHourlyOption(resp: { hours: { hour: number; value: number; qty: number; revenueKop: number }[]; compareHours?: { hour: number; value: number }[] | null; peakHours?: number[] }, mobile = false) {
+  const peak = new Set(resp.peakHours ?? [])
+  const x = resp.hours.map((h) => `${h.hour}:00`)
+  return {
+    animation: false,
+    color: [brandColor(), mutedColor()],
+    grid: { left: 4, right: mobile ? 8 : 14, top: 34, bottom: mobile ? 24 : 30, containLabel: true },
+    legend: { top: 0, type: 'scroll', textStyle: { fontSize: mobile ? 11 : 12 } },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: x, axisLabel: { interval: mobile ? 3 : 1, fontSize: mobile ? 9 : 11, hideOverlap: true } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 10 } },
+    series: [
+      { name: 'Товар', type: 'bar', barMaxWidth: mobile ? 10 : 18, data: resp.hours.map((h) => ({ value: h.value, itemStyle: { color: peak.has(h.hour) ? brandColor() : 'rgba(43, 107, 255, .55)', borderRadius: [3, 3, 0, 0] } })) },
+      ...(resp.compareHours ? [{ name: 'Обычно', type: 'line', showSymbol: false, lineStyle: { type: 'dashed', width: 2 }, data: resp.compareHours.map((h) => h.value) }] : []),
     ],
   }
 }

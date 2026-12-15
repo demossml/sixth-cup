@@ -16,6 +16,7 @@ export function menuMatrix(db: Database.Database, ctx: Ctx) {
   const marginByKey = new Map(m.rows.map((r) => [r.key, r]))
   const withCost = p.rows.filter((r) => marginByKey.get(r.key)?.cost != null)
   const qtyMedian = median(withCost.map((r) => r.qty))
+  const revenueMedian = median(withCost.map((r) => r.revenue))
   const marginMedian = median(withCost.map((r) => marginByKey.get(r.key)?.marginPct ?? 0).filter((x) => Number.isFinite(x)))
   const totalQty = p.rows.reduce((s, r) => s + Math.max(0, r.qty), 0)
   const rows = p.rows.map((r) => {
@@ -37,7 +38,7 @@ export function menuMatrix(db: Database.Database, ctx: Ctx) {
     }
   })
   return {
-    thresholds: { qtyMedian, marginMedian },
+    thresholds: { qtyMedian, marginMedian, revenueMedian },
     rows,
     rowsWithoutCost: m.rowsWithoutCost.map((r) => ({
       key: r.key, name: r.name, category: r.category, qty: r.qty, revenueKop: r.revenue,

@@ -82,7 +82,7 @@ export function ingestCashDocument(
   storeUuid: string,
   doc: Obj,
   opts: { now?: number; source?: 'poll' | 'backfill'; timezone?: string; dayStartHour?: number } = {},
-): { ok: boolean; reason?: string; docId?: string } {
+): { ok: boolean; reason?: string; docId?: string; warning?: string } {
   const scale = moneyScaleForStore(db, storeUuid)
   const parsed = parseCashDocument(doc, {
     timezone: opts.timezone ?? tzForEvotorStore(db, storeUuid),
@@ -130,6 +130,7 @@ export function ingestCashDocument(
       }
       upsertShift(db, storeUuid, parsed, now)
     })()
+    if (!parsed.sessionId) return { ok: true, docId: parsed.docId, warning: 'missing_session' }
     return { ok: true, docId: parsed.docId }
   } catch (e) {
     log.error('cash ingest failed', {

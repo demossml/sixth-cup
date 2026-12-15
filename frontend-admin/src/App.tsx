@@ -35,6 +35,8 @@ const MenuLayoutEditor = lazy(() => import('./pages/MenuLayoutEditor'))
 const Purchases = lazy(() => import('./pages/Purchases'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Analytics2 = lazy(() => import('./analytics2/Analytics2'))
+import { LegacyAnalyticsRedirect } from './analytics2/LegacyAnalyticsRedirect'
+import { LegacyCompareRedirect } from './analytics2/LegacyCompareRedirect'
 const Help = lazy(() => import('./pages/Help'))
 const HomeSections = lazy(() => import('./pages/HomeSections'))
 const CoffeePass = lazy(() => import('./pages/CoffeePass'))
@@ -44,10 +46,7 @@ const MenuShare = lazy(() => import('./pages/MenuShare'))
 
 
 
-function LegacyAnalyticsRedirect() {
-  const loc = useLocation()
-  return <Navigate to={{ pathname: '/analytics', search: loc.search }} replace />
-}
+
 
 function Login({ onOk }: { onOk: (m: Meta) => void }) {
   const [mode, setMode] = useState<'admin' | 'staff'>('admin')
@@ -215,7 +214,7 @@ export default function App() {
             <Route path="loyalty" element={<Loyalty />} />
             <Route path="analytics" element={<Analytics2 />} />
             <Route path="analytics-v2" element={<LegacyAnalyticsRedirect />} />
-            <Route path="compare" element={<Navigate to="/analytics" replace />} />
+            <Route path="compare" element={<LegacyCompareRedirect />} />
             <Route path="events" element={<BusinessEvents />} />
             <Route path="assistant" element={<Assistant />} />
             <Route path="system" element={<System />} />

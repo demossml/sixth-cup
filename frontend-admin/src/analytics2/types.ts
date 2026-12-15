@@ -117,6 +117,7 @@ export type HourlyPoint = {
 export type HourlyResp = {
   meta: Meta
   metric: 'revenue' | 'checks' | 'cups' | 'avg_check'
+  nowHour?: number
   hours: HourlyPoint[]
   compareHours: HourlyPoint[] | null
   peakHours: number[]
@@ -135,7 +136,7 @@ export type HourlyResp = {
 export type RankingResp = {
   meta: Meta
   metric: string
-  rows: { key: string; name: string; category: string; qty: number; revenueKop: number; costKop: number | null; profitKop: number | null; marginPct: number | null }[]
+  rows: { key: string; name: string; category: string; qty: number; revenueKop: number; costKop: number | null; profitKop: number | null; marginPct: number | null; sharePct?: number; abc?: string; prevRevenue?: number | null; deltaPct?: number | null }[]
   rowsWithoutCost?: { key: string; name: string; category: string; qty: number; revenueKop: number }[]
 }
 export type MenuMatrixRow = {
@@ -144,7 +145,7 @@ export type MenuMatrixRow = {
 }
 export type MenuMatrixResp = {
   meta: Meta
-  thresholds: { qtyMedian: number; marginMedian: number }
+  thresholds: { qtyMedian: number; marginMedian: number; revenueMedian?: number }
   rows: MenuMatrixRow[]
   rowsWithoutCost: { key: string; name: string; category: string; qty: number; revenueKop: number }[]
 }
@@ -155,7 +156,7 @@ export type StaffingResp = {
   coverageDays: number
   scheduleAvailable: boolean
   openHoursSource: string
-  hours: { hour: number; checks: number; revenueKop: number; scheduled: number | null; recommended: number | null; gap: number | null }[]
+  hours: { hour: number; checks: number; cups?: number; revenueKop: number; scheduled: number | null; recommended: number | null; gap: number | null }[]
   warnings: string[]
 }
 export type LiveResp = {
@@ -195,7 +196,7 @@ export type CashShiftRow = {
 export type CashSummaryResp = {
   meta: Meta
   sales: CashPaymentMix; refunds: CashPaymentMix; paymentMix: { method: string; amountKop: number }[];
-  cashIncomeKop: number; cashOutcomeKop: number; payoutsCount: number; netCashKop: number; netCardKop: number;
+  cashIncomeKop: number; cashOutcomeKop: number; payoutsCount: number; netCashKop: number; netCardKop: number; shiftCount?: number; openShiftCount?: number;
   unknownSharePct: number; payoutsByCategory: { categoryId: number | null; categoryName: string; count: number; amountKop: number }[];
   shifts: { total: number; open: number; closed: number };
   series: CashDayRow[]
@@ -203,7 +204,7 @@ export type CashSummaryResp = {
 export type CashOpRow = {
   storeUuid: string; docId: string; type: string; sessionId: string | null; sessionNumber: string | null;
   deviceUuid: string | null; occurredAt: number; localDay: string; localHour: number;
-  employeeUuid: string | null; employeeCode: string | null; employeeName: string | null;
+  employeeUuid: string | null; employeeCode: number | null; employeeName: string | null;
   totalKop: number; cashKop: number; cardKop: number; otherKop: number; unknownKop: number;
   categoryId: number | null; categoryName: string | null; receiver: string | null; note: string | null;
   fiscalDocumentNumber: string | null; baseDocId: string | null; payments?: { lineNo: number; method: string; amountKop: number; systemCode: string | null; systemName: string | null }[]
@@ -215,6 +216,7 @@ export type CashLiveResp = {
     openedAt: number | null; openedByUuid: string | null; openedByName: string | null;
     closedAt: number | null; closedByUuid: string | null; closedByName: string | null;
     durationMin: number | null; revenueKop: number | null; cashCloseKop: number | null; openingFloatKop: number | null;
+    expectedCashKop?: number | null; discrepancyKop?: number | null;
   } | null
   today: CashSummaryResp
   payouts: CashOpRow[]

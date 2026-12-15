@@ -1,3 +1,4 @@
+// Deprecated legacy analytics endpoints: UI migrated to /analytics/v2; kept temporarily for compatibility.
 /**
  * Admin analytics: time series + by-store breakdown.
  * Numbers are 6.7 ops / polled docs — not full Evotor fiscal report.

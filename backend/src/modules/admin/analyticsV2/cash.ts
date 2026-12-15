@@ -3,6 +3,15 @@ import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
 import { addDays } from './time'
 
+function shiftPeriodWhere(ctx: CashRangeCtx, alias = 'cash_shifts') {
+  const sc = storeClause({ stores: ctx.stores } as Ctx, `${alias}.store_uuid`)
+  return {
+    sql: `((${alias}.opened_at IS NOT NULL AND ${alias}.opened_at<=? AND (${alias}.closed_at IS NULL OR ${alias}.closed_at>=?))
+           OR (${alias}.opened_at IS NULL AND ${alias}.updated_at>=?)) ${sc.sql}`,
+    args: [ctx.range.toMs, ctx.range.fromMs, ctx.range.fromMs, ...sc.args],
+  }
+}
+
 export type CashRangeCtx = Pick<Ctx, 'stores' | 'range' | 'now' | 'tz' | 'dayStartHour'>
 
 type ShiftRow = {
@@ -163,16 +172,24 @@ function shiftAggregates(db: Database.Database, ctx: CashRangeCtx, sessionId: st
 }
 
 export function cashSummary(db: Database.Database, ctx: CashRangeCtx) {
-  const sc = storeClause({ stores: ctx.stores } as Ctx, 'store_uuid')
-  const shifts = safeAll<{ status: string; n: number }>(db, `SELECT status, COUNT(*) n FROM cash_shifts WHERE 1=1 ${sc.sql} GROUP BY status`, ...sc.args)
+  const sw = shiftPeriodWhere(ctx)
+  const shifts = safeAll<{ status: string; n: number }>(
+    db,
+    `SELECT status, COUNT(*) n FROM cash_shifts WHERE ${sw.sql} GROUP BY status`,
+    ...sw.args,
+  )
   const totals = cashTotals(db, ctx)
+  const total = shifts.reduce((s, r) => s + r.n, 0)
+  const open = shifts.filter((r) => r.status === 'OPEN').reduce((s, r) => s + r.n, 0)
   return {
     ...totals,
     paymentMix: paymentMix(db, ctx),
     series: cashSeries(db, ctx),
+    shiftCount: total,
+    openShiftCount: open,
     shifts: {
-      total: shifts.reduce((s, r) => s + r.n, 0),
-      open: shifts.filter((r) => r.status === 'OPEN').reduce((s, r) => s + r.n, 0),
+      total,
+      open,
       closed: shifts.filter((r) => r.status === 'CLOSED').reduce((s, r) => s + r.n, 0),
     },
   }
@@ -243,13 +260,17 @@ export function cashLive(db: Database.Database, ctx: CashRangeCtx) {
       ORDER BY occurred_at DESC LIMIT 10`,
     ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').args,
   ).map(mapOpRow)
+  const activeFull = active ? cashShifts(db, ctx).rows.find((r) => r.sessionId === active.session_id) : null
   const shiftInfo = active
     ? {
         storeUuid: active.store_uuid, storeName: storeName(db, active.store_uuid), sessionId: active.session_id,
         sessionNumber: active.session_number, deviceUuid: active.device_uuid, openedAt: active.opened_at,
         openedByName: active.opened_by_name, openedByCode: active.opened_by_code,
-        closedAt: active.closed_at, status: active.status,
+        closedAt: active.closed_at, closedByName: active.closed_by_name, status: active.status,
         durationMin: active.opened_at ? Math.max(0, Math.round((ctx.now - active.opened_at) / 60_000)) : null,
+        revenueKop: activeFull?.revenueKop ?? null, cashCloseKop: activeFull?.cashCloseKop ?? null,
+        openingFloatKop: activeFull?.openingFloatKop ?? null,
+        expectedCashKop: activeFull?.expectedCashKop ?? null, discrepancyKop: activeFull?.discrepancyKop ?? null,
       }
     : null
   return { shift: shiftInfo, ...summary, payouts, lastOps, alerts: cashAlerts(db, ctx) }
@@ -377,6 +398,29 @@ export function cashAlerts(db: Database.Database, ctx: CashRangeCtx) {
   )
   for (const m of mismatches) {
     rows.push({ code: 'revenue_mismatch', level: 'bad', title: 'Выручка смены не совпадает с чеками', detail: `${storeName(db, m.store_uuid)}: смена ${m.session_id.slice(0, 8)}: CLOSE_SESSION ${m.revenue_kop / 100} ₽, sales_receipts ${m.sales / 100} ₽.`, storeUuid: m.store_uuid, sessionId: m.session_id, tab: 'cash' })
+  }
+  const shiftRows = cashShifts(db, ctx).rows
+  for (const sh of shiftRows) {
+    if (sh.discrepancyKop != null && Math.abs(sh.discrepancyKop) >= 10000) {
+      rows.push({
+        code: 'cash_discrepancy', level: Math.abs(sh.discrepancyKop) >= 50000 ? 'bad' : 'warn',
+        title: 'Расхождение по кассе', detail: `${sh.storeName}: смена ${sh.sessionNumber ?? sh.sessionId.slice(0, 8)}: расхождение ${sh.discrepancyKop / 100} ₽.`,
+        storeUuid: sh.storeUuid, sessionId: sh.sessionId, tab: 'cash',
+      })
+    }
+    if (sh.openingFloatKop == null && sh.status === 'CLOSED') {
+      rows.push({
+        code: 'cash_without_opening_float', level: 'info', title: 'Остаток на начало смены не передан',
+        detail: `${sh.storeName}: смена ${sh.sessionNumber ?? sh.sessionId.slice(0, 8)} — расхождение не рассчитывается без остатка на начало.`,
+        storeUuid: sh.storeUuid, sessionId: sh.sessionId, tab: 'cash',
+      })
+    }
+  }
+  const sellTotal = Number(totals.sales.totalKop) || 0
+  const refundTotal = Number(totals.refunds.totalKop) || 0
+  if (sellTotal > 0 && (refundTotal / sellTotal) * 100 >= 5) {
+    const pct = Math.round((refundTotal / sellTotal) * 1000) / 10
+    rows.push({ code: 'returns_high', level: pct >= 10 ? 'bad' : 'warn', title: 'Высокая доля возвратов', detail: `Возвраты ${pct}% от продаж за период.`, tab: 'cash' })
   }
   return rows
 }
