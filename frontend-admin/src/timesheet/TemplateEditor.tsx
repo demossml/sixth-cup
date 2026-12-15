@@ -6,7 +6,7 @@ import type { Template, TemplateStatus } from './types'
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 type Day = { weekday: number; status: string; start: string; end: string }
-type Preview = { count: number; employees: number; created: number; updated: number; skippedExisting: number; skippedManual: number; skippedLocked: number }
+type Preview = { count: number; employees: number; workingDays?: number; created?: number; updated?: number; skippedExisting?: number; skippedManual?: number; skippedLocked?: number; manualOnly?: boolean }
 
 export default function TemplateEditor({
   open, storeUuid, month, templates, onClose, onChanged,
@@ -20,7 +20,6 @@ export default function TemplateEditor({
   const [autoApply, setAutoApply] = useState(true)
   const [days, setDays] = useState<Day[]>(() => Array.from({ length: 7 }, (_, i) => ({ weekday: i, status: 'work', start: '09:00', end: '18:00' })))
   const [applyMonth, setApplyMonth] = useState(month)
-  const [mode, setMode] = useState<'empty' | 'template' | 'all'>('empty')
   const [savedId, setSavedId] = useState<number | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [busy, setBusy] = useState('')
@@ -55,11 +54,11 @@ export default function TemplateEditor({
     let alive = true
     const timer = setTimeout(() => {
       api<Preview>(`/timesheet/templates/${currentTemplate.id}/apply-preview`, {
-        method: 'POST', body: { storeUuid, month: applyMonth, mode },
+        method: 'POST', body: { storeUuid, month: applyMonth },
       }).then((p) => { if (alive) setPreview(p) }).catch(() => { if (alive) setPreview(null) })
     }, 150)
     return () => { alive = false; clearTimeout(timer) }
-  }, [open, storeUuid, currentTemplate?.id, applyMonth, mode])
+  }, [open, storeUuid, currentTemplate?.id, applyMonth])
 
   const save = async () => {
     if (!storeUuid) return
@@ -80,13 +79,12 @@ export default function TemplateEditor({
 
   const apply = async () => {
     if (!storeUuid || !currentTemplate) { setErr('Сначала сохраните шаблон'); return }
-    if (mode === 'all' && !window.confirm(`Заменить весь план за ${applyMonth} для всех сотрудников? Ручные изменения тоже будут перезаписаны (кроме закрытых периодов).`)) return
     setBusy('apply'); setErr('')
     try {
       const r = await api<{ count: number; skippedLocked?: number; skippedManual?: number; skippedExisting?: number }>(`/timesheet/templates/${currentTemplate.id}/apply`, {
-        method: 'POST', body: { storeUuid, month: applyMonth, mode },
+        method: 'POST', body: { storeUuid, month: applyMonth },
       })
-      push(`Шаблон применён к ${applyMonth}: дней ${r.count}${r.skippedManual ? `, сохранено ручных: ${r.skippedManual}` : ''}${r.skippedLocked ? `, закрытых пропущено: ${r.skippedLocked}` : ''}`)
+      push(`Шаблон применён к ${applyMonth}: сотрудники не назначаются автоматически, часы подставляются при выборе сотрудника в день`)
       onChanged(); statusApi.reload(); onClose()
     } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка') } finally { setBusy('') }
   }
@@ -95,7 +93,7 @@ export default function TemplateEditor({
   return (
     <Drawer open={open} onClose={onClose} title="Шаблон недели" wide>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ fontSize: 12, color: '#667085' }}>Один шаблон недели на точку. Применяется ко всем сотрудникам из Эвотора; сотрудники вручную не создаются. Факт не меняется.</div>
+        <div style={{ fontSize: 12, color: '#667085' }}>Шаблон задаёт рабочие дни и часы по умолчанию. При применении к месяцу сотрудники не назначаются: выберите сотрудника в нужный день — часы подставятся из шаблона. Факт не меняется.</div>
         <Field label="Название шаблона"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
           <Field label="Рабочий день по умолчанию: начало"><Input type="time" value={workdayStart} onChange={(e) => setWorkdayStart(e.target.value)} /></Field>
@@ -123,22 +121,15 @@ export default function TemplateEditor({
         {st && !st.hasTemplate && <div style={{ fontSize: 12, color: '#a66a00' }}>Шаблон ещё не создан — сначала сохраните его.</div>}
         {st && st.hasTemplate && (
           <div style={{ fontSize: 12, color: st.applied ? '#1b8f5a' : '#a66a00' }}>
-            {st.applied ? `Шаблон применён к ${applyMonth}` : `Шаблон ${applyMonth} ещё не применён`} · сотрудников точки: {st.employees} · ручных дней: {st.manualDays} · закрытых дней: {st.lockedDays}
+            {st.applied ? `Шаблон применён к ${applyMonth}` : `Шаблон ${applyMonth} ещё не применён`} · сотрудников точки: {st.employees} · назначено вручную дней: {st.manualDays} · закрытых дней: {st.lockedDays}
           </div>
         )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
           <Field label="Месяц"><Input type="month" value={applyMonth} onChange={(e) => setApplyMonth(e.target.value)} /></Field>
-          <Field label="Режим применения">
-            <Select value={mode} onChange={(e) => setMode(e.target.value as 'empty' | 'template' | 'all')}>
-              <option value="empty">Заполнить только пустые дни</option>
-              <option value="template">Заменить шаблонные дни, сохранить ручные</option>
-              <option value="all">Заменить всё (ручные тоже; закрытые пропустить)</option>
-            </Select>
-          </Field>
         </div>
         {preview && (
           <div style={{ fontSize: 12, background: '#f7f8fa', borderRadius: 8, padding: 8 }}>
-            Будет обработано: сотрудников {preview.employees}, дней {preview.count} · создать {preview.created}, обновить {preview.updated} · пустых пропустить {preview.skippedExisting} · ручных сохранить {preview.skippedManual} · закрытых пропустить {preview.skippedLocked}
+            Рабочих дней в неделе: {preview.workingDays ?? '—'} · сотрудников точки: {preview.employees} · сотрудники не назначаются автоматически; часы по умолчанию подставляются при выборе сотрудника в день.
           </div>
         )}
         {err && <div style={{ color: '#b04a4a', fontSize: 12 }}>{err}</div>}

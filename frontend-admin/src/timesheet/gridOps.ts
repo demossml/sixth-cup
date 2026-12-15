@@ -50,7 +50,7 @@ export function parseCellInput(raw: string): { status: string; start?: string | 
   if (['в', 'off', 'выходной', 'вых'].includes(lower)) return { status: 'off' }
   if (['от', 'vacation', 'отпуск'].includes(lower)) return { status: 'vacation' }
   if (['б', 'sick', 'больничный'].includes(lower)) return { status: 'sick' }
-  if (['я', 'work', 'работа'].includes(lower)) return { status: 'work', start: '09:00', end: '18:00' }
+  if (['я', 'work', 'работа'].includes(lower)) return { status: 'work', start: null, end: null }
   const m = s.match(/^(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})$/)
   if (m) {
     const pad = (t: string) => t.length === 4 ? `0${t}` : t

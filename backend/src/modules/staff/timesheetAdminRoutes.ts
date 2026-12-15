@@ -6,7 +6,7 @@ import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directoryS
 import { bad } from '../../lib/errors'
 import {
   applyTemplate, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listTemplates, matchDayActual, monthBounds,
-  overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
+  deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
   computePayroll, getPayroll, listPayRates, type PayrollPeriod,
@@ -74,17 +74,8 @@ export const staffTimesheetAdminRoutes = new Hono()
     const p2 = ensurePeriodRow(db, storeUuid, month, 'half_2')
     const pm = ensurePeriodRow(db, storeUuid, month, 'month')
     const live = buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null })
-    let ts: any = live
-    let fromSnapshot = false
-    if (['closed', 'posted'].includes(period.status) && period.current_snapshot_id) {
-      const snap = db.prepare(`SELECT payload_json FROM timesheet_period_snapshots WHERE id=?`).get(period.current_snapshot_id) as { payload_json: string } | undefined
-      if (snap) {
-        try {
-          const parsed = JSON.parse(snap.payload_json) as { timesheet?: any }
-          if (parsed.timesheet) { ts = parsed.timesheet; fromSnapshot = true }
-        } catch { /* live fallback */ }
-      }
-    }
+    const ts: any = live
+    const fromSnapshot = false
     let sync = { lastSyncedAt: null as number | null, employees: 0, devices: 0 }
     try {
       const e = db.prepare(`SELECT COUNT(*) AS n, MAX(updated_at) AS at FROM evotor_employees`).get() as { n: number; at: number | null }
@@ -109,6 +100,14 @@ export const staffTimesheetAdminRoutes = new Hono()
       },
     })
   })
+  .post('/timesheet/plan/delete',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/),
+      scope: z.enum(['cell', 'day', 'employee_month', 'month']),
+      staffId: z.number().int().nullable().optional(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      reason: z.string().max(500).nullable().optional(),
+    })),
+    (c) => c.json(deletePlan(db, { ...c.req.valid('json'), by: roleOf(c) })))
   .get('/timesheet/day', (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
     const day = c.req.query('day') || ''

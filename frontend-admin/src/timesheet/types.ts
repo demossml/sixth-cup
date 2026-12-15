@@ -36,8 +36,8 @@ export type TSResp = {
 export type PeriodLite = { id: number; key: string; kind: string; start: string; end: string; status: string; revision: number; locked: boolean };
 export type TemplateStatus = {
   hasTemplate: boolean; applied: boolean;
-  template: { id: number; name: string; isDefault: number; workdayStart: string; workdayEnd: string; autoApply: boolean; version: number } | null;
-  employees: number; manualDays: number; templateDays: number; lockedDays: number; currentMonth?: string;
+  template: { id: number; name: string; isDefault: number; workdayStart: string; workdayEnd: string; autoApply: boolean; version: number; days?: Array<{ weekday: number; status: string; start: string | null; end: string | null }> } | null;
+  employees: number; workingDays?: number; manualDays: number; templateDays: number; lockedDays: number; currentMonth?: string;
   application?: unknown;
 };
 export type Template = {

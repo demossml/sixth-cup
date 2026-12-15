@@ -581,6 +581,16 @@ export function buildTimesheet(
 
 const ALLOWED_STATUSES = new Set(['work', 'off', 'vacation', 'sick', 'draft', 'preliminary', 'approved'])
 
+function templateDefaultHours(db: Database.Database, storeUuid: string, day: string): { start: string; end: string } {
+  try {
+    const t = db.prepare(`SELECT id, workday_start_hm AS ws, workday_end_hm AS we FROM staff_schedule_templates WHERE store_uuid=? AND is_default=1 ORDER BY id DESC LIMIT 1`).get(storeUuid) as { id: number; ws?: string | null; we?: string | null } | undefined
+    if (!t) return { start: '09:00', end: '18:00' }
+    const td = db.prepare(`SELECT status, start_hm AS s, end_hm AS e FROM staff_schedule_template_days WHERE template_id=? AND weekday=?`).get(t.id, dowOfDay(day)) as { status?: string; s?: string | null; e?: string | null } | undefined
+    if (td?.status === 'work' && td.s && td.e) return { start: td.s, end: td.e }
+    return { start: t.ws || '09:00', end: t.we || '18:00' }
+  } catch { return { start: '09:00', end: '18:00' } }
+}
+
 export function upsertTimesheet(
   db: Database.Database,
   input: {
@@ -590,7 +600,12 @@ export function upsertTimesheet(
   },
 ) {
   if (!input.storeUuid) throw bad('storeUuid required', 400)
-  for (const u of input.updates) {
+  const normalized = input.updates.map((u) => {
+    if (u.status !== 'work' || (u.start && u.end)) return u
+    const def = templateDefaultHours(db, input.storeUuid, u.day)
+    return { ...u, start: u.start || def.start, end: u.end || def.end }
+  })
+  for (const u of normalized) {
     if (!validDay(u.day)) throw bad(`invalid day: ${u.day}`, 400)
     if (!ALLOWED_STATUSES.has(u.status)) throw bad(`invalid status: ${u.status}`, 400)
     if (!db.prepare(`SELECT id FROM staff_members WHERE id=?`).get(u.staffId)) throw bad(`staff not found: ${u.staffId}`, 404)
@@ -621,7 +636,7 @@ export function upsertTimesheet(
   const now = Date.now()
   const prevStmt = db.prepare(`SELECT status, start_hm AS start, end_hm AS end, label FROM staff_schedule_days WHERE staff_id=? AND day=?`)
   const auditTx = db.transaction(() => {
-    for (const u of input.updates) {
+    for (const u of normalized) {
       const isWork = u.status === 'work'
       const before = prevStmt.get(u.staffId, u.day) as Record<string, unknown> | undefined
       const source = u.source || 'manual'
@@ -800,94 +815,61 @@ export function saveTemplate(
 
 export type TemplateApplyMode = 'empty' | 'template' | 'all'
 
-function templateApplyPlan(
-  db: Database.Database,
-  input: { storeUuid: string; month: string; templateId: number; staffIds?: number[]; overwrite?: boolean; mode?: TemplateApplyMode; source?: string },
-) {
-  const b = monthBounds(input.month)
-  let tmpl: { id: number; workdayStart?: string | null; workdayEnd?: string | null; version?: number } | undefined
+function loadDefaultTemplate(db: Database.Database, storeUuid: string) {
+  let t: any
   try {
-    tmpl = db.prepare(`SELECT id, workday_start_hm AS workdayStart, workday_end_hm AS workdayEnd, version FROM staff_schedule_templates WHERE id=? AND store_uuid=?`).get(input.templateId, input.storeUuid) as any
-  } catch {
-    tmpl = db.prepare(`SELECT id FROM staff_schedule_templates WHERE id=? AND store_uuid=?`).get(input.templateId, input.storeUuid) as any
-  }
-  if (!tmpl) throw bad('template not found', 404)
-  const tDays = db.prepare(`SELECT weekday, status, start_hm AS start, end_hm AS end FROM staff_schedule_template_days WHERE template_id=?`).all(input.templateId) as { weekday: number; status: string; start: string | null; end: string | null }[]
-  const byDow = new Map(tDays.map((d) => [d.weekday, d]))
-  const employees = listStoreEmployees(db, input.storeUuid)
-  const target = input.staffIds?.length ? employees.filter((e) => input.staffIds!.includes(e.id)) : employees
-  const existingRows = db.prepare(`
-    SELECT sd.staff_id AS staffId, sd.day, sd.source, sd.template_id AS templateId
-    FROM staff_schedule_days sd
-    WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sd.staff_id IN (
-      SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)
-    ))
-  `).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as Array<{ staffId: number; day: string; source: string | null; templateId: number | null }>
-  const existing = new Map(existingRows.map((r) => [`${r.staffId}|${r.day}`, r]))
-  const mode: TemplateApplyMode = input.mode ?? (input.overwrite === true ? 'all' : 'empty')
-  const wStart = tmpl.workdayStart || '09:00'
-  const wEnd = tmpl.workdayEnd || '18:00'
-  const updates: Array<{ staffId: number; day: string; status: string; start?: string | null; end?: string | null; label?: string | null; source?: string; templateId?: number; templateVersion?: number }> = []
-  let skippedExisting = 0, skippedManual = 0, skippedLocked = 0, created = 0, updated = 0
-  for (const day of monthDays(input.month)) {
-    const td = byDow.get(dowOfDay(day))
-    if (!td) continue
-    const locked = Boolean(findLockingPeriod(db, input.storeUuid, day))
-    if (locked) { skippedLocked += target.length; continue }
-    const start = td.status === 'work' ? (td.start ?? wStart) : null
-    const end = td.status === 'work' ? (td.end ?? wEnd) : null
-    for (const e of target) {
-      const key = `${e.id}|${day}`
-      const cur = existing.get(key)
-      if (cur) {
-        if (mode === 'empty') { skippedExisting++; continue }
-        if (mode === 'template' && (cur.source === 'manual' || cur.source === 'manual_day')) { skippedManual++; continue }
-      }
-      updates.push({ staffId: e.id, day, status: td.status, start, end, label: null, source: input.source || 'template_apply', templateId: input.templateId, templateVersion: Number(tmpl.version) || 1 })
-      if (cur) updated++; else created++
-    }
-  }
-  return { template: tmpl, mode, employees: target.length, updates, created, updated, skippedExisting, skippedManual, skippedLocked }
+    t = db.prepare(`SELECT id, name, is_default AS isDefault, workday_start_hm AS workdayStart, workday_end_hm AS workdayEnd, auto_apply AS autoApply, version FROM staff_schedule_templates WHERE store_uuid=? ORDER BY is_default DESC, id ASC LIMIT 1`).get(storeUuid)
+  } catch { t = db.prepare(`SELECT id, name, is_default AS isDefault FROM staff_schedule_templates WHERE store_uuid=? ORDER BY is_default DESC, id ASC LIMIT 1`).get(storeUuid) }
+  if (!t) return null
+  const days = db.prepare(`SELECT weekday, status, start_hm AS start, end_hm AS end FROM staff_schedule_template_days WHERE template_id=? ORDER BY weekday`).all(Number(t.id))
+  return { id: Number(t.id), name: String(t.name), isDefault: Number(t.isDefault), workdayStart: String(t.workdayStart || '09:00'), workdayEnd: String(t.workdayEnd || '18:00'), autoApply: t.autoApply !== 0, version: Number(t.version) || 1, days: days as Array<{ weekday: number; status: string; start: string | null; end: string | null }> }
 }
 
 export function previewApplyTemplate(
   db: Database.Database,
   input: { storeUuid: string; month: string; templateId: number; staffIds?: number[]; overwrite?: boolean; mode?: TemplateApplyMode },
 ) {
-  const plan = templateApplyPlan(db, input)
-  return { ok: true, month: input.month, templateId: input.templateId, mode: plan.mode, employees: plan.employees, count: plan.updates.length, created: plan.created, updated: plan.updated, skippedExisting: plan.skippedExisting, skippedManual: plan.skippedManual, skippedLocked: plan.skippedLocked }
+  monthBounds(input.month)
+  const tmpl = loadDefaultTemplate(db, input.storeUuid)
+  if (!tmpl || tmpl.id !== input.templateId) {
+    const exists = db.prepare(`SELECT id FROM staff_schedule_templates WHERE id=? AND store_uuid=?`).get(input.templateId, input.storeUuid)
+    if (!exists) throw bad('template not found', 404)
+  }
+  const workingDays = Number(tmpl?.days?.filter((d) => d.status === 'work').length ?? 0)
+  return { ok: true, month: input.month, templateId: input.templateId, mode: input.mode ?? 'empty', employees: listStoreEmployees(db, input.storeUuid).length, workingDays, count: 0, created: 0, updated: 0, skippedExisting: 0, skippedManual: 0, skippedLocked: 0, manualOnly: true }
 }
 
 export function applyTemplate(
   db: Database.Database,
   input: { storeUuid: string; month: string; templateId: number; staffIds?: number[]; overwrite?: boolean; mode?: TemplateApplyMode; source?: string; by: string },
 ) {
-  const plan = templateApplyPlan(db, input)
-  if (plan.updates.length) upsertTimesheet(db, { storeUuid: input.storeUuid, updates: plan.updates, updatedBy: input.by })
+  monthBounds(input.month)
+  const row = db.prepare(`SELECT id FROM staff_schedule_templates WHERE id=? AND store_uuid=?`).get(input.templateId, input.storeUuid)
+  if (!row) throw bad('template not found', 404)
+  const tmpl = loadDefaultTemplate(db, input.storeUuid)
   const now = Date.now()
   try {
     db.prepare(`
       INSERT INTO staff_schedule_template_applications(store_uuid, month, template_id, mode, applied_at, applied_by, count, skipped_locked, skipped_manual)
       VALUES(?,?,?,?,?,?,?,?,?)
       ON CONFLICT(store_uuid, month, template_id) DO UPDATE SET mode=excluded.mode, applied_at=excluded.applied_at, applied_by=excluded.applied_by, count=excluded.count, skipped_locked=excluded.skipped_locked, skipped_manual=excluded.skipped_manual
-    `).run(input.storeUuid, input.month, input.templateId, input.source === 'auto_template' ? 'auto' : plan.mode, now, input.by, plan.updates.length, plan.skippedLocked, plan.skippedManual)
-  } catch { /* table is optional for old DBs */ }
-  return { ok: true, month: input.month, mode: plan.mode, count: plan.updates.length, employees: plan.employees, created: plan.created, updated: plan.updated, skippedExisting: plan.skippedExisting, skippedManual: plan.skippedManual, skippedLocked: plan.skippedLocked }
+    `).run(input.storeUuid, input.month, input.templateId, input.source === 'auto_template' ? 'auto' : (input.mode ?? 'manual'), now, input.by, 0, 0, 0)
+  } catch { /* optional table */ }
+  auditTimesheet(db, { storeUuid: input.storeUuid, periodKey: input.month, entityType: 'template', entityId: input.templateId, action: 'template.apply', after: { month: input.month, templateId: input.templateId, mode: input.mode ?? 'manual', manualOnly: true }, actor: input.by, at: now })
+  return { ok: true, applied: true, manualOnly: true, month: input.month, templateId: input.templateId, mode: input.mode ?? 'manual', employees: listStoreEmployees(db, input.storeUuid).length, workingDays: Number(tmpl?.days?.filter((d) => d.status === 'work').length ?? 0), count: 0, created: 0, updated: 0, skippedExisting: 0, skippedManual: 0, skippedLocked: 0 }
 }
 
 export function getTemplateStatus(db: Database.Database, storeUuid: string, month: string) {
   monthBounds(month)
-  const templates = listTemplates(db, storeUuid)
-  const template = templates.find((t) => Number(t.isDefault) === 1) ?? templates[0] ?? null
-  if (!template) return { hasTemplate: false, applied: false, template: null, employees: listStoreEmployees(db, storeUuid).length, manualDays: 0, templateDays: 0, lockedDays: 0, application: null }
+  const template = loadDefaultTemplate(db, storeUuid)
+  if (!template) return { hasTemplate: false, applied: false, template: null, employees: listStoreEmployees(db, storeUuid).length, workingDays: 0, manualDays: 0, templateDays: 0, lockedDays: 0, application: null }
   let application: unknown = null
   try {
-    application = db.prepare(`SELECT * FROM staff_schedule_template_applications WHERE store_uuid=? AND month=? AND template_id=?`).get(storeUuid, month, Number(template.id)) ?? null
+    application = db.prepare(`SELECT * FROM staff_schedule_template_applications WHERE store_uuid=? AND month=? AND template_id=?`).get(storeUuid, month, template.id) ?? null
   } catch { /* ignore */ }
   const b = monthBounds(month)
-  const today = new Date().toISOString().slice(0, 10)
   const lockedDays = monthDays(month).filter((d) => Boolean(findLockingPeriod(db, storeUuid, d))).length
-  let templateDays = 0, manualDays = 0
+  let manualDays = 0, templateDays = 0
   try {
     const rows = db.prepare(`
       SELECT sd.source FROM staff_schedule_days sd
@@ -903,10 +885,10 @@ export function getTemplateStatus(db: Database.Database, storeUuid: string, mont
   return {
     hasTemplate: true,
     applied: Boolean(application) || templateDays > 0,
-    template: { id: Number(template.id), name: template.name, isDefault: Number(template.isDefault), workdayStart: template.workdayStart || '09:00', workdayEnd: template.workdayEnd || '18:00', autoApply: template.autoApply !== 0, version: Number(template.version) || 1 },
+    template: { id: template.id, name: template.name, isDefault: template.isDefault, workdayStart: template.workdayStart, workdayEnd: template.workdayEnd, autoApply: template.autoApply, version: template.version, days: template.days },
     employees: listStoreEmployees(db, storeUuid).length,
+    workingDays: template.days.filter((d) => d.status === 'work').length,
     manualDays, templateDays, lockedDays, application,
-    currentMonth: today.slice(0, 7),
   }
 }
 
@@ -914,29 +896,15 @@ export function ensureAutoTemplate(db: Database.Database, input: { storeUuid: st
   monthBounds(input.month)
   const currentMonth = new Date().toISOString().slice(0, 7)
   if (input.month < currentMonth) return null
-  let templates: Array<{ id: number; autoApply?: number | null }> = []
+  const template = loadDefaultTemplate(db, input.storeUuid)
+  if (!template || !template.isDefault || template.autoApply === false) return null
   try {
-    templates = db.prepare(`SELECT id, auto_apply AS autoApply FROM staff_schedule_templates WHERE store_uuid=? AND is_default=1 ORDER BY id DESC LIMIT 1`).all(input.storeUuid) as any
-  } catch { return null }
-  const template = templates[0]
-  if (!template || Number(template.autoApply) === 0) return null
-  try {
+    const existing = db.prepare(`SELECT 1 FROM staff_schedule_template_applications WHERE store_uuid=? AND month=? AND template_id=?`).get(input.storeUuid, input.month, template.id)
+    if (existing) return null
     const locked = db.prepare(`SELECT status FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(input.storeUuid, input.month) as { status?: string } | undefined
     if (locked && ['closed', 'posted'].includes(String(locked.status))) return null
   } catch { /* ignore */ }
-  const employees = listStoreEmployees(db, input.storeUuid)
-  if (!employees.length) return null
-  const b = monthBounds(input.month)
-  let rows: Array<{ staffId: number }> = []
-  try {
-    rows = db.prepare(`SELECT DISTINCT sd.staff_id AS staffId FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)))`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
-  } catch { /* ignore */ }
-  const withRows = new Set(rows.map((r) => Number(r.staffId)))
-  const missing = employees.filter((e) => !withRows.has(e.id))
-  if (withRows.size > 0 && !missing.length) return null
-  const staffIds = withRows.size === 0 ? undefined : missing.map((e) => e.id)
-  const result = applyTemplate(db, { storeUuid: input.storeUuid, month: input.month, templateId: Number(template.id), staffIds, mode: 'empty', source: 'auto_template', by: input.by || 'auto' })
-  return result.count ? result : null
+  return applyTemplate(db, { storeUuid: input.storeUuid, month: input.month, templateId: template.id, mode: 'empty', source: 'auto_template', by: input.by || 'auto' })
 }
 
 export function overrideDay(
@@ -946,8 +914,6 @@ export function overrideDay(
   monthBounds(input.month)
   if (!validDay(input.day) || !input.day.startsWith(`${input.month}-`)) throw bad('day must belong to month', 400)
   assertWritable(db, input.storeUuid, input.day)
-  const employees = listStoreEmployees(db, input.storeUuid)
-  if (!employees.length) throw bad('no synced employees for store', 409)
   let status = 'off', start: string | null = null, end: string | null = null
   if (input.mode !== 'off') {
     start = input.start ?? null; end = input.end ?? null
@@ -955,9 +921,61 @@ export function overrideDay(
     if (a == null || b == null || a >= b) throw bad('start/end HH:MM required for work/short day', 400)
     status = 'work'
   }
-  const updates = employees.map((e) => ({ staffId: e.id, day: input.day, status, start, end, label: input.reason?.trim() ? `День: ${input.reason.trim()}` : null, source: 'manual_day' }))
+  const existing = db.prepare(`
+    SELECT sd.staff_id AS staffId FROM staff_schedule_days sd
+    WHERE sd.day=? AND (sd.store_uuid=? OR sd.staff_id IN (
+      SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)
+    ))
+  `).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as Array<{ staffId: number }>
+  if (!existing.length) return { ok: true, day: input.day, mode: input.mode, count: 0, employees: 0, skippedNoExisting: true }
+  const updates = existing.map((e) => ({ staffId: Number(e.staffId), day: input.day, status, start, end, label: input.reason?.trim() ? `День: ${input.reason.trim()}` : null, source: 'manual_day' }))
   upsertTimesheet(db, { storeUuid: input.storeUuid, updates, updatedBy: input.by })
-  return { ok: true, day: input.day, mode: input.mode, count: updates.length, employees: employees.length }
+  return { ok: true, day: input.day, mode: input.mode, count: updates.length, employees: existing.length }
+}
+
+export function deletePlan(
+  db: Database.Database,
+  input: { storeUuid: string; month: string; scope: 'cell' | 'day' | 'employee_month' | 'month'; staffId?: number | null; day?: string | null; reason?: string | null; by: string },
+) {
+  if (!input.storeUuid || !validMonth(input.month)) throw bad('storeUuid/month required', 400)
+  const b = monthBounds(input.month)
+  const staffFilter = `(sd.store_uuid=? OR sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)))`
+  let rows: Array<{ staff_id: number; day: string; status: string; start_hm: string | null; end_hm: string | null; label: string | null; source: string | null }> = []
+  if (input.scope === 'cell') {
+    if (!input.staffId || !input.day || !validDay(input.day)) throw bad('staffId/day required', 400)
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day=?`).all(input.staffId, input.day) as any
+  } else if (input.scope === 'day') {
+    if (!input.day || !validDay(input.day)) throw bad('day required', 400)
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day=? AND ${staffFilter}`).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
+  } else if (input.scope === 'employee_month') {
+    if (!input.staffId) throw bad('staffId required', 400)
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day>=? AND sd.day<=?`).all(input.staffId, b.start, b.end) as any
+  } else {
+    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND ${staffFilter}`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
+  }
+  if (!rows.length) return { ok: true, deleted: 0, lockedDays: [], requiresReason: false }
+  const locked = new Map<string, string>()
+  for (const day of [...new Set(rows.map((r) => String(r.day)))]) {
+    const p = findLockingPeriod(db, input.storeUuid, day)
+    if (p) locked.set(day, p.period_key)
+  }
+  const reason = (input.reason || '').trim()
+  if (locked.size > 0 && reason.length < 3) throw bad('deletion_requires_reason', 400)
+  const now = Date.now()
+  const del = db.prepare(`DELETE FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  const tx = db.transaction(() => {
+    for (const r of rows) {
+      del.run(r.staff_id, r.day)
+      auditTimesheet(db, {
+        storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${r.staff_id}|${r.day}`,
+        action: locked.has(String(r.day)) ? 'schedule.delete_locked' : 'schedule.delete',
+        before: r, reason: reason || null, actor: input.by,
+        after: { deleted: true, lockedPeriod: locked.get(String(r.day)) ?? null }, at: now,
+      })
+    }
+  })
+  tx()
+  return { ok: true, deleted: rows.length, lockedDays: [...locked.keys()], requiresReason: locked.size > 0 }
 }
 
 // ---------- Quick day-level replacement in the grid ----------

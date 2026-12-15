@@ -62,8 +62,9 @@ describe('half-month payroll, templates and quick fact replace', () => {
     // auto-apply to a new empty future month
     const future = await call('GET', `/timesheet?storeUuid=${STORE}&month=2027-02`)
     expect(future.status).toBe(200)
-    expect(future.body.planned.filter((p: any) => p.day === '2027-02-01').length).toBe(2)
+    expect(future.body.planned.length).toBe(0)
     expect(future.body.templateStatus.applied).toBe(true)
+    expect(future.body.templateStatus.workingDays).toBe(6)
     // manual split in another month then template preserve manual
     const manualMonth = '2027-03'
     const prev = await call('POST', `/timesheet/templates/${tplId}/apply`, { storeUuid: STORE, month: manualMonth, mode: 'empty' })
@@ -82,10 +83,12 @@ describe('half-month payroll, templates and quick fact replace', () => {
     const b = grid.body.planned.find((p: any) => p.staffId === staffB && p.day === `${manualMonth}-02`)
     expect(a.start).toBe('09:00'); expect(a.end).toBe('13:00')
     expect(b.start).toBe('13:00'); expect(b.end).toBe('18:00')
+    await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staffA, day: `${manualMonth}-03`, status: 'work', start: '09:00', end: '18:00' }] })
     const day = await call('POST', '/timesheet/day-override', { storeUuid: STORE, month: manualMonth, day: `${manualMonth}-03`, mode: 'off', reason: 'праздник' })
     expect(day.status).toBe(200)
     const after = await call('GET', `/timesheet?storeUuid=${STORE}&month=${manualMonth}`)
-    expect(after.body.planned.filter((p: any) => p.day === `${manualMonth}-03`).every((p: any) => p.status === 'off')).toBe(true)
+    expect(after.body.planned.find((p: any) => p.staffId === staffA && p.day === `${manualMonth}-03`)?.status).toBe('off')
+    expect(after.body.planned.some((p: any) => p.staffId === staffB && p.day === `${manualMonth}-03`)).toBe(false)
   })
 
   it('half postings, month rollup summary and double-payment guard', async () => {
@@ -126,5 +129,26 @@ describe('half-month payroll, templates and quick fact replace', () => {
     const periods = await call('GET', `/timesheet/periods?storeUuid=${STORE}&year=2026`)
     const monthRow = periods.body.periods.find((p: any) => p.periodKey === '2026-12')
     expect(monthRow.status).toBe('reopened')
+  })
+
+  it('delete plan is free while open and requires reason for closed/posted days', async () => {
+    const openMonth = '2027-05'
+    await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staffA, day: `${openMonth}-01`, status: 'work', start: '09:00', end: '18:00' }] })
+    const delOpen = await call('POST', '/timesheet/plan/delete', { storeUuid: STORE, month: openMonth, scope: 'cell', staffId: staffA, day: `${openMonth}-01` })
+    expect(delOpen.status).toBe(200); expect(delOpen.body.deleted).toBe(1)
+    const afterOpen = await call('GET', `/timesheet?storeUuid=${STORE}&month=${openMonth}`)
+    expect(afterOpen.body.planned.some((p: any) => p.day === `${openMonth}-01`)).toBe(false)
+
+    const closedMonth = '2027-06'
+    await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staffA, day: `${closedMonth}-10`, status: 'work', start: '09:00', end: '18:00' }] })
+    const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=${closedMonth}&kind=half_1`)
+    const closed = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: closedMonth, kind: 'half_1', acceptWarnings: pre.body.warnings.map((w: any) => w.key) })
+    expect(closed.status).toBe(200)
+    const noReason = await call('POST', '/timesheet/plan/delete', { storeUuid: STORE, month: closedMonth, scope: 'cell', staffId: staffA, day: `${closedMonth}-10` })
+    expect(noReason.status).toBe(400); expect(noReason.body.error).toContain('deletion_requires_reason')
+    const withReason = await call('POST', '/timesheet/plan/delete', { storeUuid: STORE, month: closedMonth, scope: 'cell', staffId: staffA, day: `${closedMonth}-10`, reason: 'Ошибочно поставили смену, согласовано' })
+    expect(withReason.status).toBe(200); expect(withReason.body.deleted).toBe(1)
+    const audit = await call('GET', `/timesheet/audit?storeUuid=${STORE}&limit=50`)
+    expect(audit.body.audit.some((a: any) => a.action === 'schedule.delete_locked' && String(a.reason || '').includes('Ошибочно'))).toBe(true)
   })
 })

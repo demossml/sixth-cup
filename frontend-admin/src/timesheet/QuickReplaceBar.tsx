@@ -4,13 +4,15 @@ import type { Employee, TSResp } from './types'
 import { planText } from './types'
 
 export default function QuickReplaceBar({
-  ts, selected, locked, onReplace, onMatch, onOpenDrawer, onClose, busy,
+  ts, selected, locked, onReplace, onMatch, onAddPlan, onDeletePlan, onOpenDrawer, onClose, busy,
 }: {
   ts: TSResp | null
   selected: { staffId: number; day: string } | null
   locked: boolean
   onReplace: (input: { staffId: number; day: string; effectiveStaffId: number; minutesOverride: number | null }) => void | Promise<void>
   onMatch: (day: string) => void | Promise<void>
+  onAddPlan: (start: string, end: string) => void | Promise<void>
+  onDeletePlan: () => void | Promise<void>
   onOpenDrawer: () => void
   onClose: () => void
   busy?: boolean
@@ -41,6 +43,11 @@ export default function QuickReplaceBar({
   }, [selected?.staffId, selected?.day, defaultEffectiveId, rec?.actualMinutes, rec?.rawMinutes, rec?.plannedMinutes])
   if (!selected || !ts || !emp) return null
   const factNames = effActual.map((a) => a.employeeName || '—').filter(Boolean).join(', ') || rawActual.map((a) => a.employeeName || '—').filter(Boolean).join(', ') || 'нет факта'
+  const tmpl = ts.templateStatus?.template
+  const dow = (new Date(`${selected.day}T00:00:00Z`).getUTCDay() + 6) % 7
+  const tday = tmpl?.days?.find((d) => d.weekday === dow)
+  const defStart = tday?.status === 'work' && tday.start ? tday.start : (tmpl?.workdayStart || '09:00')
+  const defEnd = tday?.status === 'work' && tday.end ? tday.end : (tmpl?.workdayEnd || '18:00')
   const minutesNum = minutes.trim() === '' ? null : Number(minutes)
   return (
     <div className="ts-toolbar" style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: '8px 10px', marginBottom: 10, alignItems: 'end' }}>
@@ -58,6 +65,8 @@ export default function QuickReplaceBar({
         Минуты (пусто = как в Эвоторе/плане)<br />
         <input value={minutes} disabled={locked} onChange={(e) => setMinutes(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" style={{ border: '1px solid #e3e5ea', borderRadius: 8, padding: '7px 8px', width: 90, marginTop: 2 }} />
       </label>
+      {(!plan || plan.status === 'off') && <Button size="sm" variant="secondary" disabled={locked || busy} onClick={() => void onAddPlan(defStart, defEnd)}>Поставить смену {defStart}–{defEnd}</Button>}
+      {plan && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void onDeletePlan()}>Удалить смену</Button>}
       <Button size="sm" disabled={locked || busy || !(effectiveStaffId > 0)} loading={busy} onClick={() => void onReplace({ staffId: selected.staffId, day: selected.day, effectiveStaffId, minutesOverride: minutesNum })}>Заменить факт</Button>
       <Button size="sm" variant="secondary" disabled={locked || busy} onClick={() => void onMatch(selected.day)}>Вернуть как в Эвоторе</Button>
       <Button size="sm" variant="ghost" onClick={onOpenDrawer}>Подробнее…</Button>
