@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Employee } from './types'
-import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, employeeFirstName, minuteText } from './types'
+import type { Employee, TSResp } from './types'
+import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, employeeFirstName } from './types'
 import { dowMon, monthGrid } from './calendarOps'
-import { resolveDayEntries, type DayEntry } from './dayEntries'
+import { resolveDayEntries, hoursText, type DayEntry } from './dayEntries'
 
 const COLORS = ['#2f6bff', '#1b8f5a', '#a855f7', '#e68a00', '#0f8b8d', '#c2417a', '#7c5cff', '#bd4b4b']
 export function employeeColor(emp: Employee, employees: Employee[]) {
@@ -17,17 +17,18 @@ function compactTime(plan: DayEntry['plan']) {
     if (!a || !b) return 'Работа'
     const sa = a.endsWith(':00') ? a.slice(0, 2) : a
     const sb = b.endsWith(':00') ? b.slice(0, 2) : b
-    return `${sa}-${sb}`
+    return `${sa}–${sb}`
   }
   return STATUTS_SHORT[plan.status] || plan.status
 }
-function factTime(entry: DayEntry): string {
-  const mutable = entry.facts[0]
-  if (!mutable) return ''
-  const a = pct(mutable.startedAtText)
-  const b = pct(mutable.endedAtText)
-  if (a && b) return `${a}-${b}`
-  return minuteText(mutable.minutes)
+function factManual(entry: DayEntry): boolean {
+  return entry.facts.some((a) => a.sourceKind === 'manual' || a.sourceKind === 'hours' || a.sourceKind === 'manual_fact')
+}
+function factRange(entry: DayEntry): string {
+  const f = entry.facts[0]
+  if (!f) return ''
+  const a = pct(f.startedAtText), b = pct(f.endedAtText)
+  return a && b ? `${a}–${b}` : ''
 }
 
 function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
@@ -41,14 +42,20 @@ function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
     return (
       <div className="ts-entry-repl">
         <button type="button" className="ts-chip ts-chip-plan" onClick={(e) => { e.stopPropagation(); if (entry.planEmp) onSelectCell(entry.planEmp.id, day) }} title={entry.planEmp?.name ?? ''}>
-          <span className="ts-chip-tag">План</span>
-          <b>{entry.planEmp ? employeeFirstName(entry.planEmp) : '—'}</b>
-          <span className="ts-chip-tm">{compactTime(entry.plan) || '—'}</span>
+          <span className="ts-chip-main">
+            <span className="ts-chip-dot ts-dot-plan" />
+            <b className="ts-chip-name">{entry.planEmp ? employeeFirstName(entry.planEmp) : '—'}</b>
+            <span className="ts-chip-hours">{hoursText(entry.planMinutes)}</span>
+          </span>
+          <span className="ts-chip-sub">План · {entry.plan ? `${entry.plan.start ?? ''}–${entry.plan.end ?? ''}` : '—'}</span>
         </button>
         <button type="button" className="ts-chip ts-chip-fact" onClick={(e) => { e.stopPropagation(); if (entry.planEmp) onSelectCell(entry.planEmp.id, day) }} title={entry.factEmp?.name ?? ''}>
-          <span className="ts-chip-tag">Факт</span>
-          <b>{entry.factEmp ? employeeFirstName(entry.factEmp) : (entry.facts[0]?.employeeName || '?')}</b>
-          <span className="ts-chip-tm">{factTime(entry)}</span>
+          <span className="ts-chip-main">
+            <span className="ts-chip-dot ts-dot-fact" />
+            <b className="ts-chip-name">{entry.factEmp ? employeeFirstName(entry.factEmp) : (entry.facts[0]?.employeeName || '?')}</b>
+            <span className="ts-chip-hours">{hoursText(entry.factMinutes)}</span>
+          </span>
+          <span className="ts-chip-sub">Факт{factManual(entry) ? ' · ручной' : ''}{factRange(entry) ? ` · ${factRange(entry)}` : ''}</span>
         </button>
         <div className="ts-entry-repl__foot">
           {pending ? (
@@ -61,40 +68,40 @@ function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
   if (entry.kind === 'matched' || entry.kind === 'other_login') {
     const emp = entry.planEmp ?? entry.factEmp
     return (
-      <button type="button" className={`ts-chip ts-chip-matched ${entry.kind === 'other_login' ? 'ts-chip-other' : ''}`} onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
-        <span className="ts-chip-dot ts-dot-plan" />
-        <b>{emp ? employeeFirstName(emp) : '—'}</b>
-        <span className="ts-chip-tm">{compactTime(entry.plan)}</span>
-        {entry.kind === 'other_login' && <span className="ts-chip-badge">др. логин</span>}
+      <button type="button" className={`ts-chip ts-chip-matched ${entry.kind === 'other_login' ? 'ts-chip-other' : ''}`} onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={`${emp?.name ?? ''} · план и факт`}>
+        <span className="ts-chip-main">
+          <span className="ts-chip-dot ts-dot-plan" />
+          <b className="ts-chip-name">{emp ? employeeFirstName(emp) : '—'}</b>
+          <span className="ts-chip-hours">{hoursText(entry.factMinutes || entry.planMinutes)}</span>
+        </span>
+        <span className="ts-chip-sub">{compactTime(entry.plan)}{entry.kind === 'other_login' ? ' · др. логин' : ' · план = факт'}</span>
       </button>
     )
   }
   if (entry.kind === 'plan_only') {
     const emp = entry.planEmp
+    const work = entry.plan?.status === 'work' || entry.plan?.status === 'approved'
     return (
       <button type="button" className="ts-chip ts-chip-plan ts-chip-planonly" onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
-        <span className="ts-chip-tag">План</span>
-        <b>{emp ? employeeFirstName(emp) : '—'}</b>
-        <span className="ts-chip-tm">{compactTime(entry.plan)}</span>
-      </button>
-    )
-  }
-  if (entry.kind === 'unknown') {
-    const emp = entry.factEmp
-    return (
-      <button type="button" className="ts-chip ts-chip-fact ts-chip-unknown" disabled title={emp?.name ?? ''}>
-        <span className="ts-chip-tag">Факт</span>
-        <b>{emp ? employeeFirstName(emp) : 'Сотрудник не определён'}</b>
-        <span className="ts-chip-tm">{factTime(entry)}</span>
+        <span className="ts-chip-main">
+          <span className="ts-chip-dot ts-dot-plan" />
+          <b className="ts-chip-name">{emp ? employeeFirstName(emp) : '—'}</b>
+          <span className="ts-chip-hours">{hoursText(entry.planMinutes)}</span>
+        </span>
+        <span className="ts-chip-sub">План · {work ? compactTime(entry.plan) : compactTime(entry.plan)} · факта нет</span>
       </button>
     )
   }
   const emp = entry.factEmp
+  const manual = factManual(entry)
   return (
-    <button type="button" className="ts-chip ts-chip-fact" onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
-      <span className="ts-chip-tag">Факт</span>
-      <b>{emp ? employeeFirstName(emp) : '—'}</b>
-      <span className="ts-chip-tm">{factTime(entry)}</span>
+    <button type="button" className={`ts-chip ts-chip-fact ${entry.kind === 'unknown' ? 'ts-chip-unknown' : ''}`} disabled={entry.kind === 'unknown'} onClick={(e) => { e.stopPropagation(); if (emp) onSelectCell(emp.id, day) }} title={emp?.name ?? ''}>
+      <span className="ts-chip-main">
+        <span className="ts-chip-dot ts-dot-fact" />
+        <b className="ts-chip-name">{emp ? employeeFirstName(emp) : (entry.facts[0]?.employeeName || 'Сотрудник не определён')}</b>
+        <span className="ts-chip-hours">{hoursText(entry.factMinutes)}</span>
+      </span>
+      <span className="ts-chip-sub">Факт{manual ? ' · ручной' : ''} · вне графика</span>
     </button>
   )
 }
@@ -102,7 +109,7 @@ function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
 export default function TimesheetCalendar({
   ts, month, locked, lockedDays = [], selected, onlyDiff, onSelectCell, onOpenDay, onDragMove, onApproveReplacement,
 }: {
-  ts: import('./types').TSResp; month: string; locked: boolean; lockedDays?: string[];
+  ts: TSResp; month: string; locked: boolean; lockedDays?: string[];
   selected: { staffId: number; day: string } | null; onlyDiff: boolean;
   onSelectCell: (staffId: number, day: string) => void;
   onOpenDay: (day: string) => void;
@@ -137,10 +144,9 @@ export default function TimesheetCalendar({
             <div key={day} className="ts-agenda-day" onClick={() => onOpenDay(day)} role="button" tabIndex={0}>
               <div className="ts-agenda-date"><b>{cell.day}</b><span>{DAY_NAMES[cell.dow]}</span><span className="ts-agenda-more">Открыть день</span></div>
               <div className="ts-agenda-list">
-                {entries.slice(0, 4).map((entry) => (
+                {entries.map((entry) => (
                   <EntryChip key={entry.key} entry={entry} day={day} onSelectCell={onSelectCell} onApproveReplacement={onApproveReplacement} />
                 ))}
-                {entries.length > 4 && <div className="ts-agenda-more">+ Ещё {entries.length - 4}</div>}
                 {!entries.length && <div className="ts-agenda-empty">{dayLocked ? 'День закрыт' : 'Нет смен'}</div>}
               </div>
             </div>
@@ -154,7 +160,8 @@ export default function TimesheetCalendar({
       <div className="ts-callegend">
         <span><i className="ts-legend-dot ts-dot-plan" /> План</span>
         <span><i className="ts-legend-dot ts-dot-fact" /> Факт</span>
-        <span><i className="ts-legend-dot ts-dot-warn" /> Нужно утвердить</span>
+        <span><i className="ts-legend-dot ts-dot-warn" /> Замена (утвердить)</span>
+        <span><i className="ts-legend-dot ts-dot-other" /> Др. логин</span>
       </div>
       <div className="ts-cal">
         <div className="ts-cal-head">{DAY_NAMES.map((d) => <div key={d}>{d}</div>)}</div>
@@ -165,9 +172,9 @@ export default function TimesheetCalendar({
             const isToday = day === todayKey
             const dow = cell.dow
             const entries = entriesFor(day)
-            const visible = entries.slice(0, 3)
-            const hidden = entries.length - visible.length
             const dayLocked = locked || lockedDays.includes(day)
+            const planTotal = entries.reduce((s, e) => s + (e.planMinutes ?? 0), 0)
+            const factTotal = entries.reduce((s, e) => s + (e.factMinutes ?? 0), 0)
             return (
               <div
                 key={day}
@@ -186,15 +193,15 @@ export default function TimesheetCalendar({
               >
                 <div className="ts-daynum">
                   <span>{Number(day.slice(8, 10))}</span>
-                  <button className="ts-add" type="button" title="Открыть день и добавить смену" aria-label={`Добавить смену ${day}`} onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>+</button>
+                  <button className="ts-add" type="button" title="Открыть день и добавить смену" aria-label={`Открыть день ${day}`} onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>+</button>
                 </div>
                 <div className="ts-daychips">
-                  {visible.map((entry) => (
+                  {entries.map((entry) => (
                     <EntryChip key={entry.key} entry={entry} day={day} onSelectCell={onSelectCell} onApproveReplacement={onApproveReplacement} />
                   ))}
-                  {hidden > 0 && <button type="button" className="ts-day-more" onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>+ Ещё {hidden}</button>}
                   {entries.length === 0 && !onlyDiff && <button type="button" className="ts-day-empty" onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>Нет смен</button>}
                 </div>
+                {(planTotal > 0 || factTotal > 0) && <div className="ts-daytotal">План {hoursText(planTotal)} · Факт {hoursText(factTotal)}</div>}
               </div>
             )
           })}

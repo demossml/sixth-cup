@@ -281,19 +281,23 @@ function applyOverrides(
   const bySession = new Map<string, OverrideRow>()
   const bySalesDay = new Map<string, OverrideRow>()
   const manualByDay = new Map<string, OverrideRow>()
+  const manualFactByEmp = new Map<string, OverrideRow>()
   for (const o of overrides) {
     if (o.source_kind === 'cash_shift' && o.source_ref) bySession.set(o.source_ref, o)
     else if (o.source_kind === 'sales_docs' && o.source_ref) bySession.set(`sales:${o.source_ref}`, o)
     else if (o.source_kind === 'sales_docs' && !o.source_ref) bySalesDay.set(o.business_day, o)
+    else if (o.source_kind === 'manual_fact') manualFactByEmp.set(`${o.business_day}|${o.effective_employee_uuid ?? ''}`, o)
     else if (o.source_kind === 'manual' || o.source_kind === 'hours') manualByDay.set(o.business_day, o)
   }
-  const manual = [...manualByDay.values()]
+  const manual = [...manualByDay.values(), ...manualFactByEmp.values()]
   const manualDays = new Set(manualByDay.keys())
+  const manualFactKeys = new Set(manualFactByEmp.keys())
   const out: RawActual[] = []
   const handledSession = new Set<string>()
   const handledSalesDay = new Set<string>()
   for (const r of raw) {
     if (manualDays.has(r.day)) continue
+    if (manualFactKeys.has(`${r.day}|${r.employeeUuid ?? ''}`)) continue
     if (r.sourceKind === 'cash_shift' && r.sourceRef && bySession.has(r.sourceRef)) {
       if (handledSession.has(r.sourceRef)) continue
       handledSession.add(r.sourceRef)
@@ -344,7 +348,7 @@ function applyOverrides(
     out.push({
       storeUuid, day: o.business_day, employeeUuid: o.effective_employee_uuid,
       employeeName: employeeName(db, o.effective_employee_uuid, o.effective_employee_name),
-      sourceKind: 'manual', sourceRef: null, startedAt: started, endedAt: ended, minutes,
+      sourceKind: o.source_kind === 'manual_fact' ? 'manual_fact' : 'manual', sourceRef: null, startedAt: started, endedAt: ended, minutes,
       payrollInclude: o.payroll_include !== 0, overrideId: o.id,
       rawEmployeeUuid: o.original_employee_uuid, rawEmployeeName: null,
       overrideReason: o.reason, corrected: true,
@@ -740,7 +744,12 @@ export function saveOverride(
     throw bad(`sourceRef required for ${sourceKind}`, 400)
   }
   const tx = db.transaction(() => {
-    if (sourceKind === 'manual' || sourceKind === 'hours') {
+    if (sourceKind === 'manual_fact') {
+      try {
+        db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND COALESCE(effective_employee_uuid,'')=? AND source_kind='manual_fact' AND status='active'`)
+          .run(now, input.storeUuid, input.day, uuid ?? '')
+      } catch { /* */ }
+    } else if (sourceKind === 'manual' || sourceKind === 'hours') {
       try {
         db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND source_kind IN ('manual','hours') AND status='active'`)
           .run(now, input.storeUuid, input.day)

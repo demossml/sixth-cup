@@ -365,10 +365,26 @@ export default function Timesheet() {
     if (!storeUuid || !canWrite || !entry.plan || !entry.planEmp) return
     const mins = entry.facts.reduce((sum, a) => sum + (Number(a.minutes) || 0), 0)
     await replaceActual({
-      staffId: entry.planEmp.id, day: entry.plan.day, effectiveStaffId: entry.planEmp.id,
+      staffId: entry.factEmp && entry.factEmp.id > 0 ? entry.factEmp.id : entry.planEmp.id, day: entry.plan.day, effectiveStaffId: entry.planEmp.id,
       minutesOverride: mins > 0 ? mins : null,
       reason: 'Работал не под своим паролем', reasonCode: 'worked_under_other_login',
     })
+  }
+  const addManualFact = async (staffId: number, day: string, start: string, end: string, reason: string): Promise<boolean> => {
+    if (!storeUuid || !canWrite) return false
+    const parse = (v: string) => { const m = /^(\d{2}):(\d{2})$/.exec(v); return m ? Number(m[1]) * 60 + Number(m[2]) : null }
+    const a = parse(start), b = parse(end)
+    if (a == null || b == null || b <= a) { push('Укажите корректное время начала и конца', 'bad'); return false }
+    setBusy('manual-fact')
+    try {
+      await api('/timesheet/actual/override', {
+        method: 'POST',
+        body: { storeUuid, day, sourceKind: 'manual_fact', effectiveStaffId: staffId, minutesOverride: b - a, reason: reason.trim() || 'Ручной факт', payrollInclude: true },
+      })
+      push('Ручной факт добавлен')
+      reloadAll(true)
+      return true
+    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка добавления факта', 'bad'); return false } finally { setBusy('') }
   }
   const pStatusLabel = (st: string) => st === 'posted' ? 'Проведён' : st === 'closed' ? 'Закрыт' : st === 'reopened' ? 'Открыт' : 'Черновик'
   const pTone = (st: string) => st === 'posted' ? 'ok' as const : st === 'closed' ? 'warn' as const : 'brand' as const
@@ -508,7 +524,7 @@ export default function Timesheet() {
           onSelectShift={(staffId, day) => { setDayPanelDay(null); setSelected({ staffId, day }); setDrawerOpen(true) }}
           onAddShift={addShift}
           onDayOverride={() => setDayOpen(true)}
-          onClearDay={() => void deleteDay()} onApproveReplacement={(entry) => approveReplacement(entry)} onOtherLogin={(entry) => markOtherLogin(entry)}
+          onClearDay={() => void deleteDay()} onApproveReplacement={(entry) => approveReplacement(entry)} onOtherLogin={(entry) => markOtherLogin(entry)} onAddManualFact={addManualFact} onRevertOverride={revertOverride}
         />
       )}
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(true); push('Период закрыт') }} />}

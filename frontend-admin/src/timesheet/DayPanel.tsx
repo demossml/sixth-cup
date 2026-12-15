@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, TSResp } from './types'
 import { employeeFirstName, templateHoursForDay } from './types'
+import { hoursText } from './dayEntries'
 import { resolveDayEntries, type DayEntry } from './dayEntries'
 
 export default function DayPanel({
   open, day, ts, locked, canDelete = true, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
-  onApproveReplacement, onOtherLogin,
+  onApproveReplacement, onOtherLogin, onAddManualFact, onRevertOverride,
 }: {
   open: boolean
   day: string
@@ -21,6 +22,8 @@ export default function DayPanel({
   onClearDay: () => void
   onApproveReplacement?: (entry: DayEntry) => void | Promise<void>
   onOtherLogin?: (entry: DayEntry) => void | Promise<void>
+  onAddManualFact?: (staffId: number, day: string, start: string, end: string, reason: string) => Promise<boolean>
+  onRevertOverride?: (id: number) => void | Promise<void>
 }) {
   const tpl = ts?.templateStatus?.template ?? null
   const defaults = useMemo(() => templateHoursForDay(tpl, day || ''), [tpl, day])
@@ -29,9 +32,15 @@ export default function DayPanel({
   const [start, setStart] = useState(defaults.start)
   const [end, setEnd] = useState(defaults.end)
   const [adding, setAdding] = useState(false)
+  const [factStaffId, setFactStaffId] = useState(0)
+  const [factStart, setFactStart] = useState(defaults.start)
+  const [factEnd, setFactEnd] = useState(defaults.end)
+  const [factReason, setFactReason] = useState('')
+  const [addingFact, setAddingFact] = useState(false)
   useEffect(() => {
     if (!open) return
     setStaffId(0); setQuery(''); setStart(defaults.start); setEnd(defaults.end); setAdding(false)
+    setFactStaffId(0); setFactStart(defaults.start); setFactEnd(defaults.end); setFactReason(''); setAddingFact(false)
   }, [open, day, defaults.start, defaults.end])
   const employees = useMemo(() => {
     const list = ts?.employees ?? []
@@ -47,6 +56,14 @@ export default function DayPanel({
       const ok = await onAddShift(staffId, day, start, end)
       if (ok) { setStaffId(0); setQuery('') }
     } finally { setAdding(false) }
+  }
+  const addFact = async () => {
+    if (!factStaffId || !day || !onAddManualFact) return
+    setAddingFact(true)
+    try {
+      const ok = await onAddManualFact(factStaffId, day, factStart, factEnd, factReason)
+      if (ok) { setFactStaffId(0); setFactReason('') }
+    } finally { setAddingFact(false) }
   }
 
   return (
@@ -74,11 +91,11 @@ export default function DayPanel({
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="ts-chip-badge ts-badge-plan">План</span>
                       <button type="button" className="ts-linkbtn" disabled={!planEmp} onClick={() => { if (planEmp) { onSelectShift(planEmp.id, day); onClose() } }}>
-                        <b>{planName}</b> · {entry.plan ? `${entry.plan.start ?? ''}-${entry.plan.end ?? ''}` : '—'}
+                        <b>{planName}</b> · {entry.plan ? `${entry.plan.start ?? ''}-${entry.plan.end ?? ''}` : '—'} · {hoursText(entry.planMinutes)}
                       </button>
                       <span style={{ color: '#98a0ac' }}>→</span>
                       <span className="ts-chip-badge ts-badge-fact">Факт</span>
-                      <b>{factName}</b>
+                      <b>{factName}</b> · {hoursText(entry.factMinutes)}
                     </div>
                     <div style={{ fontSize: 11, color: '#667085' }}>Зарплата начисляется: <b>{salaryName}</b></div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -95,7 +112,7 @@ export default function DayPanel({
                   <button key={entry.key} type="button" disabled={!planEmp} onClick={() => { if (planEmp) { onSelectShift(planEmp.id, day); onClose() } }} className="ts-day-entry ts-entry-matched">
                     <span className="ts-chip-dot ts-dot-plan" />
                     <b>{planName}</b>
-                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''}</span>
+                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''} · {hoursText(entry.factMinutes || entry.planMinutes)}</span>
                     <span className="ts-chip-badge ts-badge-matched">{entry.kind === 'other_login' ? 'под другим логином' : 'План = Факт'}</span>
                     <span style={{ marginLeft: 'auto', fontSize: 11, color: '#667085' }}>Зарплата: {salaryName}</span>
                   </button>
@@ -107,20 +124,27 @@ export default function DayPanel({
                     <span className="ts-chip-dot ts-dot-plan" />
                     <span className="ts-chip-badge ts-badge-plan">План</span>
                     <b>{planName}</b>
-                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''}</span>
+                    <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''} · {hoursText(entry.planMinutes)}</span>
                     <span style={{ marginLeft: 'auto', fontSize: 11, color: '#b7791f' }}>факта нет</span>
                   </button>
                 )
               }
               const emp = factEmp
+              const manual = entry.facts.some((a) => a.sourceKind === 'manual' || a.sourceKind === 'hours' || a.sourceKind === 'manual_fact')
+              const overrideId = entry.facts.find((a) => a.overrideId)?.overrideId ?? null
               return (
-                <button key={entry.key} type="button" disabled={!emp || entry.unknown} onClick={() => { if (emp) { onSelectShift(emp.id, day); onClose() } }} className="ts-day-entry ts-entry-fact">
-                  <span className="ts-chip-dot ts-dot-fact" />
-                  <span className="ts-chip-badge ts-badge-fact">Факт</span>
-                  <b>{employeeFirstName(emp)}</b>
-                  <span style={{ color: '#667085', fontSize: 12 }}>{entry.facts[0]?.minutes ? `${Math.round(entry.facts[0].minutes / 6) / 10} ч` : ''}</span>
-                  <span style={{ marginLeft: 'auto', fontSize: 11, color: '#667085' }}>вне графика · зарплата: {salaryName}</span>
-                </button>
+                <div key={entry.key} className="ts-day-entry ts-entry-fact">
+                  <button type="button" disabled={!emp || entry.unknown} className="ts-linkbtn" style={{ display: 'flex', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }} onClick={() => { if (emp) { onSelectShift(emp.id, day); onClose() } }}>
+                    <span className="ts-chip-dot ts-dot-fact" />
+                    <span className="ts-chip-badge ts-badge-fact">Факт{manual ? ' · ручной' : ''}</span>
+                    <b>{employeeFirstName(emp)}</b>
+                    <span style={{ color: '#667085', fontSize: 12 }}>{hoursText(entry.factMinutes)}</span>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#667085' }}>{entry.unknown ? 'не определён' : 'вне графика'} · зарплата: {salaryName}</span>
+                  </button>
+                  {manual && overrideId && onRevertOverride && (
+                    <Button size="sm" variant="ghost" disabled={locked} onClick={() => void onRevertOverride(overrideId)}>Удалить факт</Button>
+                  )}
+                </div>
               )
             })}
             {!entries.length && <div style={{ fontSize: 12, color: '#667085' }}>Смен на этот день пока нет.</div>}
@@ -142,6 +166,26 @@ export default function DayPanel({
               <Button disabled={locked || !staffId || adding} loading={adding} onClick={() => void add()}>Добавить сотрудника</Button>
             </div>
           </div>
+          {onAddManualFact && (
+            <div style={{ borderTop: '1px solid #e3e5ea', paddingTop: 12 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Добавить факт (ручной)</div>
+              <div style={{ fontSize: 11, color: '#667085', marginBottom: 6 }}>Для сотрудника без кассы. Факт попадёт в зарплату и останется отдельно от кассового факта и плана.</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Field label="Сотрудник из Эвотора">
+                  <Select value={factStaffId || ''} disabled={locked} onChange={(e) => setFactStaffId(Number(e.target.value))}>
+                    <option value="">— выберите сотрудника —</option>
+                    {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)} · {e.name}</option>)}
+                  </Select>
+                </Field>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <Field label="Начало"><Input type="time" value={factStart} onChange={(e) => setFactStart(e.target.value)} disabled={locked} /></Field>
+                  <Field label="Конец"><Input type="time" value={factEnd} onChange={(e) => setFactEnd(e.target.value)} disabled={locked} /></Field>
+                </div>
+                <Field label="Комментарий"><Input value={factReason} onChange={(e) => setFactReason(e.target.value)} placeholder="Например: работал без кассы" disabled={locked} /></Field>
+                <Button disabled={locked || !factStaffId || addingFact} loading={addingFact} onClick={() => void addFact()}>Добавить факт</Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Drawer>

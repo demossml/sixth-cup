@@ -214,7 +214,7 @@ export const staffTimesheetAdminRoutes = new Hono()
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80),
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      sourceKind: z.enum(['cash_shift', 'sales_docs', 'manual', 'hours']).default('manual'),
+      sourceKind: z.enum(['cash_shift', 'sales_docs', 'manual', 'hours', 'manual_fact']).default('manual'),
       sourceRef: z.string().max(160).nullable().optional(),
       effectiveStaffId: z.number().int().nullable().optional(),
       effectiveEmployeeUuid: z.string().max(120).nullable().optional(),

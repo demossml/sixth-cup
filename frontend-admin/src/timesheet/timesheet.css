@@ -121,3 +121,21 @@ table.ts-grid td.cell.weekend { background: #fafbfc; }
 .ts-cellfact { color: var(--ts-fact); }
 .ts-agenda-day { cursor: pointer; }
 .ts-agenda-day .ts-entry-repl { width: 100%; }
+
+/* Readable calendar cells: full names, hours, all entries visible */
+.ts-cal { min-width: 1330px; }
+.ts-cal-head, .ts-cal-grid { grid-template-columns: repeat(7, minmax(190px, 1fr)); }
+.ts-day { min-height: 150px; overflow: visible; }
+.ts-daychips { display: flex; flex-direction: column; gap: 4px; }
+.ts-chip { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; padding: 4px 6px; box-sizing: border-box; }
+.ts-chip-main { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ts-chip b.ts-chip-name { flex: 1 1 auto; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.15; }
+.ts-chip-hours { flex: none; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 10px; }
+.ts-chip-sub { font-size: 10px; line-height: 1.15; opacity: .8; white-space: normal; overflow-wrap: anywhere; }
+.ts-chip-plan .ts-chip-sub, .ts-chip-fact .ts-chip-sub { color: inherit; }
+.ts-chip-matched .ts-chip-sub { color: #145a3c; }
+.ts-dot-other { background: #7c5cff; }
+.ts-daytotal { margin-top: auto; padding-top: 2px; font-size: 10px; color: #667085; text-align: right; white-space: nowrap; }
+.ts-day .ts-entry-repl { width: 100%; box-sizing: border-box; }
+.ts-day .ts-entry-repl .ts-chip { width: 100%; }
+.ts-agenda .ts-chip { margin-bottom: 3px; }

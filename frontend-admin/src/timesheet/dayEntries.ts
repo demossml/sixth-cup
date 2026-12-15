@@ -10,6 +10,8 @@ export type DayEntry = {
   planEmp?: Employee
   factEmp?: Employee
   facts: Actual[]
+  planMinutes?: number
+  factMinutes?: number
   salaryEmp?: Employee
   approvalStatus?: 'pending' | 'approved'
   unknown?: boolean
@@ -43,6 +45,25 @@ function hashKey(s: string): number {
   return Math.abs(h) || 1
 }
 
+function parseHM(v: string | null | undefined): number | null {
+  if (!v) return null
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim())
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+export function planMinutesOf(plan: Plan | undefined): number {
+  if (!plan || !(plan.status === 'work' || plan.status === 'approved')) return 0
+  const a = parseHM(plan.start), b = parseHM(plan.end)
+  return a != null && b != null && b > a ? b - a : 0
+}
+export function factMinutesOf(facts: Actual[]): number {
+  return facts.reduce((sum, a) => sum + Math.max(0, Number(a.minutes) || 0), 0)
+}
+export function hoursText(minutes: number | null | undefined): string {
+  const m = Math.max(0, Math.round(Number(minutes) || 0))
+  if (!m) return '0 ч'
+  const h = m / 60
+  return Number.isInteger(h) ? `${h} ч` : `${h.toFixed(1).replace('.', ',')} ч`
+}
 export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
   const approvals = ts.replacementApprovals ?? []
   const planned = ts.planned.filter((p) => p.day === day)
@@ -54,7 +75,7 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
     const facts = planEmp ? actualsForCell(ts, planEmp.id, day) : []
     for (const f of facts) claimed.add(actualKey(f))
     if (!facts.length) {
-      out.push({ key: `plan:${p.staffId}:${day}`, kind: 'plan_only', plan: p, planEmp, facts: [] })
+      out.push({ key: `plan:${p.staffId}:${day}`, kind: 'plan_only', plan: p, planEmp, facts: [], planMinutes: planMinutesOf(p), factMinutes: 0 })
       continue
     }
     const factEmp = facts.map((f) => employeeForActual(ts, f)).find(Boolean)
@@ -65,6 +86,7 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
         key: `match:${p.staffId}:${day}`,
         kind: rawDifferent ? 'other_login' : 'matched',
         plan: p, planEmp, factEmp: factEmp ?? planEmp, facts,
+        planMinutes: planMinutesOf(p), factMinutes: factMinutesOf(facts),
         salaryEmp: planEmp ?? factEmp ?? factEmp,
       })
       continue
@@ -75,6 +97,7 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
       key: `repl:${p.staffId}:${factIdentity}:${day}`,
       kind: 'replacement',
       plan: p, planEmp, factEmp: factEmp ?? undefined, facts,
+      planMinutes: planMinutesOf(p), factMinutes: factMinutesOf(facts),
       salaryEmp: factEmp ?? planEmp,
       approvalStatus: approval?.status === 'approved' ? 'approved' : 'pending',
     })
@@ -97,7 +120,7 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
     out.push({
       key: `fact:${g.emp ? g.emp.id : g.uuid || g.name}:${day}`,
       kind: g.emp ? 'fact_only' : 'unknown',
-      factEmp: emp, salaryEmp: emp, facts: g.facts, unknown: !g.emp,
+      factEmp: emp, salaryEmp: emp, facts: g.facts, planMinutes: 0, factMinutes: factMinutesOf(g.facts), unknown: !g.emp,
     })
   }
   return out.sort((a, b) => String(a.plan?.start ?? '99').localeCompare(String(b.plan?.start ?? '99')) || employeeFirstName(a.planEmp ?? a.factEmp).localeCompare(employeeFirstName(b.planEmp ?? b.factEmp)))
