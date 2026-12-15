@@ -19,6 +19,7 @@ import { ensurePeriodRow, periodBoundsFor, periodKindFromPayroll } from './times
 import {
   closePeriod, getPeriodById, listPeriods, periodExport, periodHistory, postPeriod, preflightPeriod, reopenPeriod,
 } from './timesheetPeriods'
+import { getHistoryJob, listHistoryJobs, runHistoryJob, startTimesheetHistoryJob } from './timesheetHistory'
 
 function roleOf(c: unknown): string {
   return ((c as { get?: (k: string) => string }).get?.('adminRole') || 'owner')
@@ -473,3 +474,32 @@ export const staffTimesheetAdminRoutes = new Hono()
       const p = c.req.valid('json')
       return c.json(cancelDeduction(db, Number(c.req.param('id')), { ...p, by: roleOf(c) }))
     })
+  .post('/timesheet/history/refresh',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80).nullable().optional(),
+      all: z.boolean().optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    })),
+    (c) => {
+      const p = c.req.valid('json')
+      const job = startTimesheetHistoryJob(db, {
+        storeUuid: p.storeUuid ?? null, all: p.all === true, from: p.from ?? null, to: p.to ?? null, actor: roleOf(c),
+      })
+      void runHistoryJob(db, job.id).catch(() => {
+        try {
+          db.prepare(`UPDATE timesheet_history_jobs SET status='failed', error_text=?, finished_at=?, updated_at=? WHERE id=?`)
+            .run('history job failed', Date.now(), Date.now(), job.id)
+        } catch { /* ignore */ }
+      })
+      return c.json({ ok: true, job })
+    })
+  .get('/timesheet/history/jobs', (c) => {
+    const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || 20)))
+    return c.json({ ok: true, jobs: listHistoryJobs(db, limit) })
+  })
+  .get('/timesheet/history/jobs/:id', (c) => {
+    const job = getHistoryJob(db, Number(c.req.param('id')))
+    if (!job) throw bad('history job not found', 404)
+    return c.json({ ok: true, job })
+  })

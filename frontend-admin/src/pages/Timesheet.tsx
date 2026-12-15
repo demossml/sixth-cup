@@ -10,6 +10,7 @@ import PeriodCloseDialog from '../timesheet/PeriodCloseDialog'
 import ReopenDialog from '../timesheet/ReopenDialog'
 import PeriodHistory from '../timesheet/PeriodHistory'
 import TemplateEditor from '../timesheet/TemplateEditor'
+import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
 import { matchTone } from '../timesheet/types'
@@ -37,6 +38,7 @@ export default function Timesheet() {
   const [reopenOpen, setReopenOpen] = useState(false)
   const [historyId, setHistoryId] = useState<number | null>(null)
   const [tplOpen, setTplOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   useEffect(() => { if (!storeUuid && storeList.length) setStoreUuid(storeList[0].uuid) }, [storeList, storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_store', storeUuid) } catch { /* */ } }, [storeUuid])
@@ -224,6 +226,7 @@ export default function Timesheet() {
           {!locked && ts.data && (
             <div className="ts-toolbar" style={{ marginBottom: 10 }}>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => setTplOpen(true)}>Шаблон недели</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Обновить историю из Эвотора</Button>
               <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canWrite && <Button size="sm" variant="secondary" onClick={() => void copyPrev()} loading={busy === 'copy'}>Копировать прошлый месяц</Button>}
               {canWrite && <Button size="sm" variant="secondary" onClick={() => void publish()}>Опубликовать для кассы</Button>}
@@ -239,6 +242,7 @@ export default function Timesheet() {
               {isMonthClosed && <Button size="sm" variant="secondary" onClick={() => exportPeriod('xlsx')}>XLSX</Button>}
               {isMonthClosed && <Button size="sm" variant="secondary" onClick={() => exportPeriod('t13')}>Т-13</Button>}
               {isMonthPosted && <Button size="sm" variant="secondary" onClick={() => exportPeriod('xlsx')}>Экспорт snapshot</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setHistoryOpen(true)}>Обновить историю из Эвотора</Button>
               <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Настройки табеля</Button>
               {canReopenThis && <Button size="sm" variant="danger" onClick={() => setReopenOpen(true)}>Открыть для исправления…</Button>}
               {period && <Button size="sm" variant="secondary" onClick={() => setHistoryId(period.id)}>История</Button>}
@@ -296,6 +300,7 @@ export default function Timesheet() {
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       <ReopenDialog open={reopenOpen} periodId={period?.id ?? null} periodKey={period?.key ?? month} posted={isMonthPosted} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
+      <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(); push('История из Эвотора загружена') }} />
       {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll() }} />}
     </section>
   )

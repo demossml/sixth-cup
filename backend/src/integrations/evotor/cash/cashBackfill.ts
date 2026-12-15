@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { log, shortId } from '../../../lib/logBuffer'
 import { ingestCashDocument } from './cashIngest'
+import { ingestSalesDocument } from '../../../modules/admin/analyticsV2/ingest'
 
 type Doc = Record<string, unknown>
 type CashClient = {
@@ -31,7 +32,7 @@ export async function backfillCashDocuments(
   from: string,
   to: string,
   client: CashClient,
-  opts: { actor?: string; now?: number } = {},
+  opts: { actor?: string; now?: number; includeSales?: boolean } = {},
 ): Promise<{ ok: boolean; runId: number; seen: number; ingested: number; errors: number; reason?: string }> {
   const startedAt = opts.now ?? Date.now()
   const run = db.prepare(`
@@ -53,6 +54,9 @@ export async function backfillCashDocuments(
           const r = ingestCashDocument(db, storeUuid, doc, { now: opts.now ?? Date.now(), source: 'backfill' })
           if (r.ok) ingested++
           else if (r.reason !== 'unsupported_or_invalid_document') errors++
+          if (opts.includeSales && (doc.type === 'SELL' || doc.type === 'PAYBACK')) {
+            try { ingestSalesDocument(db, storeUuid, doc, { now: opts.now }) } catch { /* analytics/sales must not fail cash backfill */ }
+          }
         } catch (e) {
           errors++
           log.warn('cash backfill doc failed', {
