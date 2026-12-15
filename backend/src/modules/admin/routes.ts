@@ -4,6 +4,7 @@ import { adminStockItemCard } from './stockItemCard'
 import { adminCostRecalc } from './costRecalc'
 import { adminConsole } from './console'
 import { staffAdminRoutes } from '../staff/adminRoutes'
+import { staffTimesheetAdminRoutes } from '../staff/timesheetAdminRoutes'
 import { appUsersAdmin } from '../staff/appUsersAdmin'
 import { auditMiddleware } from './audit'
 import { enqueueProductSync } from './enqueue'
@@ -3417,3 +3418,4 @@ adminRoutes.route('/', adminMenuLayouts)
 adminRoutes.route('/', adminMenuAssets)
 adminRoutes.route('/', staffAdminRoutes)
 adminRoutes.route('/', appUsersAdmin)
+adminRoutes.route('/', staffTimesheetAdminRoutes)

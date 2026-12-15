@@ -19,6 +19,7 @@ const MOUNTS: [string, string][] = [
   ['backend/src/modules/devices/routes.ts', '/api/devices'],
   ['backend/src/modules/staff/deviceRoutes.ts', '/api/devices'],
   ['backend/src/modules/staff/adminRoutes.ts', '/api/admin'],
+  ['backend/src/modules/staff/timesheetAdminRoutes.ts', '/api/admin'],
   ['backend/src/modules/staff/appUsersAdmin.ts', '/api/admin'],
   ['backend/src/modules/kitchen/deviceRoutes.ts', '/api/devices'],
   ['backend/src/modules/kitchen/staffRoutes.ts', '/api/staff'],

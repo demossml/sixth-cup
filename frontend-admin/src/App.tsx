@@ -22,6 +22,8 @@ const BusinessEvents = lazy(() => import('./pages/BusinessEvents'))
 const Assistant = lazy(() => import('./pages/Assistant'))
 const System = lazy(() => import('./pages/System'))
 const Staff = lazy(() => import('./pages/Staff'))
+const Timesheet = lazy(() => import('./pages/Timesheet'))
+const Payroll = lazy(() => import('./pages/Payroll'))
 const AppUsers = lazy(() => import('./pages/AppUsers'))
 const Stock = lazy(() => import('./pages/Stock'))
 const Cost = lazy(() => import('./pages/Cost'))
@@ -220,6 +222,8 @@ export default function App() {
             <Route path="system" element={<System />} />
             <Route path="help" element={<Help />} />
             <Route path="staff" element={<Staff />} />
+            <Route path="timesheet" element={<Timesheet />} />
+            <Route path="payroll" element={<Payroll />} />
             <Route path="app-users" element={<AppUsers />} />
             <Route path="stock" element={<Stock />} />
             <Route path="cost" element={<Cost />} />

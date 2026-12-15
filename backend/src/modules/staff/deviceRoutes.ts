@@ -8,6 +8,7 @@ import {
   dayKey, deviceUuidFrom, hourlySales, listStaff, localTimeParts, monthPrefix,
   evotorUserIdFromReq, salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
 } from './service'
+import { buildTimesheet } from './timesheet'
 
 function parseJsonArr(s: string | null | undefined): unknown[] {
   try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -66,14 +67,32 @@ export const staffDeviceRoutes = new Hono()
   .get('/shift/team', (c) => {
     const storeUuid = storeUuidFrom(c)
     const storeId = storeIdForUuid(storeUuid)
-    const members = listStaff(storeUuid, storeId).map((s) => ({
-      id: String(s.id),
-      name: s.name,
-      role: s.role,
-      status: 'on_shift' as const,
-      receiptsCount: null as number | null,
-      revenueKopecks: null as number | null,
-    }))
+    let members: Array<{ id: string; name: string; role: string; status: string; receiptsCount: number | null; revenueKopecks: number | null }> = []
+    if (storeUuid) {
+      try {
+        const tz = timeZoneForStore(storeUuid)
+        const today = dayKey(new Date(), tz)
+        const ts = buildTimesheet(db, { storeUuid, month: today.slice(0, 7) })
+        const empById = new Map(ts.employees.map((e) => [e.id, e]))
+        for (const r of ts.reconciliation.filter((x) => x.day === today && x.staffId != null)) {
+          const actualRows = r.actual
+          const receipts = actualRows.reduce((s, a) => s + (a.receiptsCount ?? 0), 0)
+          const revenue = actualRows.reduce((s, a) => s + (a.revenueKop ?? 0), 0)
+          const status = r.match === 'open_shift' || r.actualMinutes > 0 ? 'on_shift'
+            : r.planStatus === 'work' || r.planStatus === 'approved' ? 'planned' : 'off'
+          members.push({
+            id: String(r.staffId), name: r.employeeName, role: r.staffId != null ? (empById.get(r.staffId)?.role ?? '') : '',
+            status, receiptsCount: receipts || null, revenueKopecks: revenue || null,
+          })
+        }
+      } catch { /* fallback ниже */ }
+    }
+    if (!members.length) {
+      members = listStaff(storeUuid, storeId).map((s) => ({
+        id: String(s.id), name: s.name, role: s.role, status: 'off' as const,
+        receiptsCount: null as number | null, revenueKopecks: null as number | null,
+      }))
+    }
     // Android 4.9.8: people[] + receipts + revenueRub
     const people = members.map((m) => ({
       id: m.id,
@@ -150,14 +169,51 @@ export const staffDeviceRoutes = new Hono()
       if (toQ && d.date > toQ) return false
       return true
     })
+    let enriched: Array<Record<string, unknown>> = daysOut as unknown as Array<Record<string, unknown>>
+    let actualDays: unknown[] = []
+    if (staff && storeUuid) {
+      try {
+        const ts = buildTimesheet(db, { storeUuid, month, staffId: staff.id })
+        const recByDay = new Map(ts.reconciliation.map((r) => [r.day, r]))
+        enriched = daysOut.map((d) => {
+          const rec = recByDay.get(d.date)
+          return {
+            ...d,
+            actual: (rec?.actual ?? []).map((a) => ({
+              employeeUuid: a.employeeUuid, employeeName: a.employeeName,
+              minutes: a.minutes, startedAt: a.startedAt, endedAt: a.endedAt,
+              sourceKind: a.sourceKind, corrected: Boolean(a.corrected), overrideReason: a.overrideReason ?? null,
+            })),
+            actualMinutes: rec?.actualMinutes ?? 0,
+            rawMinutes: rec?.rawMinutes ?? 0,
+            match: rec?.match ?? null,
+            warnings: rec?.warnings ?? [],
+          }
+        })
+        for (const rec of ts.reconciliation) {
+          if (enriched.some((d) => d.date === rec.day)) continue
+          enriched.push({
+            day: Number(rec.day.slice(8, 10)), date: rec.day, status: rec.planStatus ?? '',
+            start: null, end: null, label: null, from: null, to: null, note: null,
+            actual: rec.actual.map((a) => ({ employeeUuid: a.employeeUuid, employeeName: a.employeeName, minutes: a.minutes, startedAt: a.startedAt, endedAt: a.endedAt, sourceKind: a.sourceKind, corrected: Boolean(a.corrected), overrideReason: a.overrideReason ?? null })),
+            actualMinutes: rec.actualMinutes, rawMinutes: rec.rawMinutes, match: rec.match, warnings: rec.warnings,
+          })
+        }
+        actualDays = ts.actual
+        enriched.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      } catch { /* факты могут отсутствовать - план остаётся доступен */ }
+    }
     return c.json({
       ok: true,
       month,
       storeName,
       staffLinked: Boolean(staff),
       employeeName: staff?.name ?? null,
+      readOnly: true,
+      editable: false,
       scheduleStatus,
-      days: daysOut,
+      days: enriched,
+      actual: actualDays,
     })
   })
 
@@ -245,8 +301,10 @@ export const staffDeviceRoutes = new Hono()
       ok: true,
       month,
       status,
-      canEdit: canEditNow,
-      editable: canEditNow,
+      staffLinked: true,
+      canEdit: false,
+      editable: false,
+      readOnly: true,
       limit: rules.limit,
       periodLabel: rules.periodLabel,
       closesLabel: rules.closesLabel,
@@ -258,114 +316,13 @@ export const staffDeviceRoutes = new Hono()
     })
   })
 
-  .put('/timesheet/wishes',
-    evotorIdentity,
-    zValidator('json', z.object({
-      month: z.string().regex(/^\d{4}-\d{2}$/),
-      // APK may send string day numbers or yyyy-MM-dd; admin sends int 1–31
-      days: z.array(z.union([z.number(), z.string()])).max(31),
-    })),
-    (c) => {
-      const body = c.req.valid('json')
-      const month = monthPrefix(body.month)
-      const storeUuid = storeUuidFrom(c)
-      const storeId = storeIdForUuid(storeUuid)
-      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
-      if (!staff) throw bad('Staff not linked to this device', 400)
+  .put('/timesheet/wishes', evotorIdentity, (c) => {
+    throw bad('timesheet_write_disabled', 410)
+  })
 
-      let limit = 3
-      let canEdit = true
-      {
-        const r = wishRuleFor(storeUuid, storeId, month)
-        if (!r) throw bad('Wish rules not configured', 400)
-        limit = r.limitDays
-        canEdit = r.canEdit === 1
-      }
-      if (!canEdit) throw bad('Period closed', 400)
-      const toDayNum = (x: number | string): number => {
-        if (typeof x === 'number') return x
-        const s = String(x).trim()
-        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Number(s.slice(8, 10))
-        return Number(s)
-      }
-      const days = [...new Set(body.days.map(toDayNum))].filter((d) => d >= 1 && d <= 31).sort((a, b) => a - b)
-      if (days.length > limit) throw bad(`Limit is ${limit} days`, 400)
-
-      const now = Date.now()
-      const status = days.length ? 'reviewing' : 'open'
-      db.prepare(`
-        INSERT INTO staff_wishes(staff_id, target_month, status, selected_json, accepted_json, declined_json, updated_at)
-        VALUES(?,?,?,?, '[]','[]',?)
-        ON CONFLICT(staff_id, target_month) DO UPDATE SET
-          status=excluded.status,
-          selected_json=excluded.selected_json,
-          updated_at=excluded.updated_at
-      `).run(staff.id, month, status, JSON.stringify(days), now)
-
-      return c.json({
-        ok: true,
-        month,
-        status,
-        canEdit: false,
-        editable: false,
-        limit,
-        periodLabel: null,
-        closesLabel: null,
-        deadline: null,
-        selected: days,
-        days: days.map(String),
-        accepted: [],
-        declined: [],
-      })
-    })
-
-
-  // Android 4.9.8 uses POST; same body as PUT
-  .post('/timesheet/wishes',
-    evotorIdentity,
-    zValidator('json', z.object({
-      month: z.string().regex(/^\d{4}-\d{2}$/),
-      days: z.array(z.union([z.number(), z.string()])).max(31),
-    })),
-    async (c) => {
-      // Delegate to same logic as PUT by rewriting — inline duplicate is safer for Hono
-      const body = c.req.valid('json')
-      const month = monthPrefix(body.month)
-      const storeUuid = storeUuidFrom(c)
-      const storeId = storeIdForUuid(storeUuid)
-      const staff = staffForDevice(deviceUuidFrom(c), storeUuid, storeId, evotorUserIdFromReq(c))
-      if (!staff) throw bad('Staff not linked to this device', 400)
-      let limit = 3
-      let canEdit = true
-      {
-        const r = wishRuleFor(storeUuid, storeId, month)
-        if (!r) throw bad('Wish rules not configured', 400)
-        limit = r.limitDays
-        canEdit = r.canEdit === 1
-      }
-      if (!canEdit) throw bad('Period closed', 400)
-      const toDayNum = (x: number | string): number => {
-        if (typeof x === 'number') return x
-        const s = String(x).trim()
-        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Number(s.slice(8, 10))
-        return Number(s)
-      }
-      const days = [...new Set(body.days.map(toDayNum))].filter((d) => d >= 1 && d <= 31).sort((a, b) => a - b)
-      if (days.length > limit) throw bad(`Max ${limit} days`, 400)
-      const ts = Date.now()
-      db.prepare(`
-        INSERT INTO staff_wishes(staff_id, target_month, status, selected_json, accepted_json, declined_json, updated_at)
-        VALUES(?, ?, 'open', ?, '[]', '[]', ?)
-        ON CONFLICT(staff_id, target_month) DO UPDATE SET
-          selected_json=excluded.selected_json, status='open', updated_at=excluded.updated_at
-      `).run(staff.id, month, JSON.stringify(days), ts)
-      return c.json({
-        ok: true, month, status: 'open',
-        canEdit: true, editable: true,
-        selected: days, days: days.map(String),
-        accepted: [], declined: [],
-      })
-    })
+  .post('/timesheet/wishes', evotorIdentity, (c) => {
+    throw bad('timesheet_write_disabled', 410)
+  })
 
   .get('/shift/breaks', (c) => {
     const storeUuid = storeUuidFrom(c)
