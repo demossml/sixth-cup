@@ -4,11 +4,12 @@ import type { Employee, Override, Plan, Recon, TSResp } from './types'
 import { MATCH_LABEL, STATUS_LABEL, minuteText } from './types'
 
 export default function ShiftDrawer({
-  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onSaveOverride, onRevertOverride,
+  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onSaveOverride, onRevertOverride,
 }: {
   open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
+  onDeletePlan?: () => Promise<void> | void;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
 }) {
@@ -65,7 +66,10 @@ export default function ShiftDrawer({
             </div>
           )}
           <Field label="Заметка"><Input value={label} onChange={(e) => setLabel(e.target.value)} disabled={locked} placeholder="Комментарий к смене" /></Field>
-          <Button disabled={locked || busy === 'plan'} loading={busy === 'plan'} onClick={() => void onSavePlan({ status, start: status === 'work' ? start : null, end: status === 'work' ? end : null, label: label || null })}>Сохранить план</Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button disabled={locked || busy === 'plan'} loading={busy === 'plan'} onClick={() => void onSavePlan({ status, start: status === 'work' ? start : null, end: status === 'work' ? end : null, label: label || null })}>Сохранить план</Button>
+            {plan && onDeletePlan && <Button variant="danger" disabled={busy === 'plan'} onClick={() => void onDeletePlan()}>Удалить смену</Button>}
+          </div>
 
           <div style={{ borderTop: '1px solid var(--c-line, #e3e5ea)', paddingTop: 12 }}>
             <h3 style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Факт и корректировка</h3>

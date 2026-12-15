@@ -10,7 +10,7 @@ export default function ClearPlanDialog({
   defaultStaffId?: number | null; defaultDay?: string | null
   onClose: () => void; onDone: (message: string) => void
 }) {
-  const [scope, setScope] = useState<'cell' | 'day' | 'employee_month' | 'month'>('cell')
+  const [scope, setScope] = useState<'cell' | 'day' | 'employee_month' | 'month'>(defaultStaffId && defaultDay ? 'cell' : 'month')
   const [staffId, setStaffId] = useState<number>(defaultStaffId ?? employees[0]?.id ?? 0)
   const [day, setDay] = useState(defaultDay || `${month}-01`)
   const [reason, setReason] = useState('')
@@ -20,7 +20,7 @@ export default function ClearPlanDialog({
     if (!open) return
     setStaffId(defaultStaffId ?? employees[0]?.id ?? 0)
     setDay(defaultDay || `${month}-01`)
-    setScope(defaultStaffId && defaultDay ? 'cell' : 'cell')
+    setScope(defaultStaffId && defaultDay ? 'cell' : 'month')
     setReason(''); setErr('')
   }, [open, month, defaultStaffId, defaultDay, employees])
   const submit = async () => {

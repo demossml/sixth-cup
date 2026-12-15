@@ -147,7 +147,7 @@ export default function Timesheet() {
     setBusy('delete')
     try {
       await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: selected.staffId, day: selected.day, reason } })
-      push('План дня удалён'); reloadAll()
+      push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll()
     } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad') } finally { setBusy('') }
   }
 
@@ -408,7 +408,7 @@ export default function Timesheet() {
 
       <ShiftDrawer
         open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
-        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan} onSaveOverride={saveOverride} onRevertOverride={revertOverride}
       />
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       {storeUuid && ts.data && <AddShiftDialog open={assignDay != null} day={assignDay || ''} employees={ts.data.employees} defaultStart={assignDay ? templateHoursFor(assignDay).start : '09:00'} defaultEnd={assignDay ? templateHoursFor(assignDay).end : '18:00'} onClose={() => setAssignDay(null)} onSave={(staffId, start, end) => addShift(staffId, assignDay || '', start, end)} />}
