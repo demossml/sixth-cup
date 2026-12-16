@@ -213,12 +213,12 @@ export function salesLinesFromDocument(
 ): ParsedDocLines {
   const txs = sellInternals.transactions(doc)
   const positions = sellInternals.positionsOf(txs)
-  const alreadyKopecks = sellInternals.docUsesKopecks(positions, moneyScaleForStore(db as never, storeUuid))
+  const scale = moneyScaleForStore(db as never, storeUuid)
   const lines = positions
     .map((tx) => ({
       evotorProductUuid: sellInternals.productUuid(tx),
       qty: sellInternals.qty(tx),
-      sumKopecks: sellInternals.positionSumKopecks(tx, alreadyKopecks),
+      sumKopecks: sellInternals.positionSumKopecks(tx, scale),
       nameSnapshot: sellInternals.positionName(tx),
     }))
     // Позиции без количества — не продажа (нулевая строка/удалённая позиция).

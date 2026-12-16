@@ -124,18 +124,9 @@ function paymentTxList(doc: Obj): Obj[] {
   }).filter((x): x is Obj => !!x)
 }
 
-function moneyFactor(scale: ParseOptions['scale'], txs: Obj[]): number {
-  if (scale === 'kopecks') return 1
-  if (scale === 'rub') return 100
-  for (const tx of txs) {
-    const hasProduct = tx.commodityUuid != null || tx.productUuid != null || tx.product_id != null || tx.productId != null
-    const t = String(tx.type ?? '').toUpperCase()
-    if (t !== 'REGISTER_POSITION' && t !== 'POSITION' && !hasProduct) continue
-    const p = num(tx.price ?? tx.resultPrice ?? tx.result_price) ?? 0
-    if (p >= 1000) return 1
-  }
-  // Cloud v1 documents без позиций обычно в рублях; явный store.money_scale главнее.
-  return 100
+function moneyFactor(scale: ParseOptions['scale']): number {
+  // Масштаб задаётся точкой, а не отдельной позицией чека.
+  return scale === 'kopecks' ? 1 : 100
 }
 
 function kop(value: number | null, factor: number): number {
@@ -187,7 +178,7 @@ export function parseCashDocument(doc: Obj, opts: ParseOptions): ParsedCashOpera
   const deviceUuid = str(doc.deviceUuid ?? doc.deviceId ?? doc.device_id)
 
   const txs = txList(doc)
-  const factor = moneyFactor(opts.scale, txs)
+  const factor = moneyFactor(opts.scale)
 
   if (type === 'OPEN_SESSION' || type === 'CLOSE_SESSION') {
     const openUuid = str(doc.openUserUuid ?? doc.openUserUUID ?? doc.openUserId ?? doc.open_user_uuid ?? doc.open_user_id)

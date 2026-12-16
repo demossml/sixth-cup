@@ -84,8 +84,8 @@ const sell = (docId: string, code: string, sc: Record<string, unknown> = {}) => 
   type: 'SELL',
   closeDate: new Date().toISOString(),
   extras: { sc: { v: 2, c: code, op: undefined, free: 0, cb: 0, ts: 1, ...sc } },
-  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p-redeem-latte', quantity: 1, price: 20000 }],
-  closeSum: '20000',
+  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p-redeem-latte', quantity: 1, price: 200 }],
+  closeSum: '200.00',
 })
 
 const voucherRow = (id: number) =>

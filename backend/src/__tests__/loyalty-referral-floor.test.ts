@@ -4,6 +4,9 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db'
+db.prepare(`INSERT OR REPLACE INTO stores(id,name,address,timezone,money_scale) VALUES(?,?,?,?,?)`).run(93, 'Test', '', 'Europe/Moscow', 'kopecks')
+db.prepare(`INSERT OR REPLACE INTO evotor_stores(store_uuid,name,address,local_store_id,updated_at) VALUES(?,?,?,?,?)`).run('store-loy-floor', 'Test', '', 93, Date.now())
+
 import { handlePayback, handleSell } from '../integrations/evotor/processing/SellHandler'
 
 const STORE = 'store-loy-floor'

@@ -39,14 +39,15 @@ describe('evotor REGISTER_POSITION fields', () => {
     expect(s.documentIdOf({})).toBeNull()
   })
 
-  it('money scale: unit price >= 1000 means the document is already in kopecks', () => {
-    const cloud = [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 2, price: 15000, sum: 30000 }]
-    expect(s.amountKopecks({ closeSum: '30000.00' }, cloud)).toBe(30000)
-    const physical = [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 2, price: 150, sum: 300 }]
-    expect(s.amountKopecks({ closeSum: '300.00' }, physical)).toBe(30000)
-    // no closeSum: fall back to position sums
-    expect(s.amountKopecks({}, cloud)).toBe(30000)
-    expect(s.amountKopecks({}, physical)).toBe(30000)
+  it('money scale: store scale controls rub/kopecks, not a single price >= 1000', () => {
+    const rub = [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 2, price: 150, sum: 300, resultSum: 300 }]
+    expect(s.amountKopecks({ closeSum: '300.00' }, rub, 'rub')).toBe(30000)
+    expect(s.amountKopecks({}, rub, 'rub')).toBe(30000)
+    const highRub = [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 1, price: 2800, sum: 2800, resultSum: 2800 }]
+    expect(s.amountKopecks({ closeSum: '2800.00' }, highRub, 'rub')).toBe(280000)
+    const legacyKopecks = [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 2, price: 15000, sum: 30000, resultSum: 30000 }]
+    expect(s.amountKopecks({ closeSum: '30000.00' }, legacyKopecks, 'kopecks')).toBe(30000)
+    expect(s.amountKopecks({}, legacyKopecks, 'kopecks')).toBe(30000)
   })
 
   it('getSc accepts nested appId and JSON-string sc, rejects v<2', () => {

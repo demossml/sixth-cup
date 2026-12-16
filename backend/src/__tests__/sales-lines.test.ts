@@ -155,10 +155,10 @@ const SELL_DOC = {
   uuid: 'doc-sell-1',
   type: 'SELL',
   closeDate: 1764000000000,
-  // Живая форма облака: цены уже в копейках (unit price ≥ 1000).
+  // Живая V1-форма: цены и суммы в рублях (closeResultSum/resultSum decimal).
   transactions: [
-    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-a', commodityName: 'Латте', quantity: 2, price: 15000, sum: 30000 },
-    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-b', commodityName: 'Флэт уайт', quantity: 1, price: 18000, sum: 18000 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-a', commodityName: 'Латте', quantity: 2, price: 150, sum: 300, resultSum: 300 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'uuid-b', commodityName: 'Флэт уайт', quantity: 1, price: 180, sum: 180, resultSum: 180 },
   ],
 }
 /** Та же форма, но цены в рублях (физическая касса): 150 ₽, а не 15000 коп. */

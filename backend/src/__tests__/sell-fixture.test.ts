@@ -27,9 +27,9 @@ const fixture = () => ({
   type: 'SELL',
   extras: { [APP]: { sc: { v: 2, c: '0012', free: 0, cb: 0, ts: 1 } } },
   transactions: [
-    { type: 'REGISTER_POSITION', commodityUuid: COMMODITY, commodityName: 'Американо', quantity: 2, price: 15000, sum: 30000 },
+    { type: 'REGISTER_POSITION', commodityUuid: COMMODITY, commodityName: 'Американо', quantity: 2, price: 150, sum: 300 },
   ],
-  closeSum: '30000.00',
+  closeSum: '300.00',
 })
 
 async function guest() {

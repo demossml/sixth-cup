@@ -9,6 +9,7 @@ import { bindQueueNumber } from '../../../modules/queue/numbers'
 import { extractScRaw } from '../loyaltyExtras'
 import { grantVoucherOnce, todayDay } from '../../../modules/vouchers/service'
 import { log } from '../../../lib/logBuffer'
+import { moneyScaleForStore, toKopecks, type MoneyScale } from '../money'
 
 type Tx = Record<string, unknown>
 
@@ -71,21 +72,20 @@ function qty(tx: Tx): number {
   return Math.max(0, number(tx.quantity ?? tx.qty ?? 0))
 }
 
-/** Явный масштаб денег точки (P1-5): `rub` / `kopecks` / `auto` (эвристика). */
-export function moneyScaleForStore(db: Database.Database, storeUuid: string): 'rub' | 'kopecks' | 'auto' {
-  try {
-    const row = db
-      .prepare(
-        `SELECT s.money_scale AS scale
-           FROM evotor_stores e JOIN stores s ON s.id = e.local_store_id
-          WHERE e.store_uuid = ?`,
-      )
-      .get(storeUuid) as { scale: string | null } | undefined
-    const v = String(row?.scale ?? 'auto')
-    return v === 'rub' || v === 'kopecks' ? v : 'auto'
-  } catch {
-    return 'auto'
-  }
+export { moneyScaleForStore, toKopecks, type MoneyScale }
+
+function isPositionTx(tx: Tx): boolean {
+  const t = String(tx.type ?? '').trim().toUpperCase()
+  if (t === 'REGISTER_POSITION' || t === 'POSITION') return true
+  // Любая сервисная транзакция V1 (POSITION_TAX, DISCOUNT_POSITION, PAYMENT, DOCUMENT_*) - не позиция.
+  if (t) return false
+  // V2 body.positions не имеют type. Берём только объекты с товарными признаками.
+  return (tx.quantity != null || tx.qty != null) && (
+    productUuid(tx) != null ||
+    tx.product_name != null || tx.productName != null ||
+    tx.commodityName != null || tx.commodity_name != null ||
+    tx.result_sum != null || tx.resultSum != null || tx.sum != null || tx.price != null
+  )
 }
 
 /**
@@ -93,38 +93,22 @@ export function moneyScaleForStore(db: Database.Database, storeUuid: string): 'r
  * если он изменится, суммы и списание поменяются синхронно.
  */
 export function positionsOf(txs: Tx[]): Tx[] {
-  return txs.filter((tx) => {
-    const t = String(tx.type ?? '')
-    return t === 'REGISTER_POSITION' || t === 'POSITION' || productUuid(tx) != null
-  })
+  return txs.filter(isPositionTx)
 }
 
-/**
- * Деньги документа уже в копейках?
- *
- * Evotor money scale is store-dependent:
- * - cloud / some stores: price=15000 for 150.00 RUB (already kopecks)
- * - some physical stores: price=150 for 150 RUB (rubles)
- * Detect by REGISTER_POSITION unit price: >= 1000 ⇒ already kopecks.
- * Явная настройка точки (`moneyScaleForStore`) главнее эвристики.
- */
-export function docUsesKopecks(positions: Tx[], scale: 'rub' | 'kopecks' | 'auto' = 'auto'): boolean {
-  if (scale === 'kopecks') return true
-  if (scale === 'rub') return false
-  const unitPrices = positions.map((tx) => number(tx.price ?? tx.resultPrice ?? tx.result_price)).filter((p) => p > 0)
-  return unitPrices.some((p) => p >= 1000)
+/** @deprecated Масштаб теперь только на точке. Оставлено для совместимости вызовов. */
+export function docUsesKopecks(_positions: Tx[], scale: MoneyScale | 'auto' = 'rub'): boolean {
+  return scale === 'kopecks'
 }
 
-/**
- * Сумма одной позиции в копейках тем же масштабом, что и весь чек.
- * Нужна отчётам продаж (`sales_lines`): считать масштаб по-своему нельзя — получится «выручка ×100».
- */
-export function positionSumKopecks(tx: Tx, alreadyKopecks: boolean): number {
+/** Сумма одной позиции в копейках тем же масштабом, что и весь чек. */
+export function positionSumKopecks(tx: Tx, scale: MoneyScale | boolean): number {
+  const moneyScale: MoneyScale = typeof scale === 'boolean' ? (scale ? 'kopecks' : 'rub') : scale
   const raw = number(tx.resultSum ?? tx.result_sum ?? tx.sum ?? 0)
   const sum = raw > 0
     ? raw
     : number(tx.price ?? tx.resultPrice ?? tx.result_price) * number(tx.quantity ?? tx.qty ?? 0)
-  return Math.round(alreadyKopecks ? sum : sum * 100)
+  return toKopecks(sum, moneyScale)
 }
 
 /** Название позиции для снимка `sales_lines.name_snapshot`. */
@@ -133,25 +117,23 @@ export function positionName(tx: Tx): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-function amountKopecks(doc: Record<string, unknown>, txs: Tx[], scale: 'rub' | 'kopecks' | 'auto' = 'auto'): number {
+function amountKopecks(doc: Record<string, unknown>, txs: Tx[], scale: MoneyScale | 'auto' = 'rub'): number {
   const positions = positionsOf(txs)
-  const alreadyKopecks = docUsesKopecks(positions, scale)
-
   const body = obj(doc.body)
   const candidates = [
     doc.closeResultSum, doc.close_result_sum, doc.result_sum, doc.resultSum,
-    doc.closeSum, doc.close_sum, body?.closeResultSum, body?.closeSum,
-    body?.result_sum, body?.resultSum, body?.sum, doc.sum,
+    doc.closeSum, doc.close_sum, body?.closeResultSum, body?.result_sum, body?.resultSum, body?.sum, doc.sum,
   ]
+  const moneyScale: MoneyScale = scale === 'kopecks' ? 'kopecks' : 'rub'
   for (const value of candidates) {
     const n = number(value)
-    if (n > 0) return Math.round(alreadyKopecks ? n : n * 100)
+    if (n > 0) return toKopecks(n, moneyScale)
   }
   const posSum = positions.reduce(
     (sum, tx) => sum + number(tx.resultSum ?? tx.result_sum ?? tx.sum ?? 0),
     0,
   )
-  if (posSum > 0) return Math.round(alreadyKopecks ? posSum : posSum * 100)
+  if (posSum > 0) return toKopecks(posSum, moneyScale)
   return 0
 }
 
@@ -310,9 +292,7 @@ function cupsForDocument(db: Database.Database, storeUuid: string, txs: Tx[]): n
     FROM product_store_links l JOIN products p ON p.id=l.product_id
     WHERE l.store_uuid=? AND l.evotor_uuid=?
   `)
-  for (const tx of txs) {
-    const t = String(tx.type ?? '')
-    if (t && t !== 'REGISTER_POSITION' && t !== 'POSITION') continue
+  for (const tx of positionsOf(txs)) {
     const uuid = productUuid(tx)
     if (!uuid) continue
     const row = (byEvotor.get(storeUuid, uuid) as { countsAsCup: number } | undefined)
@@ -326,7 +306,7 @@ function cupsForDocument(db: Database.Database, storeUuid: string, txs: Tx[]): n
 export const sellInternals = {
   documentIdOf, productUuid, number, amountKopecks, transactions, getSc, cupsForDocument, qty, baseDocumentIdOf,
   // P02: тот же разбор позиций и денег для отчётных продаж (sales_lines).
-  positionsOf, docUsesKopecks, positionSumKopecks, positionName,
+  positionsOf, docUsesKopecks, positionSumKopecks, positionName, toKopecks,
 }
 
 export function handleSell(db: Database.Database, storeUuid: string, doc: Record<string, unknown>): { processed: boolean; reason?: string } {

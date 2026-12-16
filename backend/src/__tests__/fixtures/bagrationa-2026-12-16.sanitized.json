@@ -1,0 +1,800 @@
+[
+  {
+    "uuid": "6c40ed65-0725-4f43-b9ab-06959cd60848",
+    "type": "SELL",
+    "closeDate": "2026-12-16T05:50:52.000+0000",
+    "closeResultSum": "319.00",
+    "closeSum": "319.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "commodityName": "Капучино 200 мл",
+        "quantity": 1,
+        "price": 180,
+        "sum": 180,
+        "resultSum": 180
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "resultSum": 180
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "69a8fc47-91a2-4d6f-9c89-f670a13851f3",
+        "commodityName": "Маффины",
+        "quantity": 1,
+        "price": 139,
+        "sum": 139,
+        "resultSum": 139
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "69a8fc47-91a2-4d6f-9c89-f670a13851f3",
+        "resultSum": 139
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 319,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "98a53df8-9794-4354-851d-ae94797fbf2a",
+    "type": "SELL",
+    "closeDate": "2026-12-16T06:03:01.000+0000",
+    "closeResultSum": "480.00",
+    "closeSum": "480.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "3bc15427-68ab-4e8b-b8ee-33d54d82f73b",
+        "commodityName": "Раф 300 мл",
+        "quantity": 1,
+        "price": 270,
+        "sum": 270,
+        "resultSum": 270
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "3bc15427-68ab-4e8b-b8ee-33d54d82f73b",
+        "resultSum": 270
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 480,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "59560cab-dc55-4697-b94e-a5fd543d2471",
+    "type": "SELL",
+    "closeDate": "2026-12-16T06:27:00.000+0000",
+    "closeResultSum": "588.00",
+    "closeSum": "588.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "00312c1d-22c4-4be7-a5ee-29d1def178d1",
+        "commodityName": "Вишневый Какао 400 мл",
+        "quantity": 1,
+        "price": 270,
+        "sum": 270,
+        "resultSum": 270
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "00312c1d-22c4-4be7-a5ee-29d1def178d1",
+        "resultSum": 270
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "c3465e54-aa3e-4532-9284-224e710ff293",
+        "commodityName": "Макаронс",
+        "quantity": 2,
+        "price": 159,
+        "sum": 318,
+        "resultSum": 318
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "c3465e54-aa3e-4532-9284-224e710ff293",
+        "resultSum": 318
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 588,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "8ad365cf-34c4-428d-961f-2c43dc05bece",
+    "type": "SELL",
+    "closeDate": "2026-12-16T06:30:30.000+0000",
+    "closeResultSum": "2800.00",
+    "closeSum": "2800.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "ac576bf5-7058-4f2a-ad11-662fa11e1427",
+        "commodityName": "Натти 1000г(tasty)",
+        "quantity": 1,
+        "price": 2800,
+        "sum": 2800,
+        "resultSum": 2800
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "ac576bf5-7058-4f2a-ad11-662fa11e1427",
+        "resultSum": 2800
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 2800,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "8b4334c6-2547-44d5-952f-32c13a27c48d",
+    "type": "SELL",
+    "closeDate": "2026-12-16T06:32:39.000+0000",
+    "closeResultSum": "270.00",
+    "closeSum": "270.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "bfc0ff70-93ff-4597-866d-79f7f720f61d",
+        "commodityName": "Молоко миндальное",
+        "quantity": 1,
+        "price": 60,
+        "sum": 60,
+        "resultSum": 60
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "bfc0ff70-93ff-4597-866d-79f7f720f61d",
+        "resultSum": 60
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 270,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "df4c7dc0-f8c9-48ca-8ecd-61540a77f09e",
+    "type": "SELL",
+    "closeDate": "2026-12-16T07:01:36.000+0000",
+    "closeResultSum": "330.00",
+    "closeSum": "330.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "commodityName": "Капучино 200 мл",
+        "quantity": 1,
+        "price": 180,
+        "sum": 180,
+        "resultSum": 180
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "resultSum": 180
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "3cd678e8-74cb-4238-b53a-78852f5159c9",
+        "commodityName": "Донат",
+        "quantity": 1,
+        "price": 150,
+        "sum": 150,
+        "resultSum": 150
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "3cd678e8-74cb-4238-b53a-78852f5159c9",
+        "resultSum": 150
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 330,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "2a534a6a-d612-4f9b-aebd-dbda162a7151",
+    "type": "SELL",
+    "closeDate": "2026-12-16T07:17:16.000+0000",
+    "closeResultSum": "350.00",
+    "closeSum": "350.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "be8fc09d-c8d2-4f3c-9349-38df29069e87",
+        "commodityName": "Ягодный крем 400",
+        "quantity": 1,
+        "price": 350,
+        "sum": 350,
+        "resultSum": 350
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "be8fc09d-c8d2-4f3c-9349-38df29069e87",
+        "resultSum": 350
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 350,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "53f4f4f5-63ad-4229-9abd-94e5ba19bb08",
+    "type": "SELL",
+    "closeDate": "2026-12-16T07:57:49.000+0000",
+    "closeResultSum": "240.00",
+    "closeSum": "240.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "fea34fa5-e2e7-4dad-9e4a-ffc47e4b6cab",
+        "commodityName": "Американо 200 мл",
+        "quantity": 1,
+        "price": 150,
+        "sum": 150,
+        "resultSum": 150
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "fea34fa5-e2e7-4dad-9e4a-ffc47e4b6cab",
+        "resultSum": 150
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "17fac40f-6001-470d-81bd-4f06b5cb2bae",
+        "commodityName": "Эспрессо 30 мл",
+        "quantity": 1,
+        "price": 90,
+        "sum": 90,
+        "resultSum": 90
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "17fac40f-6001-470d-81bd-4f06b5cb2bae",
+        "resultSum": 90
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 240,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "f76db6b4-6384-441b-a1e6-688118d313a9",
+    "type": "SELL",
+    "closeDate": "2026-12-16T08:43:06.000+0000",
+    "closeResultSum": "200.00",
+    "closeSum": "200.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "45b95aa6-67f1-44aa-b064-a0dd2d6110dd",
+        "commodityName": "Вишневый Какао 300 мл",
+        "quantity": 1,
+        "price": 200,
+        "sum": 200,
+        "resultSum": 200
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "45b95aa6-67f1-44aa-b064-a0dd2d6110dd",
+        "resultSum": 200
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 200,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "8cb55c3f-b5b9-4d04-87a8-2f5b3d41447a",
+    "type": "SELL",
+    "closeDate": "2026-12-16T09:28:21.000+0000",
+    "closeResultSum": "360.00",
+    "closeSum": "360.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "1b9e44e5-9de8-4cf6-bafc-9376bb6de8ea",
+        "commodityName": "Латте 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "1b9e44e5-9de8-4cf6-bafc-9376bb6de8ea",
+        "resultSum": 210
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "fea34fa5-e2e7-4dad-9e4a-ffc47e4b6cab",
+        "commodityName": "Американо 200 мл",
+        "quantity": 1,
+        "price": 150,
+        "sum": 150,
+        "resultSum": 150
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "fea34fa5-e2e7-4dad-9e4a-ffc47e4b6cab",
+        "resultSum": 150
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 360,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "76364ec8-6e5d-4647-8226-9c94f8ff135f",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:16:51.000+0000",
+    "closeResultSum": "210.00",
+    "closeSum": "210.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "1b9e44e5-9de8-4cf6-bafc-9376bb6de8ea",
+        "commodityName": "Латте 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "1b9e44e5-9de8-4cf6-bafc-9376bb6de8ea",
+        "resultSum": 210
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 210,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "17bc948a-989b-493d-a854-6ebf8e6dc2f6",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:19:30.000+0000",
+    "closeResultSum": "270.00",
+    "closeSum": "270.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "bfc0ff70-93ff-4597-866d-79f7f720f61d",
+        "commodityName": "Молоко миндальное",
+        "quantity": 1,
+        "price": 60,
+        "sum": 60,
+        "resultSum": 60
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "bfc0ff70-93ff-4597-866d-79f7f720f61d",
+        "resultSum": 60
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 270,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "07f6d941-5a74-440d-b64a-93fc100eabb1",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:23:02.000+0000",
+    "closeResultSum": "360.00",
+    "closeSum": "360.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "commodityName": "Капучино 200 мл",
+        "quantity": 2,
+        "price": 180,
+        "sum": 360,
+        "resultSum": 360
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "1adf9715-3545-4a6b-aaa2-1888b97ef0bc",
+        "resultSum": 360
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 360,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "2f68e353-5fa9-4786-8a02-85b3adb83cf2",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:25:13.000+0000",
+    "closeResultSum": "210.00",
+    "closeSum": "210.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 210,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "3a8f351d-e622-4cb9-9c80-6590b330f3da",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:26:19.000+0000",
+    "closeResultSum": "270.00",
+    "closeSum": "270.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "915466ff-9034-453b-b465-b527b289d933",
+        "commodityName": "Молоко Банан 40",
+        "quantity": 1,
+        "price": 60,
+        "sum": 60,
+        "resultSum": 60
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "915466ff-9034-453b-b465-b527b289d933",
+        "resultSum": 60
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 270,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "b393dee9-df2b-4547-b900-6e923a289864",
+    "type": "SELL",
+    "closeDate": "2026-12-16T10:33:07.000+0000",
+    "closeResultSum": "300.00",
+    "closeSum": "300.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "3efb41aa-d3a5-4afa-85d3-b37073380c17",
+        "commodityName": "Капучино 400 мл",
+        "quantity": 1,
+        "price": 300,
+        "sum": 300,
+        "resultSum": 300
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "3efb41aa-d3a5-4afa-85d3-b37073380c17",
+        "resultSum": 300
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 300,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "14b9e7f3-5fa1-4e31-83ed-dd0826d587a1",
+    "type": "SELL",
+    "closeDate": "2026-12-16T11:10:57.000+0000",
+    "closeResultSum": "210.00",
+    "closeSum": "210.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 210,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "233c4299-1169-4fc5-ad3f-878d492bc348",
+    "type": "SELL",
+    "closeDate": "2026-12-16T14:17:16.000+0000",
+    "closeResultSum": "210.00",
+    "closeSum": "210.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "commodityName": "Капучино 300 мл",
+        "quantity": 1,
+        "price": 210,
+        "sum": 210,
+        "resultSum": 210
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "396bd18f-2943-4607-b724-52eab12a15c5",
+        "resultSum": 210
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 210,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "f40ca7c2-6e84-4e4c-9dd2-da0a622aa860",
+    "type": "SELL",
+    "closeDate": "2026-12-16T14:50:21.000+0000",
+    "closeResultSum": "600.00",
+    "closeSum": "600.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "4d842221-d79d-4f25-81d3-e247f9881214",
+        "commodityName": "Грушевый пряник 300 мл",
+        "quantity": 2,
+        "price": 300,
+        "sum": 600,
+        "resultSum": 600
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "4d842221-d79d-4f25-81d3-e247f9881214",
+        "resultSum": 600
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 600,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "14c32e23-ff90-4e4a-b790-bc4e1962d981",
+    "type": "SELL",
+    "closeDate": "2026-12-16T14:57:31.000+0000",
+    "closeResultSum": "300.00",
+    "closeSum": "300.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "12bc5707-02e3-4422-835c-9b1e13182d1a",
+        "commodityName": "Цитрусовый Мокка 300 мл",
+        "quantity": 1,
+        "price": 300,
+        "sum": 300,
+        "resultSum": 300
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "12bc5707-02e3-4422-835c-9b1e13182d1a",
+        "resultSum": 300
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 300,
+        "paymentType": "CARD"
+      }
+    ]
+  },
+  {
+    "uuid": "88cf10e6-c5ff-449d-b6e1-7b705270d7ea",
+    "type": "SELL",
+    "closeDate": "2026-12-16T15:03:47.000+0000",
+    "closeResultSum": "300.00",
+    "closeSum": "300.00",
+    "sessionUUID": "c454aaeb-6df2-4446-a605-90499851a5e2",
+    "sessionNumber": "23",
+    "deviceUuid": "20261124-B872-402E-80E2-3676AE04ABDC",
+    "storeUuid": "20261017-AD69-40F0-80D2-3C027B1A4BF8",
+    "transactions": [
+      {
+        "type": "REGISTER_POSITION",
+        "commodityUuid": "45550c47-4161-461d-9a2c-af3845ce66cf",
+        "commodityName": "Раф лавандовый 300",
+        "quantity": 1,
+        "price": 300,
+        "sum": 300,
+        "resultSum": 300
+      },
+      {
+        "type": "POSITION_TAX",
+        "commodityUuid": "45550c47-4161-461d-9a2c-af3845ce66cf",
+        "resultSum": 300
+      },
+      {
+        "type": "PAYMENT",
+        "sum": 300,
+        "paymentType": "CARD"
+      }
+    ]
+  }
+]

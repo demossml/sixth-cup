@@ -20,9 +20,9 @@ const get = async (path: string) => {
 }
 
 const now = Date.now()
-const doc = (id: string, type: string, sum: number, at: number) => ({
-  uuid: id, type, closeDate: at, closeSum: `${sum}.00`,
-  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p1', commodityName: 'Латте', quantity: 1, price: sum, sum, resultSum: sum }],
+const doc = (id: string, type: string, sumKop: number, at: number) => ({
+  uuid: id, type, closeDate: at, closeSum: (sumKop / 100).toFixed(2),
+  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p1', commodityName: 'Латте', quantity: 1, price: sumKop / 100, sum: sumKop / 100, resultSum: sumKop / 100 }],
 })
 
 describe('analytics v2 API', () => {

@@ -32,8 +32,6 @@ export function ingestSalesDocument(db: Database.Database, storeUuid: string, do
   const txs = si.transactions(doc)
   const scale = moneyScaleForStore(db, storeUuid)
   const positions = si.positionsOf(txs)
-  const unitPrices = positions.map((tx) => si.number(tx.price ?? tx.resultPrice ?? tx.result_price)).filter((p) => p > 0)
-  const factor = scale === 'kopecks' ? 1 : scale === 'rub' ? 100 : unitPrices.some((p) => p >= 1000) ? 1 : 100
 
   const sign = type === 'PAYBACK' ? -1 : 1
   const amount = si.amountKopecks(doc, txs, scale)
@@ -49,10 +47,10 @@ export function ingestSalesDocument(db: Database.Database, storeUuid: string, do
     const uuid = si.productUuid(tx)
     if (!uuid) continue
     const q = si.qty(tx)
-    const gross = Math.round(si.number(tx.sum) * factor)
-    const net = Math.round(si.number(tx.resultSum ?? tx.result_sum ?? tx.sum) * factor)
+    const gross = si.toKopecks(si.number(tx.sum), scale)
+    const net = si.toKopecks(si.number(tx.resultSum ?? tx.result_sum ?? tx.sum), scale)
     const disc = Math.max(0, gross - net)
-    const a = byProduct.get(uuid) ?? { uuid, name: si.positionName(tx) ?? String(tx.commodityName ?? tx.name ?? ''), qty: 0, sum: 0, disc: 0, unit: Math.round(si.number(tx.price ?? tx.resultPrice ?? tx.result_price) * factor) }
+    const a = byProduct.get(uuid) ?? { uuid, name: si.positionName(tx) ?? String(tx.commodityName ?? tx.name ?? ''), qty: 0, sum: 0, disc: 0, unit: si.toKopecks(si.number(tx.price ?? tx.resultPrice ?? tx.result_price), scale) }
     a.qty += q
     a.sum += net
     a.disc += disc

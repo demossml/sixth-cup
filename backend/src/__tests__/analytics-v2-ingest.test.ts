@@ -15,9 +15,9 @@ const { ingestSalesDocument } = await import('../modules/admin/analyticsV2/inges
 
 const STORE = 'STORE-1'
 const sell = (id: string, extra: Record<string, unknown> = {}) => ({
-  uuid: id, type: 'SELL', closeDate: '2026-03-10T23:30:00.000+0000', closeSum: '30000.00',
+  uuid: id, type: 'SELL', closeDate: '2026-03-10T23:30:00.000+0000', closeSum: '300.00',
   transactions: [
-    { type: 'REGISTER_POSITION', commodityUuid: 'p1', commodityName: 'Американо', quantity: 2, price: 15000, sum: 30000, resultSum: 30000 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'p1', commodityName: 'Американо', quantity: 2, price: 150, sum: 300, resultSum: 300 },
   ], ...extra,
 })
 
@@ -51,8 +51,8 @@ describe('analytics v2 ingest', () => {
   })
   it('скидка = sum − resultSum, не-чековые типы игнорируются', () => {
     ingestSalesDocument(db, STORE, {
-      uuid: 'd4', type: 'SELL', closeDate: 1773140000000, closeSum: '27000.00',
-      transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p1', quantity: 2, price: 15000, sum: 30000, resultSum: 27000 }],
+      uuid: 'd4', type: 'SELL', closeDate: 1773140000000, closeSum: '270.00',
+      transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'p1', quantity: 2, price: 150, sum: 300, resultSum: 270 }],
     })
     const row = db.prepare(`SELECT discount_kop d, net_kop n FROM sales_receipts WHERE doc_id='d4'`).get() as any
     expect(row).toEqual({ d: 3000, n: 27000 })

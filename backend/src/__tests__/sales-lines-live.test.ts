@@ -58,8 +58,8 @@ const SELL_DOC = {
   uuid: DOC_ID,
   type: 'SELL',
   transactions: [
-    { type: 'REGISTER_POSITION', commodityUuid: 'u-latte', commodityName: 'Латте', quantity: 2, price: 15000, sum: 30000 },
-    { type: 'REGISTER_POSITION', commodityUuid: 'u-unknown', commodityName: 'Стакан', quantity: 1, price: 5000, sum: 5000 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'u-latte', commodityName: 'Латте', quantity: 2, price: 150, sum: 300 },
+    { type: 'REGISTER_POSITION', commodityUuid: 'u-unknown', commodityName: 'Стакан', quantity: 1, price: 50, sum: 50 },
   ],
 }
 
@@ -150,7 +150,7 @@ describe('P03: ошибка отчёта не ломает склад', () => {
       uuid: 'doc-payback',
       type: 'PAYBACK',
       baseDocumentUUID: DOC_ID,
-      transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'u-latte', quantity: 2, price: 15000, sum: 30000 }],
+      transactions: [{ type: 'REGISTER_POSITION', commodityUuid: 'u-latte', quantity: 2, price: 150, sum: 300 }],
     })
     expect(res.kind).toBe('payback')
     expect(salesRows(db)).toHaveLength(0)
@@ -168,7 +168,7 @@ describe('P04: сверка цифр на фикстуре (live + backfill)', (
       uuid: 'doc-live-2',
       type: 'SELL',
       transactions: [
-        { type: 'REGISTER_POSITION', commodityUuid: 'u-capp', commodityName: 'Капучино', quantity: 1, price: 25000, sum: 25000 },
+        { type: 'REGISTER_POSITION', commodityUuid: 'u-capp', commodityName: 'Капучино', quantity: 1, price: 250, sum: 250 },
       ],
     }
     db.prepare(

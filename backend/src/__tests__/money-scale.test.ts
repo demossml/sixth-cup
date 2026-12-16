@@ -58,11 +58,12 @@ const amount = (doc: Record<string, unknown>) => {
 }
 
 describe('P1-5 денежный масштаб', () => {
-  it('auto: прежняя эвристика по цене ≥ 1000', () => {
+  it('auto: для V1/V2 Cloud это рубли и не зависит от цены одной позиции', () => {
     db.prepare(`UPDATE stores SET money_scale='auto' WHERE id=?`).run(LOCAL_STORE)
-    expect(moneyScaleForStore(db as never, STORE_UUID)).toBe('auto')
-    expect(amount(sell(15000))).toBe(15000) // уже копейки
-    expect(amount(sell(150))).toBe(15000) // рубли → копейки
+    expect(moneyScaleForStore(db as never, STORE_UUID)).toBe('rub')
+    expect(amount(sell(150))).toBe(15000)
+    // 2800 ₽ - дорогой товар, но это всё ещё рубли, а не копейки
+    expect(amount(sell(2800))).toBe(280000)
   })
 
   it('явные rub: даже «15000» считается рублями', () => {

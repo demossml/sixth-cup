@@ -19,6 +19,9 @@ process.env.EVOTOR_PROXY_TOKEN = 'proxy-secret'
 
 const { app } = await import('../app')
 const { db } = await import('../db')
+db.prepare(`INSERT OR REPLACE INTO stores(id,name,address,timezone,money_scale) VALUES(?,?,?,?,?)`).run(92, 'Test', '', 'Europe/Moscow', 'kopecks')
+db.prepare(`INSERT OR REPLACE INTO evotor_stores(store_uuid,name,address,local_store_id,updated_at) VALUES(?,?,?,?,?)`).run('store-refacc', 'Test', '', 92, Date.now())
+
 const { config } = await import('../config')
 const { ensureCard, buildCardProof } = await import('../modules/loyalty/proof')
 const { handleSell, handlePayback } = await import('../integrations/evotor/processing/SellHandler')

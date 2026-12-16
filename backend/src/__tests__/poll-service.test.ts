@@ -30,8 +30,8 @@ const fakeClient = {
 
 const sell = (uuid: string, extras: unknown) => ({
   uuid, type: 'SELL', closeDate: new Date().toISOString(), extras,
-  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 1, price: 15000, sum: 15000 }],
-  closeSum: '15000.00',
+  transactions: [{ type: 'REGISTER_POSITION', commodityUuid: COMMODITY, quantity: 1, price: 150, sum: 150 }],
+  closeSum: '150.00',
 })
 
 async function setup() {
