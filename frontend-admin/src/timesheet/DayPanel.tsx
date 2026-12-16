@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, TSResp } from './types'
 import { employeeFirstName, templateHoursForDay } from './types'
-import { hoursText } from './dayEntries'
+import { hoursText, planMinutesOf } from './dayEntries'
 import { resolveDayEntries, type DayEntry } from './dayEntries'
 
 export default function DayPanel({
@@ -17,7 +17,7 @@ export default function DayPanel({
   busy?: string
   onClose: () => void
   onSelectShift: (staffId: number, day: string) => void
-  onAddShift: (staffId: number, day: string, start: string, end: string) => Promise<boolean>
+  onAddShift: (staffId: number, day: string, start: string, end: string, mode?: string) => Promise<boolean>
   onDayOverride: () => void
   onClearDay: () => void
   onApproveReplacement?: (entry: DayEntry) => void | Promise<void>
@@ -32,6 +32,7 @@ export default function DayPanel({
   const [start, setStart] = useState(defaults.start)
   const [end, setEnd] = useState(defaults.end)
   const [adding, setAdding] = useState(false)
+  const [shiftMode, setShiftMode] = useState<'full' | 'peak' | 'custom'>('full')
   const [factStaffId, setFactStaffId] = useState(0)
   const [factStart, setFactStart] = useState(defaults.start)
   const [factEnd, setFactEnd] = useState(defaults.end)
@@ -39,7 +40,7 @@ export default function DayPanel({
   const [addingFact, setAddingFact] = useState(false)
   useEffect(() => {
     if (!open) return
-    setStaffId(0); setQuery(''); setStart(defaults.start); setEnd(defaults.end); setAdding(false)
+    setStaffId(0); setQuery(''); setStart(defaults.start); setEnd(defaults.end); setAdding(false); setShiftMode('full')
     setFactStaffId(0); setFactStart(defaults.start); setFactEnd(defaults.end); setFactReason(''); setAddingFact(false)
   }, [open, day, defaults.start, defaults.end])
   const employees = useMemo(() => {
@@ -48,12 +49,16 @@ export default function DayPanel({
     return q ? list.filter((e) => e.name.toLowerCase().includes(q) || (e.firstName || '').toLowerCase().includes(q)) : list
   }, [ts?.employees, query])
   const entries = useMemo(() => (ts && day ? resolveDayEntries(ts, day) : []), [ts, day])
+  const scheduledIds = useMemo(() => new Set((ts?.planned ?? []).filter((p) => p.day === day).map((p) => p.staffId)), [ts?.planned, day])
+  const availableEmployees = useMemo(() => employees.filter((e) => !scheduledIds.has(e.id)), [employees, scheduledIds])
+  const dayPlanRows = useMemo(() => (ts?.planned ?? []).filter((p) => p.day === day), [ts?.planned, day])
+  const dayPlanMinutes = useMemo(() => dayPlanRows.reduce((sum, p) => sum + planMinutesOf(p), 0), [dayPlanRows])
 
   const add = async () => {
     if (!staffId || !day) return
     setAdding(true)
     try {
-      const ok = await onAddShift(staffId, day, start, end)
+      const ok = await onAddShift(staffId, day, start, end, shiftMode)
       if (ok) { setStaffId(0); setQuery('') }
     } finally { setAdding(false) }
   }
@@ -72,6 +77,9 @@ export default function DayPanel({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontSize: 12, color: '#667085' }}>
             Рабочий день по шаблону: <b>{defaults.start}–{defaults.end}</b> · сотрудники выбираются вручную из Эвотора.
+          </div>
+          <div style={{ fontSize: 12, color: '#344054' }}>
+            В плане: <b>{dayPlanRows.length} {dayPlanRows.length === 1 ? 'сотрудник' : 'сотрудников'}</b> · <b>{hoursText(dayPlanMinutes)}</b>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button size="sm" variant="secondary" disabled={locked} onClick={onDayOverride}>Изменить день для всех…</Button>
@@ -156,14 +164,25 @@ export default function DayPanel({
               <Field label="Сотрудник из Эвотора">
                 <Select value={staffId || ''} disabled={locked} onChange={(e) => setStaffId(Number(e.target.value))}>
                   <option value="">— выберите сотрудника —</option>
-                  {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)} · {e.name}</option>)}
+                  {availableEmployees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)} · {e.name}</option>)}
                 </Select>
               </Field>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Field label="Начало"><Input type="time" value={start} onChange={(e) => setStart(e.target.value)} disabled={locked} /></Field>
-                <Field label="Конец"><Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} disabled={locked} /></Field>
+              {availableEmployees.length === 0 && <div style={{ fontSize: 11, color: '#667085' }}>Все сотрудники этой точки уже добавлены в план дня. Нажмите на карточку сотрудника выше, чтобы изменить смену.</div>}
+              <div className="ts-seg" style={{ alignSelf: 'flex-start' }}>
+                {([['full', 'Весь день'], ['peak', 'Пиковые часы'], ['custom', 'Свои часы']] as const).map(([m, label]) => (
+                  <button key={m} type="button" className={shiftMode === m ? 'on' : ''} disabled={locked} onClick={() => {
+                    setShiftMode(m)
+                    if (m === 'full') { setStart(defaults.start); setEnd(defaults.end) }
+                    if (m === 'peak') { setStart('12:00'); setEnd('16:00') }
+                  }}>{label}</button>
+                ))}
               </div>
-              <Button disabled={locked || !staffId || adding} loading={adding} onClick={() => void add()}>Добавить сотрудника</Button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <Field label="Начало"><Input type="time" value={start} onChange={(e) => { setShiftMode('custom'); setStart(e.target.value) }} disabled={locked} /></Field>
+                <Field label="Конец"><Input type="time" value={end} onChange={(e) => { setShiftMode('custom'); setEnd(e.target.value) }} disabled={locked} /></Field>
+              </div>
+              <div style={{ fontSize: 11, color: '#667085' }}>Смена: {hoursText((() => { const a = /^(\d{2}):(\d{2})$/.exec(start); const b = /^(\d{2}):(\d{2})$/.exec(end); if (!a || !b) return 0; return Math.max(0, Number(b[1]) * 60 + Number(b[2]) - Number(a[1]) * 60 - Number(a[2])) })())}</div>
+              <Button disabled={locked || !staffId || adding} loading={adding} onClick={() => void add()}>+ Добавить сотрудника</Button>
             </div>
           </div>
           {onAddManualFact && (

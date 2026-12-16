@@ -138,11 +138,23 @@ export default function Timesheet() {
       end: td?.status === 'work' && td.end ? td.end : (tmpl?.workdayEnd || '18:00'),
     }
   }
-  const addShift = async (staffId: number, day: string, start: string, end: string): Promise<boolean> => {
-    if (locked || !canWrite) { push('Период закрыт или нет прав на изменение', 'bad'); return false }
-    const ok = await saveCells([{ staffId, day, status: 'work', start, end, label: null }], true)
-    if (ok) push(`Смена добавлена: ${start}–${end}`)
-    return ok
+  const addShift = async (staffId: number, day: string, start: string, end: string, mode?: string): Promise<boolean> => {
+    if (!storeUuid || locked || !canWrite) { push('Период закрыт или нет прав на изменение', 'bad'); return false }
+    setBusy('add-shift')
+    try {
+      const r = await api<{ ok: boolean; shift?: { start: string; end: string } }>('/timesheet/day/employees', {
+        method: 'POST',
+        body: { storeUuid, day, staffId, start, end, label: null, mode: mode || 'custom' },
+      })
+      if (!r.ok) return false
+      push(`Смена добавлена: ${start}–${end}`)
+      reloadAll(true)
+      return true
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Не удалось добавить смену'
+      push(msg.includes('staff_day_exists') ? 'У сотрудника уже есть смена в этот день — откройте её карточку для изменения.' : msg, 'bad')
+      return false
+    } finally { setBusy('') }
   }
   const deleteDay = async () => {
     if (!storeUuid || !dayPanelDay || !canWrite) return

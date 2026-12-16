@@ -656,6 +656,36 @@ export function upsertTimesheet(
   return { ok: true, count: input.updates.length }
 }
 
+export function addDayEmployee(
+  db: Database.Database,
+  input: { storeUuid: string; day: string; staffId: number; start: string; end: string; label?: string | null; mode?: string | null; by: string },
+) {
+  if (!input.storeUuid || !validDay(input.day)) throw bad('storeUuid/day required', 400)
+  const staff = activeStoreStaff(db, input.storeUuid, input.staffId)
+  const a = parseHM(input.start), b = parseHM(input.end)
+  if (a == null || b == null) throw bad('work day requires HH:MM start and end', 400)
+  if (a >= b) throw bad('start must be before end', 400)
+  assertWritable(db, input.storeUuid, input.day)
+  if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
+  const existing = db.prepare(`SELECT id, status, start_hm AS start, end_hm AS end FROM staff_schedule_days WHERE staff_id=? AND day=?`).get(staff.id, input.day) as
+    { id: number; status: string; start: string | null; end: string | null } | undefined
+  if (existing) {
+    return { ok: false as const, error: 'staff_day_exists' as const, status: 409, existing }
+  }
+  const label = input.label?.trim() || null
+  upsertTimesheet(db, {
+    storeUuid: input.storeUuid,
+    updates: [{ staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label }],
+    updatedBy: input.by,
+  })
+  auditTimesheet(db, {
+    storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${staff.id}|${input.day}`, action: 'schedule.add',
+    after: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label, mode: input.mode ?? null },
+    actor: input.by, at: Date.now(),
+  })
+  return { ok: true as const, shift: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label } }
+}
+
 export function publishMonth(db: Database.Database, storeUuid: string, month: string, by: string) {
   monthBounds(month)
   const now = Date.now()

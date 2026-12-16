@@ -5,7 +5,7 @@ import { db } from '../../db'
 import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directorySync'
 import { bad } from '../../lib/errors'
 import {
-  applyTemplate, approveReplacement, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
+  addDayEmployee, applyTemplate, approveReplacement, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
   deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
@@ -560,7 +560,23 @@ export const staffTimesheetAdminRoutes = new Hono()
       const p = c.req.valid('json')
       return c.json(cancelDeduction(db, Number(c.req.param('id')), { ...p, by: roleOf(c) }))
     })
-  .post('/timesheet/actual/approve-replacement',
+  .post('/timesheet/day/employees',
+ zValidator('json', z.object({
+   storeUuid: z.string().min(1).max(80),
+   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+   staffId: z.number().int(),
+   start: z.string().regex(/^\d{2}:\d{2}$/),
+   end: z.string().regex(/^\d{2}:\d{2}$/),
+   label: z.string().max(120).nullable().optional(),
+   mode: z.enum(['full', 'peak', 'custom']).optional(),
+ })),
+ (c) => {
+   const p = c.req.valid('json')
+   const r = addDayEmployee(db, { ...p, by: roleOf(c) })
+   if (!r.ok) throw bad('staff_day_exists', 409)
+   return c.json(r)
+ })
+ .post('/timesheet/actual/approve-replacement',
  zValidator('json', z.object({
    storeUuid: z.string().min(1).max(80),
    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

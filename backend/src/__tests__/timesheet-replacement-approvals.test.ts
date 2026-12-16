@@ -59,4 +59,19 @@ describe('timesheet replacement approvals', () => {
     const ts3 = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
     expect((ts3.body.actual as any[]).filter((x) => x.day === day)).toHaveLength(1)
   })
+
+  it('adds several employees to one day and rejects duplicate same employee without overwriting', async () => {
+    const day = '2026-12-12'
+    const first = await call('POST', '/timesheet/day/employees', { storeUuid: STORE, day, staffId: A, start: '09:00', end: '18:00', mode: 'full' })
+    expect(first.status).toBe(200)
+    const second = await call('POST', '/timesheet/day/employees', { storeUuid: STORE, day, staffId: B, start: '12:00', end: '16:00', mode: 'peak' })
+    expect(second.status).toBe(200)
+    const dup = await call('POST', '/timesheet/day/employees', { storeUuid: STORE, day, staffId: A, start: '10:00', end: '14:00', mode: 'peak' })
+    expect(dup.status).toBe(409)
+    const ts = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
+    const rows = (ts.body.planned as any[]).filter((p) => p.day === day)
+    expect(rows).toHaveLength(2)
+    expect(rows.find((p) => p.staffId === A)).toMatchObject({ start: '09:00', end: '18:00' })
+    expect(rows.find((p) => p.staffId === B)).toMatchObject({ start: '12:00', end: '16:00' })
+  })
 })

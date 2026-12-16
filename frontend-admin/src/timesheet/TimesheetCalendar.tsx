@@ -175,6 +175,8 @@ export default function TimesheetCalendar({
             const dayLocked = locked || lockedDays.includes(day)
             const planTotal = entries.reduce((s, e) => s + (e.planMinutes ?? 0), 0)
             const factTotal = entries.reduce((s, e) => s + (e.factMinutes ?? 0), 0)
+            const peopleIds = new Set<number>()
+            for (const e of entries) { if (e.planEmp) peopleIds.add(e.planEmp.id); else if (e.factEmp) peopleIds.add(e.factEmp.id) }
             return (
               <div
                 key={day}
@@ -201,7 +203,7 @@ export default function TimesheetCalendar({
                   ))}
                   {entries.length === 0 && !onlyDiff && <button type="button" className="ts-day-empty" onClick={(e) => { e.stopPropagation(); onOpenDay(day) }}>Нет смен</button>}
                 </div>
-                {(planTotal > 0 || factTotal > 0) && <div className="ts-daytotal">План {hoursText(planTotal)} · Факт {hoursText(factTotal)}</div>}
+                {(planTotal > 0 || factTotal > 0) && <div className="ts-daytotal">{peopleIds.size} чел. · План {hoursText(planTotal)} · Факт {hoursText(factTotal)}</div>}
               </div>
             )
           })}
