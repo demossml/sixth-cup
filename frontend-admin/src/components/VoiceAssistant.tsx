@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mic, Square, X, Copy, Send } from 'lucide-react'
 import { tokenStore } from '../api/client'
+import { detectLocalVoice, localVoicePreference, setLocalVoicePreference, transcribeLocally } from '../voice/localStt'
 
 export default function VoiceAssistant() {
   const [recording, setRecording] = useState(false)
@@ -8,6 +9,8 @@ export default function VoiceAssistant() {
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<'auto' | 'local' | 'server'>(() => localVoicePreference())
+  const cap = detectLocalVoice()
   const mediaRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
@@ -20,27 +23,40 @@ export default function VoiceAssistant() {
 
   const sendAudio = useCallback(async (blob: Blob, durationSec: number) => {
     setBusy(true); setError('')
+    const tryLocal = mode !== 'server' && cap.supported
     try {
-      const fd = new FormData()
-      fd.append('audio', blob, 'voice.webm')
-      fd.append('durationSec', String(Math.max(1, Math.min(60, durationSec))))
-      const res = await fetch('/api/admin/ai/voice/transcribe', {
-        method: 'POST',
-        headers: tokenStore.get() ? { 'X-Admin-Token': tokenStore.get() } : {},
-        body: fd,
-      })
-      const j = await res.json().catch(() => null) as { text?: string; error?: string; message?: string } | null
-      if (!res.ok) throw new Error(j?.message || j?.error || `Ошибка ${res.status}`)
-      setText(j?.text || '')
+      let transcript = ''
+      if (tryLocal) {
+        try {
+          const r = await transcribeLocally(blob)
+          transcript = r.text
+        } catch (localErr) {
+          if (mode === 'local') throw localErr
+        }
+      }
+      if (!transcript) {
+        const fd = new FormData()
+        fd.append('audio', blob, 'voice.webm')
+        fd.append('durationSec', String(Math.max(1, Math.min(60, durationSec))))
+        const res = await fetch('/api/admin/ai/voice/transcribe', {
+          method: 'POST',
+          headers: tokenStore.get() ? { 'X-Admin-Token': tokenStore.get() } : {},
+          body: fd,
+        })
+        const j = await res.json().catch(() => null) as { text?: string; error?: string; message?: string } | null
+        if (!res.ok) throw new Error(j?.message || j?.error || `Ошибка ${res.status}`)
+        transcript = j?.text || ''
+      }
+      setText(transcript)
       setOpen(true)
-      window.dispatchEvent(new CustomEvent('grisha:voice-transcript', { detail: j?.text || '' }))
+      window.dispatchEvent(new CustomEvent('grisha:voice-transcript', { detail: transcript }))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setOpen(true)
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [mode, cap.supported])
 
   const start = useCallback(async () => {
     setError('')
@@ -93,6 +109,12 @@ export default function VoiceAssistant() {
             <b style={{ fontSize: 13 }}>Голосовой ввод · GigaAM</b>
             <button type="button" aria-label="Закрыть" onClick={() => setOpen(false)} style={{ background: 'none', border: 0, cursor: 'pointer' }}><X size={15} /></button>
           </div>
+          <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+            {(['auto','local','server'] as const).map((m) => (
+              <button key={m} type="button" onClick={() => { setMode(m); setLocalVoicePreference(m) }} style={{ flex: 1, fontSize: 10, padding: '3px 5px', borderRadius: 6, border: '1px solid #e3e5ea', background: mode === m ? '#111827' : '#fff', color: mode === m ? '#fff' : '#374151', cursor: 'pointer' }}>{m === 'auto' ? 'Авто' : m === 'local' ? 'На устройстве' : 'Сервер'}</button>
+            ))}
+          </div>
+          <div style={{ fontSize: 10, color: cap.supported ? '#047857' : '#b45309', marginBottom: 6 }}>{cap.supported ? `Локальный STT: ${cap.device} · ${cap.model}` : 'Локальный STT недоступен, будет сервер'}</div>
           {error && <div style={{ color: '#b42318', fontSize: 12, marginBottom: 6 }}>{error}</div>}
           {text && (
             <>
