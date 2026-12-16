@@ -12,7 +12,7 @@ process.env.NODE_ENV = 'development'
 const { app } = await import('../app')
 const { db } = await import('../db')
 const { scanInjection, redactSecrets } = await import('../modules/ai/security')
-const { getAiTool, validateToolArgs } = await import('../modules/ai/tools/registry')
+const { getAiTool, getAiToolByProviderName, providerToolName, validateToolArgs, openAiToolDefs } = await import('../modules/ai/tools/registry')
 await import('../modules/ai/tools/business')
 
 const H = { 'X-Admin-Token': 'test-admin', 'Content-Type': 'application/json' }
@@ -74,6 +74,15 @@ describe('Grisha 2.0 assistant runtime', () => {
     expect(r.status).toBe(200)
     const rows = await getAiTool('memory.search')!.execute({ query: 'капучино' }, { db, storeUuids: ['S1'], tokenId: null, source: 'assistant' }) as any[]
     expect(rows.some((x) => x.content.includes('капучино'))).toBe(true)
+  })
+
+  it('sanitizes dotted tool names for provider API and maps them back', () => {
+    const defs = openAiToolDefs(true) as any[]
+    const names = defs.map((d) => d.function?.name)
+    expect(names.every((n) => /^[a-zA-Z0-9_-]+$/.test(n))).toBe(true)
+    expect(names).toContain('stores_list')
+    expect(getAiToolByProviderName('stores_list')?.name).toBe('stores.list')
+    expect(providerToolName('documents.propose_purchase_invoice')).toBe('documents_propose_purchase_invoice')
   })
 
 })

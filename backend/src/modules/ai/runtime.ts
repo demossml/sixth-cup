@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { resolveAiConfig } from '../../lib/aiSettings'
 import { bad } from '../../lib/errors'
 import { resolveBudget } from './budgets'
-import { openAiToolDefs, getAiTool, validateToolArgs, type AiToolContext } from './tools/registry'
+import { openAiToolDefs, getAiTool, getAiToolByProviderName, validateToolArgs, type AiToolContext } from './tools/registry'
 import './tools/business'
 import { GLOSSARY } from './tools/business'
 import { redactDeep, redactSecrets, scanInjection, sanitizeExternal } from './security'
@@ -105,7 +105,7 @@ export async function runAssistantTurn(db: Database.Database, input: { threadId?
           messages.push({ role: 'assistant', content: res.content ?? null, tool_calls: res.toolCalls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: tc.arguments } })) })
           for (const tc of res.toolCalls) {
             const started = Date.now()
-            const tool = getAiTool(tc.name)
+            const tool = getAiToolByProviderName(tc.name)
             let out: unknown
             let ok = true, err: string | null = null
             try {

@@ -13,10 +13,16 @@ const registry = new Map<string, AiToolDef>()
 export function registerAiTool(def: AiToolDef): void { registry.set(def.name, def) }
 export function listAiTools(): AiToolDef[] { return [...registry.values()] }
 export function getAiTool(name: string): AiToolDef | undefined { return registry.get(name) }
+export function providerToolName(name: string): string { return name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) }
+export function getAiToolByProviderName(name: string): AiToolDef | undefined {
+  const direct = getAiTool(name)
+  if (direct) return direct
+  return [...registry.values()].find((t) => providerToolName(t.name) === name)
+}
 export function openAiToolDefs(allowPropose = true): Array<Record<string, unknown>> {
   return listAiTools().filter((t) => allowPropose || t.mode === 'read').map((t) => ({
     type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.inputSchema },
+    function: { name: providerToolName(t.name), description: t.description, parameters: t.inputSchema },
   }))
 }
 
