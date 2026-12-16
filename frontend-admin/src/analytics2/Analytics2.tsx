@@ -9,6 +9,7 @@ import { KpiCard } from './KpiCard'
 import { ChartFrame } from './ChartFrame'
 import { useBreakpoint } from './useBreakpoint'
 import CashTab from './tabs/CashTab'
+import PeaksTab from './tabs/PeaksTab'
 import { ProductHourlySheet } from './components/ProductHourlySheet'
 import { BottomSheet } from '../ui/BottomSheet'
 import { ReceiptsPanel } from './ReceiptsPanel'
@@ -21,9 +22,9 @@ import type {
   SeriesResp, StoresResp, SummaryResp, CashSummaryResp, CashShiftRow, CashOpRow, CashAlertsResp, StaffingResp, RankingResp,
 } from './types'
 
-type Tab = 'overview' | 'menu' | 'guests' | 'stores' | 'cash' | 'stock' | 'quality'
+type Tab = 'overview' | 'peaks' | 'menu' | 'guests' | 'stores' | 'cash' | 'stock' | 'quality'
 const B = '/analytics/v2'
-const TAB_ALIAS: Record<string, Tab> = { pulse: 'overview', overview: 'overview', menu: 'menu', margin: 'menu', customers: 'guests', guests: 'guests', stores: 'stores', cash: 'cash', stock: 'stock', quality: 'quality' }
+const TAB_ALIAS: Record<string, Tab> = { pulse: 'overview', overview: 'overview', peaks: 'peaks', peak: 'peaks', menu: 'menu', margin: 'menu', customers: 'guests', guests: 'guests', stores: 'stores', cash: 'cash', stock: 'stock', quality: 'quality' }
 
 function hashQuery(): string {
   const hash = window.location.hash
@@ -68,6 +69,7 @@ export default function Analytics2() {
           onChange={setTab}
           items={[
             { key: 'overview', label: 'Обзор' },
+            { key: 'peaks', label: 'Пики продаж' },
             { key: 'menu', label: 'Меню и маржа' },
             { key: 'guests', label: 'Гости' },
             { key: 'stores', label: 'Точки и смены' },
@@ -79,6 +81,7 @@ export default function Analytics2() {
       </div>
       <div style={{ height: 12 }} />
       {tab === 'overview' && <Pulse q={q} initialHour={initialHour} onGo={(next) => setTab(next)} />}
+      {tab === 'peaks' && <PeaksTab q={q} />}
       {tab === 'menu' && <><MenuTab q={q} /><div style={{ height: 12 }} /><MarginTab q={q} /></>}
       {tab === 'guests' && <CustomersTab q={q} />}
       {tab === 'stores' && <StoresTab data={storesReport.data} error={storesReport.error} q={q} />}

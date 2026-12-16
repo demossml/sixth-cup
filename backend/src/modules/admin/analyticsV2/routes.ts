@@ -3,7 +3,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { db } from '../../../db'
 import { bad } from '../../../lib/errors'
-import { buildCtx, type Ctx } from './query'
+import { buildCtx, storeClause, type Ctx } from './query'
+import { dayStartMs, addDays } from './time'
 import { DEFINITIONS, heatmap, products, quality, stores, summary, timeseries } from './reports'
 import { getDayStartHour, setDayStartHour } from './settings'
 import { getStaffCapacity, getMinStaffOpen, setStaffCapacity, setMinStaffOpen } from './settings'
@@ -21,6 +22,7 @@ import { backfillCashDocuments } from '../../../integrations/evotor/cash/cashBac
 import { clientForStore, resolveToken } from '../../../integrations/evotor/tokenStore'
 import { formatDateWithTime } from '../../../integrations/evotor/client/EvotorClient'
 import { margin } from './margin'
+import { buildPeaks } from './peaks'
 import { customers } from './customers'
 import { receiptDetail, receiptList } from './receipts'
 import { alerts } from './alerts'
@@ -99,7 +101,41 @@ export const adminAnalyticsV2 = new Hono()
     return c.json({ ok: true, dayStartHour: body.data.dayStartHour })
   })
   .post('/analytics/v2/backfill', (c) => c.json({ ok: true, ...backfillFromRaw(db) }))
-  .get('/analytics/v2/margin', (c) => {
+  .get('/analytics/v2/peaks', (c) => {
+ const ctx = ctxOf(c)
+ const grain = c.req.query('peakGrain') === '30m' ? '30m' : 'hour'
+ const mode = c.req.query('mode') === 'sum' ? 'sum' : 'avg'
+ return c.json({ meta: meta(ctx), ...buildPeaks(db, ctx, { grain, mode }) })
+})
+.get('/analytics/v2/peaks/day', (c) => {
+ const date = c.req.query('date') || ''
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('date required YYYY-MM-DD', 400)
+ const base = ctxOf(c)
+ const tz = base.tz
+ const dayStartHour = base.dayStartHour
+ const fromMs = dayStartMs(date, tz, dayStartHour)
+ const toMs = dayStartMs(addDays(date, 1), tz, dayStartHour)
+ const ctx = { ...base, range: { fromMs, toMs, fromDay: date, toDay: date, days: 1 } }
+ const peaks = buildPeaks(db, ctx, { grain: c.req.query('peakGrain') === '30m' ? '30m' : 'hour', mode: 'sum' })
+ const sc = storeClause(ctx, 'r.store_uuid')
+ const top = db.prepare(
+  `SELECT COALESCE(MAX(sl.name_snapshot), sl.evotor_product_uuid, '—') name, SUM(sl.qty) qty, SUM(sl.sum_kopecks) revenue
+   FROM sales_lines sl JOIN sales_receipts r ON r.store_uuid=sl.store_uuid AND r.doc_id=sl.doc_id
+   WHERE r.closed_at>=? AND r.closed_at<? ${sc.sql}
+   GROUP BY COALESCE(CAST(sl.product_id AS TEXT), sl.evotor_product_uuid, sl.name_snapshot)
+   ORDER BY revenue DESC LIMIT 10`,
+ ).all(fromMs, toMs, ...sc.args)
+ return c.json({ meta: meta(ctx), peaks, topProducts: top })
+})
+.get('/analytics/v2/peaks/cell', (c) => {
+ const ctx = ctxOf(c)
+ const grain = c.req.query('peakGrain') === '30m' ? '30m' : 'hour'
+ const dow = Math.max(0, Math.min(6, Number(c.req.query('dow') || 0)))
+ const p = buildPeaks(db, ctx, { grain, mode: c.req.query('mode') === 'sum' ? 'sum' : 'avg' })
+ const weekday = p.weekdays.find((x) => x.dow === dow)
+ return c.json({ meta: meta(ctx), dow, dates: weekday?.dates ?? [] })
+})
+.get('/analytics/v2/margin', (c) => {
     const ctx = ctxOf(c)
     return c.json({ meta: meta(ctx), ...margin(db, ctx) })
   })

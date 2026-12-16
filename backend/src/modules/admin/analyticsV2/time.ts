@@ -94,6 +94,11 @@ export function localParts(ms: number, tz: string, dayStartHour = 0): LocalParts
 }
 
 /** UTC-момент начала бизнес-дня `day` в поясе `tz`. */
+export function localMinute(ms: number, tz: string): number {
+  return wallClock(ms, tz).mi
+}
+
+/** UTC-момент начала бизнес-дня `day` в поясе `tz`. */
 export function dayStartMs(day: string, tz: string, dayStartHour = 0): number {
   const [y, m, d] = day.split('-').map(Number)
   const wall = Date.UTC(y, m - 1, d, dayStartHour, 0, 0)

@@ -66,6 +66,23 @@ export type MarginResp = {
   rows: MarginRow[]
   rowsWithoutCost: MarginRow[]
 }
+
+export type PeaksCell = {
+  dow: number; slot: number; hour: number; minute: number; label: string
+  revenue: number; checks: number; cups: number; cost: number; profit: number; marginPct: number | null
+  avgRevenue: number; avgChecks: number; avgCheck: number; occurrences: number
+  peakRank: number | null; isPeak: boolean; isLow: boolean; scheduledStaff: number
+}
+export type PeakDate = { date: string; dow: number; revenue: number; checks: number; cups: number; avgCheck: number; peakSlot: number | null; deviationPct: number | null }
+export type PeakLowWindow = { startSlot: number; endSlot: number; startLabel: string; endLabel: string; minutes: number; avgRevenue: number }
+export type PeaksResp = {
+  meta: Meta; grain: 'hour' | '30m'; mode: 'avg' | 'sum'; slots: number; slotMinutes: number
+  totals: { revenue: number; checks: number; cups: number; avgCheck: number }
+  occurrences: Record<string, number>
+  cells: PeaksCell[]
+  weekdays: { dow: number; label: string; occurrences: number; avgRevenue: number; avgChecks: number; avgCheck: number; peakSlots: number[]; lowWindows: PeakLowWindow[]; dates: PeakDate[] }[]
+}
+export type PeakDayResp = { meta: Meta; peaks: PeaksResp; topProducts: { name: string; qty: number; revenue: number }[] }
 export type CustomerTop = {
   cardId: string; cardMasked: string; visits: number; revenue: number; avgCheck: number
   lastAt: number; recencyDays: number; isNew: boolean; segment: string
