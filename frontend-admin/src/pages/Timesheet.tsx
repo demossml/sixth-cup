@@ -18,6 +18,7 @@ import ClearPlanDialog from '../timesheet/ClearPlanDialog'
 import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import ConfirmDialog from '../timesheet/ConfirmDialog'
 import TimesheetPayrollTab, { type PayrollPeriod } from '../timesheet/TimesheetPayrollTab'
+import AgentProposalsTab from '../timesheet/AgentProposalsTab'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
 import { resolveDayEntries, type DayEntry } from '../timesheet/dayEntries'
@@ -44,7 +45,7 @@ export default function Timesheet() {
   const [month, setMonth] = useState(() => {
     try { return hashParam('month') || localStorage.getItem('ts_month') || new Date().toISOString().slice(0, 7) } catch { return new Date().toISOString().slice(0, 7) }
   })
-  const [tab, setTab] = useState<'timesheet' | 'payroll'>(() => hashParam('tab') === 'payroll' ? 'payroll' : 'timesheet')
+  const [tab, setTab] = useState<'timesheet' | 'payroll' | 'proposals'>(() => { const t = hashParam('tab'); return t === 'payroll' || t === 'proposals' ? t : 'timesheet' })
   const [payrollPeriod, setPayrollPeriod] = useState<PayrollPeriod>(() => {
     const p = hashParam('period')
     return p === '2' || p === 'all' ? p : '1'
@@ -82,6 +83,7 @@ export default function Timesheet() {
     if (storeUuid) p.set('store', storeUuid)
     if (month) p.set('month', month)
     if (tab === 'payroll') { p.set('tab', 'payroll'); p.set('period', payrollPeriod) }
+    else if (tab === 'proposals') p.set('tab', 'proposals')
     const next = `#/timesheet${p.toString() ? `?${p.toString()}` : ''}`
     if (window.location.hash !== next) window.history.replaceState(null, '', next)
   }, [storeUuid, month, tab, payrollPeriod])
@@ -462,7 +464,7 @@ export default function Timesheet() {
     <section>
       <PageHeader
         title="Табель"
-        subtitle={`${storeName || 'Точка'} · ${monthTitle(month)} · ${tab === 'payroll' ? 'зарплата по факту табеля' : 'сотрудники и факт из Эвотора'}`}
+        subtitle={`${storeName || 'Точка'} · ${monthTitle(month)} · ${tab === 'payroll' ? 'зарплата по факту табеля' : tab === 'proposals' ? 'предложения агента по табелю' : 'сотрудники и факт из Эвотора'}`}
         actions={(
           <div className="ts-toolbar">
             <Button size="sm" variant="secondary" onClick={() => void resyncDirectory()} loading={busy === 'sync' || ts.loading}>Обновить</Button>
@@ -477,6 +479,7 @@ export default function Timesheet() {
           <div className="ts-seg" role="tablist" aria-label="Раздел табеля" style={{ marginBottom: 10 }}>
             <button type="button" className={tab === 'timesheet' ? 'on' : ''} onClick={() => setTab('timesheet')}>Табель</button>
             <button type="button" className={tab === 'payroll' ? 'on' : ''} onClick={() => { setTab('payroll'); setSelected(null); setDrawerOpen(false); setDayPanelDay(null) }}>Зарплата</button>
+            <button type="button" className={tab === 'proposals' ? 'on' : ''} onClick={() => { setTab('proposals'); setSelected(null); setDrawerOpen(false); setDayPanelDay(null) }}>Предложения</button>
           </div>
           <div className="ts-top">
             <Select value={storeUuid} onChange={(e) => { setStoreUuid(e.target.value); setSelected(null) }} style={{ minWidth: 180 }}>
@@ -518,6 +521,8 @@ export default function Timesheet() {
           </div>
           {tab === 'payroll' ? (
             <TimesheetPayrollTab storeUuid={storeUuid} month={month} period={payrollPeriod} onPeriodChange={setPayrollPeriod} />
+          ) : tab === 'proposals' ? (
+            <AgentProposalsTab storeUuid={storeUuid} month={month} onChanged={() => reloadAll(true)} />
           ) : (
             <>
         {ts.data?.sync && (
