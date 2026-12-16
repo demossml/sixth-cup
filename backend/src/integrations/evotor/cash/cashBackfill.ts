@@ -8,7 +8,7 @@ type CashClient = {
   getDocuments: (storeId: string, since: string, until: string, types?: string, cursor?: string) => Promise<unknown>
 }
 
-const BACKFILL_TYPES = ['OPEN_SESSION','CLOSE_SESSION','CASH_INCOME','CASH_OUTCOME','SELL','PAYBACK'].join(',')
+const BACKFILL_TYPES = ['OPEN_SESSION','POS_OPEN_SESSION','CLOSE_SESSION','CASH_INCOME','CASH_OUTCOME','SELL','PAYBACK','CORRECTION'].join(',')
 
 function asArray(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw
@@ -54,7 +54,7 @@ export async function backfillCashDocuments(
           const r = ingestCashDocument(db, storeUuid, doc, { now: opts.now ?? Date.now(), source: 'backfill' })
           if (r.ok) ingested++
           else if (r.reason !== 'unsupported_or_invalid_document') errors++
-          if (opts.includeSales && (doc.type === 'SELL' || doc.type === 'PAYBACK')) {
+          if (opts.includeSales) {
             try { ingestSalesDocument(db, storeUuid, doc, { now: opts.now }) } catch { /* analytics/sales must not fail cash backfill */ }
           }
         } catch (e) {

@@ -301,7 +301,7 @@ export const adminAnalyticsV2 = new Hono()
       const fromIso = formatDateWithTime(new Date(`${body.data.from}T00:00:00`), false)
       const toIso = formatDateWithTime(new Date(`${body.data.to}T23:59:59`), true)
       const actor = String((c as unknown as { get?: (k: string) => unknown }).get?.('adminRole') ?? 'admin')
-      const result = await backfillCashDocuments(db, body.data.storeUuid, fromIso, toIso, client, { actor })
+      const result = await backfillCashDocuments(db, body.data.storeUuid, fromIso, toIso, client, { actor, includeSales: true })
       return c.json({ ...result })
     } catch (e) {
       throw bad(String(e), 502)

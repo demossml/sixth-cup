@@ -11,6 +11,7 @@ import { applyStockForDocument } from '../processing/StockHandler'
 import { ingestSalesDocument } from '../../../modules/admin/analyticsV2/ingest'
 import { ingestCashDocument } from '../cash/cashIngest'
 import { CASH_DOC_TYPES } from '../cash/cashParser'
+import { effectiveSalesType, rawDocumentType } from '../documentTypes'
 import { hasLoyaltySc } from '../loyaltyExtras'
 import { log, shortId } from '../../../lib/logBuffer'
 import { anyTokenConfigured, clientForStore, listActivePlainTokens } from '../tokenStore'
@@ -170,12 +171,16 @@ export class PollService {
    * Склад идёт вторым, чтобы его ошибка не затирала статус лояльности (W05).
    */
   private processDocument(storeUuid: string, doc: Record<string, unknown>) {
-    const type = String(doc.type ?? '')
-    if (type !== 'SELL' && type !== 'PAYBACK') return
-    this.processLoyalty(storeUuid, doc, type)
-    this.processStock(storeUuid, doc)
-    this.processSales(storeUuid, doc)
-    this.processCash(storeUuid, doc)
+    const rawType = rawDocumentType(doc)
+    const type = effectiveSalesType(doc)
+    if (!type) return
+    // CORRECTION targeting SELL/PAYBACK is processed with the effective sale type,
+    // while evotor_docs keeps the original document type.
+    const normalized = rawType === type ? doc : { ...doc, type }
+    this.processLoyalty(storeUuid, normalized, type)
+    this.processStock(storeUuid, normalized)
+    this.processSales(storeUuid, normalized)
+    this.processCash(storeUuid, normalized)
   }
 
   /** Кассовые факты (SELL/PAYBACK) в отдельный слой cash_*; ошибка не меняет статус документа. */

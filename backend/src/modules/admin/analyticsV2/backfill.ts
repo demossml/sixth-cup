@@ -9,7 +9,7 @@ export function backfillFromRaw(db: Database.Database, limit = 5000): { scanned:
   const rows = db
     .prepare(
       `SELECT d.store_uuid, d.raw_json FROM evotor_docs d
-        WHERE d.type IN ('SELL','PAYBACK')
+        WHERE d.type IN ('SELL','PAYBACK','CORRECTION')
           AND NOT EXISTS (SELECT 1 FROM sales_receipts s WHERE s.store_uuid=d.store_uuid AND s.doc_id=d.doc_id)
         LIMIT ?`,
     )

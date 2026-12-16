@@ -46,10 +46,11 @@ function number(value: unknown): number {
 
 function transactions(doc: Record<string, unknown>): Tx[] {
   const tx = doc.transactions
-  if (Array.isArray(tx)) return tx.filter((x): x is Tx => Boolean(obj(x)))
+  if (Array.isArray(tx) && tx.length) return tx.filter((x): x is Tx => Boolean(obj(x)))
   const body = obj(doc.body)
   const positions = body?.positions
-  if (Array.isArray(positions)) return positions.filter((x): x is Tx => Boolean(obj(x)))
+  if (Array.isArray(positions) && positions.length) return positions.filter((x): x is Tx => Boolean(obj(x)))
+  if (Array.isArray(tx)) return tx.filter((x): x is Tx => Boolean(obj(x)))
   return []
 }
 
@@ -128,7 +129,7 @@ export function positionSumKopecks(tx: Tx, alreadyKopecks: boolean): number {
 
 /** Название позиции для снимка `sales_lines.name_snapshot`. */
 export function positionName(tx: Tx): string | null {
-  const value = tx.commodityName ?? tx.commodity_name ?? tx.productName ?? tx.name
+  const value = tx.commodityName ?? tx.commodity_name ?? tx.productName ?? tx.product_name ?? tx.name
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
@@ -138,8 +139,9 @@ function amountKopecks(doc: Record<string, unknown>, txs: Tx[], scale: 'rub' | '
 
   const body = obj(doc.body)
   const candidates = [
-    doc.closeResultSum, doc.close_result_sum, doc.closeSum, doc.close_sum,
-    body?.closeResultSum, body?.closeSum, body?.sum, doc.sum,
+    doc.closeResultSum, doc.close_result_sum, doc.result_sum, doc.resultSum,
+    doc.closeSum, doc.close_sum, body?.closeResultSum, body?.closeSum,
+    body?.result_sum, body?.resultSum, body?.sum, doc.sum,
   ]
   for (const value of candidates) {
     const n = number(value)
@@ -164,7 +166,7 @@ function documentIdOf(doc: Record<string, unknown>): string | null {
 function baseDocumentIdOf(doc: Record<string, unknown>): string {
   const body = obj(doc.body)
   return String(
-    doc.baseDocumentUUID ?? doc.base_document_uuid ?? body?.baseDocumentUUID ?? body?.base_document_id ?? '',
+    doc.baseDocumentUUID ?? doc.base_document_uuid ?? body?.baseDocumentUUID ?? body?.base_document_uuid ?? body?.base_document_id ?? body?.baseDocumentId ?? doc.baseDocumentId ?? '',
   ).trim()
 }
 
