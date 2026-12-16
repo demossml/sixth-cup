@@ -3,6 +3,8 @@ import { log, shortId } from '../../../lib/logBuffer'
 import { backfillCashDocuments } from '../cash/cashBackfill'
 import { anyTokenConfigured, clientForStore } from '../tokenStore'
 import { SALES_PARSER_VERSION } from '../../../modules/admin/analyticsV2/ingest'
+import { tzForEvotorStore } from '../../../modules/admin/analyticsV2/settings'
+import { localMinute } from '../../../modules/admin/analyticsV2/time'
 
 function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`)
@@ -65,4 +67,26 @@ export async function repairStaleSales(db: Database.Database): Promise<{ stores:
   }
   if (runs) log.info('sales repair finished', { stores: rows.length, runs, seen, salesIngested, errors })
   return { stores: rows.length, runs, seen, salesIngested, errors }
+}
+
+/** Backfill local_minute для старых строк sales_receipts (30-минутные пики). */
+export function backfillLocalMinute(db: Database.Database): { rows: number } {
+  try {
+    const rows = db.prepare(`SELECT store_uuid storeUuid, doc_id docId, closed_at closedAt FROM sales_receipts WHERE local_minute=0 AND closed_at IS NOT NULL`).all() as { storeUuid: string; docId: string; closedAt: number }[]
+    if (!rows.length) return { rows: 0 }
+    const upd = db.prepare(`UPDATE sales_receipts SET local_minute=? WHERE store_uuid=? AND doc_id=?`)
+    let changed = 0
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        const m = localMinute(Number(r.closedAt), tzForEvotorStore(db, r.storeUuid))
+        if (m !== 0) { upd.run(m, r.storeUuid, r.docId); changed++ }
+      }
+    })
+    tx()
+    if (changed) log.info('local_minute backfill finished', { rows: changed })
+    return { rows: changed }
+  } catch (e) {
+    log.warn('local_minute backfill failed', { error: String(e).slice(0, 160) })
+    return { rows: 0 }
+  }
 }

@@ -4,6 +4,7 @@ import { config } from './config'
 import { seedIfEmpty } from './db/seed'
 import { migrateMilkFromAddonSchemes } from './modules/catalog/milkFromAddons'
 import { PollService } from './integrations/evotor/sync/PollService'
+import { backfillLocalMinute } from './integrations/evotor/sync/salesRepair'
 import { repairStaleSales } from './integrations/evotor/sync/salesRepair'
 import { db } from './db'
 import { evotorConfig } from './config'
@@ -103,6 +104,7 @@ if (evotorConfig.enabled || anyTokenConfigured(db)) {
   void ensureEvotorDirectoryFresh(db, { force: true }).catch((e) => console.error('[evotor] directory sync failed', String(e)))
   // После обновления парсера автоматически перечитываем старые продажи/кассу.
   void repairStaleSales(db).catch((e) => console.error('[evotor] sales repair failed', String(e)))
+try { backfillLocalMinute(db) } catch (e) { console.error('[evotor] local_minute backfill failed', String(e)) }
   void tick()
   setInterval(() => void tick(), Math.max(15, evotorConfig.pollIntervalSec) * 1000)
   setInterval(() => void hourly(), 3_600_000)

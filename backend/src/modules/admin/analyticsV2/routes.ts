@@ -54,6 +54,15 @@ function ctxOf(c: { req: { query: () => Record<string, string> } }): Ctx {
 }
 
 
+
+const PEAK_DOW_LABELS = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+function ctxOfQuery(raw: Record<string, string>): Ctx {
+ try { return buildCtx(db, raw) } catch (e) {
+  if (e instanceof z.ZodError) throw bad(`Invalid params: ${e.issues.map((i) => i.path.join('.')).join(',')}`, 400)
+  throw e
+ }
+}
+
 function csvCell(v: unknown): string {
   const t = v == null ? '' : String(v)
   return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
@@ -101,22 +110,28 @@ export const adminAnalyticsV2 = new Hono()
     return c.json({ ok: true, dayStartHour: body.data.dayStartHour })
   })
   .post('/analytics/v2/backfill', (c) => c.json({ ok: true, ...backfillFromRaw(db) }))
-  .get('/analytics/v2/peaks', (c) => {
- const ctx = ctxOf(c)
- const grain = c.req.query('peakGrain') === '30m' ? '30m' : 'hour'
- const mode = c.req.query('mode') === 'sum' ? 'sum' : 'avg'
- return c.json({ meta: meta(ctx), ...buildPeaks(db, ctx, { grain, mode }) })
+.get('/analytics/v2/peaks', (c) => {
+ const raw = { ...c.req.query() }
+ const grainRaw = raw.grain ?? raw.peakGrain
+ if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
+ delete raw.grain; delete raw.peakGrain
+ const ctx = ctxOfQuery(raw)
+ const bm = Number(c.req.query('breakMinutes') ?? 30)
+ const breakMinutes = bm === 45 ? 45 : bm === 60 ? 60 : 30
+ return c.json({ meta: meta(ctx), ...buildPeaks(db, ctx, { grain: grainRaw === '30m' ? '30m' : 'hour', mode: c.req.query('mode') === 'sum' ? 'sum' : 'avg', breakMinutes }) })
 })
 .get('/analytics/v2/peaks/day', (c) => {
  const date = c.req.query('date') || ''
  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('date required YYYY-MM-DD', 400)
- const base = ctxOf(c)
- const tz = base.tz
- const dayStartHour = base.dayStartHour
- const fromMs = dayStartMs(date, tz, dayStartHour)
- const toMs = dayStartMs(addDays(date, 1), tz, dayStartHour)
+ const raw = { ...c.req.query() }
+ const grainRaw = raw.grain ?? raw.peakGrain
+ if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
+ delete raw.grain; delete raw.peakGrain; delete raw.date
+ const base = ctxOfQuery(raw)
+ const fromMs = dayStartMs(date, base.tz, base.dayStartHour)
+ const toMs = dayStartMs(addDays(date, 1), base.tz, base.dayStartHour)
  const ctx = { ...base, range: { fromMs, toMs, fromDay: date, toDay: date, days: 1 } }
- const peaks = buildPeaks(db, ctx, { grain: c.req.query('peakGrain') === '30m' ? '30m' : 'hour', mode: 'sum' })
+ const peaks = buildPeaks(db, ctx, { grain: grainRaw === '30m' ? '30m' : 'hour', mode: 'sum' })
  const sc = storeClause(ctx, 'r.store_uuid')
  const top = db.prepare(
   `SELECT COALESCE(MAX(sl.name_snapshot), sl.evotor_product_uuid, '—') name, SUM(sl.qty) qty, SUM(sl.sum_kopecks) revenue
@@ -128,12 +143,36 @@ export const adminAnalyticsV2 = new Hono()
  return c.json({ meta: meta(ctx), peaks, topProducts: top })
 })
 .get('/analytics/v2/peaks/cell', (c) => {
- const ctx = ctxOf(c)
- const grain = c.req.query('peakGrain') === '30m' ? '30m' : 'hour'
- const dow = Math.max(0, Math.min(6, Number(c.req.query('dow') || 0)))
- const p = buildPeaks(db, ctx, { grain, mode: c.req.query('mode') === 'sum' ? 'sum' : 'avg' })
- const weekday = p.weekdays.find((x) => x.dow === dow)
- return c.json({ meta: meta(ctx), dow, dates: weekday?.dates ?? [] })
+ const raw = { ...c.req.query() }
+ const grainRaw = raw.grain ?? raw.peakGrain
+ if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
+ delete raw.grain; delete raw.peakGrain; delete raw.dow; delete raw.slot
+ const ctx = ctxOfQuery(raw)
+ const grain = grainRaw === '30m' ? '30m' : 'hour'
+ const dow = Number(c.req.query('dow')); const slot = Number(c.req.query('slot'))
+ const maxSlot = grain === '30m' ? 47 : 23
+ if (!Number.isInteger(dow) || dow < 0 || dow > 6) throw bad('dow must be 0..6', 400)
+ if (!Number.isInteger(slot) || slot < 0 || slot > maxSlot) throw bad('slot out of range', 400)
+ const sc = storeClause(ctx, 'r.store_uuid')
+ const rows = db.prepare(
+  `SELECT r.local_day day, r.local_hour hour, r.local_minute minute,
+          COALESCE(SUM(r.net_kop),0) revenue, SUM(CASE WHEN r.type='SELL' THEN 1 ELSE 0 END) checks, COALESCE(SUM(r.cups),0) cups
+   FROM sales_receipts r WHERE r.closed_at>=? AND r.closed_at<? AND r.local_dow=? ${sc.sql}
+   GROUP BY r.local_day, r.local_hour, r.local_minute ORDER BY r.local_day`,
+ ).all(ctx.range.fromMs, ctx.range.toMs, dow, ...sc.args) as { day: string; hour: number; minute: number; revenue: number; checks: number; cups: number }[]
+ const want = (h: number, mi: number) => grain === '30m' ? h * 2 + (mi >= 30 ? 1 : 0) : h
+ const dates = rows.filter((r) => want(r.hour, r.minute) === slot).map((r) => ({ date: r.day, revenue: r.revenue, checks: r.checks, cups: r.cups, avgCheck: r.checks > 0 ? Math.round(r.revenue / r.checks) : 0 }))
+ return c.json({ meta: meta(ctx), dow, slot, grain, label: grain === 'hour' ? `${String(slot).padStart(2, '0')}:00` : `${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}`, dates })
+})
+.get('/analytics/v2/peaks/export', (c) => {
+ const raw = { ...c.req.query() }
+ const grainRaw = raw.grain ?? raw.peakGrain
+ if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
+ delete raw.grain; delete raw.peakGrain; delete raw.format
+ const ctx = ctxOfQuery(raw)
+ const p = buildPeaks(db, ctx, { grain: grainRaw === '30m' ? '30m' : 'hour', mode: c.req.query('mode') === 'sum' ? 'sum' : 'avg' })
+ const rows = p.cells.map((x) => [PEAK_DOW_LABELS[x.dow], x.label, x.open ? 'open' : 'closed', x.revenue, x.checks, x.cups, x.profit ?? '', x.marginPct ?? '', x.scheduledStaff, x.recommendedStaff, x.staffStatus])
+ return csvResponse(`peaks-${ctx.range.fromDay}-${ctx.range.toDay}.csv`, ['День', 'Слот', 'Статус', 'Выручка, ₽', 'Чеки', 'Чашки', 'Прибыль, ₽', 'Маржа, %', 'В графике', 'Нужно', 'Статус'], rows)
 })
 .get('/analytics/v2/margin', (c) => {
     const ctx = ctxOf(c)

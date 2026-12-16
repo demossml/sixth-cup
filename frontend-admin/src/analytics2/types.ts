@@ -68,19 +68,26 @@ export type MarginResp = {
 }
 
 export type PeaksCell = {
-  dow: number; slot: number; hour: number; minute: number; label: string
-  revenue: number; checks: number; cups: number; cost: number; profit: number; marginPct: number | null
-  avgRevenue: number; avgChecks: number; avgCheck: number; occurrences: number
-  peakRank: number | null; isPeak: boolean; isLow: boolean; scheduledStaff: number
+  dow: number; slot: number; hour: number; minute: number; label: string; open: boolean; closed?: boolean
+  revenue: number; checks: number; cups: number; cost: number; profit: number | null; marginPct: number | null
+  costMissing: boolean; avgRevenue: number; avgChecks: number; avgCheck: number; occurrences: number
+  receiptsWithCard: number; repeatReceipts: number; repeatPct: number | null
+  peakRank: number | null; isPeak: boolean; isLow: boolean
+  scheduledStaffAvg: number; scheduledStaffSum: number; scheduledStaff: number
+  recommendedStaff: number; staffGap: number; staffStatus: 'ok' | 'shortage' | 'surplus'
 }
-export type PeakDate = { date: string; dow: number; revenue: number; checks: number; cups: number; avgCheck: number; peakSlot: number | null; deviationPct: number | null }
-export type PeakLowWindow = { startSlot: number; endSlot: number; startLabel: string; endLabel: string; minutes: number; avgRevenue: number }
+export type PeakDate = { date: string; dow: number; open?: boolean; revenue: number; checks: number; cups: number; avgCheck: number; peakSlot: number | null; deviationPct: number | null; repeatReceipts?: number; receiptsWithCard?: number }
+export type PeakLowWindow = { startSlot: number; endSlot: number; startLabel: string; endLabel: string; minutes: number; avgRevenue: number; staffAvailable: number; requiresCover: boolean; reason: string }
+export type PeakForecastRow = { dow: number; slot: number; label: string; revenueKop: number; checks: number; cups: number; weeksUsed: number; confidence: 'low' | 'medium' | 'high' }
 export type PeaksResp = {
-  meta: Meta; grain: 'hour' | '30m'; mode: 'avg' | 'sum'; slots: number; slotMinutes: number
+  meta: Meta; grain: 'hour' | '30m'; mode: 'avg' | 'sum'; slots: number; slotMinutes: number; breakMinutes: number
+  occurrencesBasis: 'store_hours' | 'open_time' | 'unknown'; smallSample: boolean; coverageDays: number
+  periodTotals: { revenueKop: number; checks: number; cups: number; grossProfitKop: number | null; costMissing: boolean; avgCheckKop: number; receiptsWithCard: number; repeatReceipts: number; repeatPct: number | null }
   totals: { revenue: number; checks: number; cups: number; avgCheck: number }
   occurrences: Record<string, number>
   cells: PeaksCell[]
-  weekdays: { dow: number; label: string; occurrences: number; avgRevenue: number; avgChecks: number; avgCheck: number; peakSlots: number[]; lowWindows: PeakLowWindow[]; dates: PeakDate[] }[]
+  weekdays: { dow: number; label: string; occurrences: number; totalRevenueKop: number; totalChecks: number; avgRevenue: number; avgChecks: number; avgCheck: number; peakSlots: number[]; lowWindows: PeakLowWindow[]; recommendedBreaks: PeakLowWindow[]; shortageSlots: number[]; dates: PeakDate[] }[]
+  forecast: PeakForecastRow[]
 }
 export type PeakDayResp = { meta: Meta; peaks: PeaksResp; topProducts: { name: string; qty: number; revenue: number }[] }
 export type CustomerTop = {
