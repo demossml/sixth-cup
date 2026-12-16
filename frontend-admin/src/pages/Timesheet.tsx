@@ -17,11 +17,20 @@ import PeriodPanel from '../timesheet/PeriodPanel'
 import ClearPlanDialog from '../timesheet/ClearPlanDialog'
 import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import ConfirmDialog from '../timesheet/ConfirmDialog'
+import TimesheetPayrollTab, { type PayrollPeriod } from '../timesheet/TimesheetPayrollTab'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
 import { resolveDayEntries, type DayEntry } from '../timesheet/dayEntries'
 import { matchTone } from '../timesheet/types'
 import '../timesheet/timesheet.css'
+
+function hashParam(name: string): string | null {
+  try {
+    const hash = window.location.hash
+    const raw = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : window.location.search.replace(/^\?/, '')
+    return new URLSearchParams(raw).get(name)
+  } catch { return null }
+}
 
 export default function Timesheet() {
   const { push } = useToast()
@@ -30,10 +39,15 @@ export default function Timesheet() {
   const meApi = useApi<Me>('/me')
   const storeList = storesApi.data?.stores ?? []
   const [storeUuid, setStoreUuid] = useState(() => {
-    try { return localStorage.getItem('ts_store') || '' } catch { return '' }
+    try { return hashParam('store') || localStorage.getItem('ts_store') || '' } catch { return '' }
   })
   const [month, setMonth] = useState(() => {
-    try { return localStorage.getItem('ts_month') || new Date().toISOString().slice(0, 7) } catch { return new Date().toISOString().slice(0, 7) }
+    try { return hashParam('month') || localStorage.getItem('ts_month') || new Date().toISOString().slice(0, 7) } catch { return new Date().toISOString().slice(0, 7) }
+  })
+  const [tab, setTab] = useState<'timesheet' | 'payroll'>(() => hashParam('tab') === 'payroll' ? 'payroll' : 'timesheet')
+  const [payrollPeriod, setPayrollPeriod] = useState<PayrollPeriod>(() => {
+    const p = hashParam('period')
+    return p === '2' || p === 'all' ? p : '1'
   })
   const [view, setView] = useState<'calendar' | 'grid'>(() => {
     try { return localStorage.getItem('ts_view') === 'grid' ? 'grid' : 'calendar' } catch { return 'calendar' }
@@ -63,6 +77,14 @@ export default function Timesheet() {
   useEffect(() => { try { localStorage.setItem('ts_store', storeUuid) } catch { /* */ } }, [storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_month', month) } catch { /* */ } }, [month])
   useEffect(() => { try { localStorage.setItem('ts_view', view) } catch { /* */ } }, [view])
+  useEffect(() => {
+    const p = new URLSearchParams()
+    if (storeUuid) p.set('store', storeUuid)
+    if (month) p.set('month', month)
+    if (tab === 'payroll') { p.set('tab', 'payroll'); p.set('period', payrollPeriod) }
+    const next = `#/timesheet${p.toString() ? `?${p.toString()}` : ''}`
+    if (window.location.hash !== next) window.history.replaceState(null, '', next)
+  }, [storeUuid, month, tab, payrollPeriod])
   useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setReopenOpen(false); setReopenSel(null); setHistoryOpen(false); setHistoryId(null); setClearOpen(false); setDayOpen(false); setTplOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
 
   const q = storeUuid ? `storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : ''
@@ -420,7 +442,7 @@ export default function Timesheet() {
     <section>
       <PageHeader
         title="Табель"
-        subtitle={`${storeName || 'Точка'} · ${monthTitle(month)} · сотрудники и факт из Эвотора`}
+        subtitle={`${storeName || 'Точка'} · ${monthTitle(month)} · ${tab === 'payroll' ? 'зарплата по факту табеля' : 'сотрудники и факт из Эвотора'}`}
         actions={(
           <div className="ts-toolbar">
             <Button size="sm" variant="secondary" onClick={() => void resyncDirectory()} loading={busy === 'sync' || ts.loading}>Обновить</Button>
@@ -432,6 +454,10 @@ export default function Timesheet() {
       {!storesApi.loading && storeList.length === 0 && <Card><EmptyState title="Нет точек Эвотора" text="Сохраните токен Эвтора в разделе «Касса» — точки, сотрудники и кассы появятся автоматически." /></Card>}
       {storeList.length > 0 && (
         <>
+          <div className="ts-seg" role="tablist" aria-label="Раздел табеля" style={{ marginBottom: 10 }}>
+            <button type="button" className={tab === 'timesheet' ? 'on' : ''} onClick={() => setTab('timesheet')}>Табель</button>
+            <button type="button" className={tab === 'payroll' ? 'on' : ''} onClick={() => { setTab('payroll'); setSelected(null); setDrawerOpen(false); setDayPanelDay(null) }}>Зарплата</button>
+          </div>
           <div className="ts-top">
             <Select value={storeUuid} onChange={(e) => { setStoreUuid(e.target.value); setSelected(null) }} style={{ minWidth: 180 }}>
               {storeList.map((s) => <option key={s.uuid} value={s.uuid}>{s.name || s.uuid.slice(0, 8)}</option>)}
@@ -440,6 +466,8 @@ export default function Timesheet() {
             <input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setSelected(null) }} style={{ border: '1px solid #e3e5ea', borderRadius: 9, padding: '7px 9px', fontSize: 13 }} />
             <Button size="sm" variant="secondary" onClick={() => { setMonth(new Date().toISOString().slice(0, 7)); setSelected(null) }}>Сегодня</Button>
             <Button size="sm" variant="secondary" onClick={() => { setMonth(shiftMonth(month, 1)); setSelected(null) }}>→</Button>
+            {tab === 'timesheet' && (
+              <>
             <div className="ts-seg" role="tablist" aria-label="Вид табеля">
               <button type="button" className={view === 'calendar' ? 'on' : ''} onClick={() => setView('calendar')}>Календарь</button>
               <button type="button" className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}>Таблица</button>
@@ -465,8 +493,14 @@ export default function Timesheet() {
                 onSettings={() => nav('/timesheet/settings')}
               />
             </div>
+              </>
+            )}
           </div>
-          {ts.data?.sync && (
+          {tab === 'payroll' ? (
+            <TimesheetPayrollTab storeUuid={storeUuid} month={month} period={payrollPeriod} onPeriodChange={setPayrollPeriod} />
+          ) : (
+            <>
+        {ts.data?.sync && (
             <div style={{ fontSize: 11, color: '#707784', marginBottom: 8 }}>
               Синхронизировано из Эвотора: {ts.data.sync.employees} сотрудников, {ts.data.sync.devices} касс
               {ts.data.sync.lastSyncedAt ? ` · ${new Date(ts.data.sync.lastSyncedAt).toLocaleString('ru-RU')}` : ''}
@@ -530,6 +564,8 @@ export default function Timesheet() {
             <span className="ts-legend-row"><span className="ts-legend-dot" style={{ background: '#b43b3b' }} /> не вышел</span>
             <span className="ts-legend-row">Сотрудники и точки — из Эвотора, без ручного создания.</span>
           </div>
+            </>
+          )}
         </>
       )}
 
