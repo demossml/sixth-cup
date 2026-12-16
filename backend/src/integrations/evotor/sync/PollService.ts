@@ -8,7 +8,7 @@ import { mapLimit } from '../../../lib/concurrency'
 import { evotorConfig } from '../../../config'
 import { handlePayback, handleSell, sellInternals } from '../processing/SellHandler'
 import { applyStockForDocument } from '../processing/StockHandler'
-import { ingestSalesDocument } from '../../../modules/admin/analyticsV2/ingest'
+import { ingestSalesDocument, SALES_PARSER_VERSION } from '../../../modules/admin/analyticsV2/ingest'
 import { ingestCashDocument } from '../cash/cashIngest'
 import { CASH_DOC_TYPES } from '../cash/cashParser'
 import { effectiveSalesType, rawDocumentType } from '../documentTypes'
@@ -465,7 +465,7 @@ export class PollService {
     const now = Date.now()
     let maxClose = sinceMs
     const existingDoc = this.db.prepare(`SELECT status FROM evotor_docs WHERE store_uuid=? AND doc_id=?`)
-    const existingSale = this.db.prepare(`SELECT 1 AS n FROM sales_receipts WHERE store_uuid=? AND doc_id=?`)
+    const existingSale = this.db.prepare(`SELECT parser_version AS parserVersion FROM sales_receipts WHERE store_uuid=? AND doc_id=?`)
     for (const doc of items) {
       const id = docIdOf(doc)
       if (!id) continue
@@ -499,7 +499,8 @@ export class PollService {
       } else if (business) {
         // Старые/залипшие документы: REPROCESS IGNORED/RECEIVED/FAILED и PROCESSED без sales_receipts.
         const old = existingDoc.get(storeUuid, id) as { status: string } | undefined
-        const missingSale = ['SELL', 'PAYBACK', 'CORRECTION'].includes(type) && !existingSale.get(storeUuid, id)
+        const saleRow = existingSale.get(storeUuid, id) as { parserVersion?: number } | undefined
+        const missingSale = ['SELL', 'PAYBACK', 'CORRECTION'].includes(type) && (!saleRow || Number(saleRow.parserVersion ?? 0) < SALES_PARSER_VERSION)
         if (old && (old.status !== 'PROCESSED' || missingSale)) this.processDocument(storeUuid, doc)
       }
     }

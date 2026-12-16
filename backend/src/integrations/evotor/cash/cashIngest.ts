@@ -77,6 +77,8 @@ function upsertShift(db: Database.Database, storeUuid: string, op: ParsedCashOpe
   )
 }
 
+export const CASH_PARSER_VERSION = 2
+
 export function ingestCashDocument(
   db: Database.Database,
   storeUuid: string,
@@ -100,8 +102,8 @@ export function ingestCashDocument(
         INSERT INTO cash_operations(
           store_uuid,doc_id,session_id,session_number,device_uuid,type,occurred_at,local_day,local_hour,
           employee_uuid,employee_code,employee_name_snapshot,total_kop,cash_kop,card_kop,other_kop,unknown_kop,
-          category_id,category_name,receiver,fiscal_document_number,base_doc_id,note,created_at,updated_at
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          category_id,category_name,receiver,fiscal_document_number,base_doc_id,note,created_at,updated_at,parser_version
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(store_uuid,doc_id) DO UPDATE SET
           session_id=excluded.session_id, session_number=excluded.session_number, device_uuid=excluded.device_uuid,
           type=excluded.type, occurred_at=excluded.occurred_at, local_day=excluded.local_day, local_hour=excluded.local_hour,
@@ -111,14 +113,14 @@ export function ingestCashDocument(
           other_kop=excluded.other_kop, unknown_kop=excluded.unknown_kop,
           category_id=excluded.category_id, category_name=excluded.category_name, receiver=excluded.receiver,
           fiscal_document_number=excluded.fiscal_document_number, base_doc_id=excluded.base_doc_id,
-          updated_at=excluded.updated_at
+          updated_at=excluded.updated_at, parser_version=excluded.parser_version
       `).run(
         storeUuid, parsed.docId, parsed.sessionId, parsed.sessionNumber, parsed.deviceUuid, parsed.type,
         parsed.occurredAt, parsed.localDay, parsed.localHour,
         parsed.employeeUuid, parsed.employeeCode, empName,
         parsed.totalKop, parsed.cashKop, parsed.cardKop, parsed.otherKop, parsed.unknownKop,
         parsed.categoryId, parsed.categoryName, parsed.receiver, parsed.fiscalDocumentNumber, parsed.baseDocId,
-        null, now, now,
+        null, now, now, CASH_PARSER_VERSION,
       )
       db.prepare(`DELETE FROM cash_payments WHERE store_uuid=? AND doc_id=?`).run(storeUuid, parsed.docId)
       const insPay = db.prepare(`

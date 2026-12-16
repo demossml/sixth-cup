@@ -10,6 +10,8 @@ import { effectiveSalesType } from '../../../integrations/evotor/documentTypes'
 
 type Doc = Record<string, unknown>
 
+export const SALES_PARSER_VERSION = 2
+
 export type IngestResult = { ok: boolean; reason?: string; docId?: string; netKop?: number }
 
 function closeMs(doc: Doc): number {
@@ -67,20 +69,20 @@ export function ingestSalesDocument(db: Database.Database, storeUuid: string, do
 
   const run = db.transaction(() => {
     db.prepare(
-      `INSERT INTO sales_receipts(store_uuid,doc_id,type,sign,closed_at,local_day,local_hour,local_dow,net_kop,discount_kop,qty,cups,lines,device_uuid,session_id,card_id,base_doc_id,channel,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'kassa',?)
+      `INSERT INTO sales_receipts(store_uuid,doc_id,type,sign,closed_at,local_day,local_hour,local_dow,net_kop,discount_kop,qty,cups,lines,device_uuid,session_id,card_id,base_doc_id,channel,created_at,parser_version)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'kassa',?,?)
        ON CONFLICT(store_uuid,doc_id) DO UPDATE SET
          type=excluded.type, sign=excluded.sign, closed_at=excluded.closed_at, local_day=excluded.local_day,
          local_hour=excluded.local_hour, local_dow=excluded.local_dow, net_kop=excluded.net_kop,
          discount_kop=excluded.discount_kop, qty=excluded.qty, cups=excluded.cups, lines=excluded.lines,
          device_uuid=excluded.device_uuid, session_id=excluded.session_id, card_id=excluded.card_id,
-         base_doc_id=excluded.base_doc_id`,
+         base_doc_id=excluded.base_doc_id, parser_version=excluded.parser_version`,
     ).run(
       storeUuid, docId, type, sign, closedAt, lp.day, lp.hour, lp.dow,
       sign * amount, sign * discTotal, sign * qtyTotal, sign * cups, byProduct.size,
       (doc.deviceUuid ?? doc.device_id ?? null) as string | null,
       (doc.sessionUuid ?? doc.session_id ?? null) as string | null,
-      cardId, base, now,
+      cardId, base, now, SALES_PARSER_VERSION,
     )
     // A4: строки без UUID пишет P03 (salesLines.ts) под ключом `noid:<i>` — их не трогаем,
     // иначе отчёт по позициям потеряет такие чеки. Перезаписываем только свои ключи.
