@@ -135,4 +135,20 @@ describe('печатная ТТК: модель карточки', () => {
     expect(p.versionText).toMatch(/зима/)
     expect(techCardPrint(card({ version: null })).versionText).toBe('черновик без версии')
   })
+  it('режим бариста: без цен, себестоимости, маржи и подписей', () => {
+    const p = techCardPrint(card({ version: { id: 3, validFrom: 1, note: 'зима', methodText: 'Новая технология' } }), { mode: 'barista' })
+    expect(p.mode).toBe('barista')
+    expect(p.rows[0].unitPriceRub).toBe('')
+    expect(p.rows[0].sumRub).toBe('')
+    expect(p.totals.map((t) => t.label)).toEqual(['Выход изделия'])
+    expect(p.technology).toContain('Новая технология')
+    expect(p.warnings.join(' ')).not.toMatch(/цена|себестоимость|фудкост/)
+  })
+
+  it('режим бариста предупреждает о пустой технологии', () => {
+    const p = techCardPrint(card({ methodText: '  ' }), { mode: 'barista' })
+    expect(p.technology).toBe('Технология не заполнена')
+    expect(p.warnings.join(' ')).toMatch(/Технология приготовления не заполнена/)
+  })
+
 })

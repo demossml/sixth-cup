@@ -28,7 +28,10 @@ export type PrintIngredientRow = {
 
 export type PrintTotalRow = { label: string; value: string; strong?: boolean }
 
+export type TechCardPrintMode = 'cost' | 'barista'
+
 export type TechCardPrint = {
+  mode: TechCardPrintMode
   number: string
   title: string
   kind: string
@@ -64,7 +67,7 @@ function lossesText(line: CardLine): string | null {
 }
 
 /** Строка таблицы «Рецептура» — ровно те графы, что нужны на кухне и бухгалтеру. */
-export function ingredientRow(line: CardLine, index: number, fallbackUnit: Unit): PrintIngredientRow {
+export function ingredientRow(line: CardLine, index: number, fallbackUnit: Unit, mode: TechCardPrintMode = 'cost'): PrintIngredientRow {
   return {
     n: index + 1,
     name: line.stockItemName ?? line.childCardName ?? '—',
@@ -72,8 +75,8 @@ export function ingredientRow(line: CardLine, index: number, fallbackUnit: Unit)
     netto: num(line.qtyNetto),
     out: num(line.qtyYield),
     unit: lineUnit(line, fallbackUnit),
-    unitPriceRub: line.unitCostRub == null ? '—' : money(line.unitCostRub),
-    sumRub: money(line.lineCostRub),
+    unitPriceRub: mode === 'barista' ? '' : line.unitCostRub == null ? '—' : money(line.unitCostRub),
+    sumRub: mode === 'barista' ? '' : money(line.lineCostRub),
     losses: lossesText(line),
     isSemi: line.childCardId != null,
   }
@@ -86,45 +89,50 @@ function versionText(card: TechCard): string {
   return `действует с ${date}${card.version.note ? ` · ${card.version.note}` : ''}`
 }
 
-export function techCardPrint(card: TechCard): TechCardPrint {
-  const rows = card.lines.map((l, i) => ingredientRow(l, i, card.outputUnit))
+export function techCardPrint(card: TechCard, opts: { mode?: TechCardPrintMode } = {}): TechCardPrint {
+  const mode: TechCardPrintMode = opts.mode === 'barista' ? 'barista' : 'cost'
+  const rows = card.lines.map((l, i) => ingredientRow(l, i, card.outputUnit, mode))
+  const techText = (card.version?.methodText ?? card.methodText ?? '').trim()
+  const outputText = `${num(card.outputQty)} ${UNIT_LABELS[card.outputUnit] ?? ''}`.trim()
 
-  const totals: PrintTotalRow[] = [
-    { label: 'Выход изделия', value: `${num(card.outputQty)} ${UNIT_LABELS[card.outputUnit] ?? ''}`.trim() },
-    { label: 'Себестоимость сырья', value: `${money(card.costRub)} ₽` },
-    { label: 'Себестоимость порции', value: `${money(card.costPerUnitRub)} ₽`, strong: true },
-  ]
-  if (card.overheadEnabled && card.overheadPerUnitRub != null) {
-    totals.push({ label: 'Постоянные расходы на порцию', value: `${money(card.overheadPerUnitRub)} ₽` })
-    totals.push({ label: 'Полная себестоимость', value: `${money(card.fullCostPerUnitRub)} ₽`, strong: true })
+  const totals: PrintTotalRow[] = [{ label: 'Выход изделия', value: outputText }]
+  if (mode === 'cost') {
+    totals.push(
+      { label: 'Себестоимость сырья', value: `${money(card.costRub)} ₽` },
+      { label: 'Себестоимость порции', value: `${money(card.costPerUnitRub)} ₽`, strong: true },
+    )
+    if (card.overheadEnabled && card.overheadPerUnitRub != null) {
+      totals.push({ label: 'Постоянные расходы на порцию', value: `${money(card.overheadPerUnitRub)} ₽` })
+      totals.push({ label: 'Полная себестоимость', value: `${money(card.fullCostPerUnitRub)} ₽`, strong: true })
+    }
+    totals.push({ label: 'Цена продажи', value: card.retailRub == null ? '—' : `${money(card.retailRub)} ₽` })
+    totals.push({ label: 'Фудкост', value: card.foodCostPct == null ? '—' : `${money(card.foodCostPct)} %` })
+    if (card.overheadEnabled && card.overheadPerUnitRub != null && card.fullFoodCostPct != null) {
+      totals.push({ label: 'Фудкост с расходами', value: `${money(card.fullFoodCostPct)} %` })
+    }
+    totals.push({ label: 'Маржа', value: card.marginRub == null ? '—' : `${money(card.marginRub)} ₽` })
   }
-  totals.push({ label: 'Цена продажи', value: card.retailRub == null ? '—' : `${money(card.retailRub)} ₽` })
-  totals.push({
-    label: 'Фудкост',
-    value: card.foodCostPct == null ? '—' : `${money(card.foodCostPct)} %`,
-  })
-  // «Фудкост с расходами» печатаем только когда расходы реально начислены:
-  // при включённом флаге и нулевых суммах он дублировал бы обычный фудкост.
-  if (card.overheadEnabled && card.overheadPerUnitRub != null && card.fullFoodCostPct != null) {
-    totals.push({ label: 'Фудкост с расходами', value: `${money(card.fullFoodCostPct)} %` })
-  }
-  totals.push({ label: 'Маржа', value: card.marginRub == null ? '—' : `${money(card.marginRub)} ₽` })
 
   const warnings: string[] = []
-  if (card.missingPrices) warnings.push('У части сырья нет цены — себестоимость посчитана не полностью.')
-  if (card.costPerUnitRub == null) warnings.push('Себестоимость не посчитана: заполните цены сырья.')
   if (!card.lines.length) warnings.push('Состав не заполнен — карточка пустая.')
-  if (card.retailRub == null) warnings.push('Не задана цена продажи.')
+  if (mode === 'barista') {
+    if (!techText) warnings.push('Технология приготовления не заполнена.')
+  } else {
+    if (card.missingPrices) warnings.push('У части сырья нет цены — себестоимость посчитана не полностью.')
+    if (card.costPerUnitRub == null) warnings.push('Себестоимость не посчитана: заполните цены сырья.')
+    if (card.retailRub == null) warnings.push('Не задана цена продажи.')
+  }
 
   return {
+    mode,
     number: String(card.id),
     title: card.name,
     kind: KIND_LABELS[card.kind] ?? card.kind,
     versionText: versionText(card),
-    outputText: `${num(card.outputQty)} ${UNIT_LABELS[card.outputUnit] ?? ''}`.trim(),
+    outputText,
     rows,
     totals,
-    technology: card.methodText?.trim() || '—',
+    technology: techText || (mode === 'barista' ? 'Технология не заполнена' : '—'),
     warnings,
   }
 }

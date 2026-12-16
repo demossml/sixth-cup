@@ -6,7 +6,7 @@
  * страница только рисует лист А4.
  */
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { Button, ErrorBox, Spinner } from '../ui/kit'
 import { Printer, X } from 'lucide-react'
@@ -18,6 +18,8 @@ import '../styles/techcardPrint.css'
 export default function CostCardPrint() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const mode = params.get('mode') === 'barista' ? 'barista' : 'cost'
   const [card, setCard] = useState<TechCard | null>(null)
   const [error, setError] = useState<Error | null>(null)
 
@@ -37,16 +39,16 @@ export default function CostCardPrint() {
   useEffect(() => {
     if (!card) return
     const prev = document.title
-    document.title = `ТТК-${card.id} ${card.name}`
+    document.title = `${mode === 'barista' ? 'ТТК-бариста' : 'ТТК'}-${card.id} ${card.name}`
     return () => {
       document.title = prev
     }
-  }, [card])
+  }, [card, mode])
 
   if (error) return <ErrorBox message={error.message} />
   if (!card) return <Spinner />
 
-  const p = techCardPrint(card)
+  const p = techCardPrint(card, { mode })
 
   return (
     <div className="min-h-screen bg-page py-6">
@@ -55,7 +57,7 @@ export default function CostCardPrint() {
           <X size={14} /> Закрыть
         </Button>
         <div className="text-[12px] text-ink-secondary">
-          Печать технологической карты № {p.number}. В диалоге печати выберите «Сохранить как PDF», если нужен файл.
+          {mode === 'barista' ? 'Печать технологической карты для бариста' : `Печать технологической карты № ${p.number}`}. В диалоге печати выберите «Сохранить как PDF», если нужен файл.
         </div>
         <Button className="ml-auto" onClick={() => window.print()}>
           <Printer size={14} /> Печать
@@ -66,7 +68,7 @@ export default function CostCardPrint() {
         <div className="mb-3 flex items-start justify-between">
           <div>
             <div className="text-[12px] uppercase tracking-wide">6.7 Coffee</div>
-            <h1 className="mt-1 text-[15px] font-bold">Технологическая карта № {p.number}</h1>
+            <h1 className="mt-1 text-[15px] font-bold">{mode === 'barista' ? 'Технологическая карта для бариста' : `Технологическая карта № ${p.number}`}</h1>
             <div className="text-[13px] font-semibold">{p.title}</div>
             <div className="text-[12px]">
               {p.kind} · {p.versionText}
@@ -97,14 +99,14 @@ export default function CostCardPrint() {
               <th className="num">Нетто</th>
               <th className="num">Выход</th>
               <th>Ед.</th>
-              <th className="num">Цена, ₽</th>
-              <th className="num">Сумма, ₽</th>
+              {mode !== 'barista' && <><th className="num">Цена, ₽</th>
+              <th className="num">Сумма, ₽</th></>}
             </tr>
           </thead>
           <tbody>
             {p.rows.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ textAlign: 'center' }}>
+                <td colSpan={mode === 'barista' ? 6 : 8} style={{ textAlign: 'center' }}>
                   Состав не заполнен
                 </td>
               </tr>
@@ -121,8 +123,8 @@ export default function CostCardPrint() {
                 <td className="num">{r.netto}</td>
                 <td className="num">{r.out}</td>
                 <td>{r.unit}</td>
-                <td className="num">{r.unitPriceRub}</td>
-                <td className="num">{r.sumRub}</td>
+                {mode !== 'barista' && <><td className="num">{r.unitPriceRub}</td>
+                <td className="num">{r.sumRub}</td></>}
               </tr>
             ))}
           </tbody>
@@ -137,12 +139,12 @@ export default function CostCardPrint() {
           ))}
         </div>
 
-        <div className="ttk-block mt-4">
+        <div className={`ttk-block mt-4 ${mode === 'barista' ? 'ttk-tech-barista' : ''}`}>
           <div className="mb-1 text-[12px] font-semibold">Технология приготовления</div>
           <div className="whitespace-pre-wrap text-[12px]">{p.technology}</div>
         </div>
 
-        <div className="ttk-sign">
+        {mode !== 'barista' && <div className="ttk-sign">
           <div>
             Заведующий производством <span className="ttk-line" />
           </div>
@@ -155,12 +157,12 @@ export default function CostCardPrint() {
           <div>
             Подпись ответственного <span className="ttk-line" />
           </div>
-        </div>
+        </div>}
 
-        <div className="mt-6 text-[12px] text-[#555]">
+        {mode !== 'barista' && <div className="mt-6 text-[12px] text-[#555]">
           Себестоимость рассчитана по ценам склада (накладные, история, ручная цена). Изменение цены сырья
           меняет карточку автоматически — перед печатью проверьте дату версии.
-        </div>
+        </div>}
       </div>
     </div>
   )

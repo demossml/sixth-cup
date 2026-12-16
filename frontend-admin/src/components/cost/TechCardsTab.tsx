@@ -336,6 +336,7 @@ function TechCardEditor({
   const [retail, setRetail] = useState<number | ''>('')
   const [retailMode, setRetailMode] = useState<RetailMode>('catalog')
   const [markupPct, setMarkupPct] = useState<number>(300)
+  const [methodText, setMethodText] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [items, setItems] = useState<CostItem[]>([])
   const [semiCards, setSemiCards] = useState<CardListItem[]>([])
@@ -372,6 +373,7 @@ function TechCardEditor({
         setRetail(card.retailPriceRub ?? '')
         setRetailMode(card.retailMode ?? 'catalog')
         setMarkupPct(card.markupPct ?? 300)
+        setMethodText(card.methodText ?? '')
         setLines(card.lines.map(draftFromLine))
       })
       .catch((e) => setError(e instanceof Error ? e : new Error('Карта не загрузилась')))
@@ -493,6 +495,7 @@ function TechCardEditor({
         retailPriceRub: computed.retailNum,
         retailMode,
         markupPct,
+        methodText: methodText.trim() ? methodText : null,
         lines: draftPayload(lines),
       }
       const res = isNew ? await costApi.create(body) : await costApi.update(cardId as number, body)
@@ -512,6 +515,7 @@ function TechCardEditor({
         setRetail(res.card.retailPriceRub ?? '')
         setRetailMode(res.card.retailMode ?? 'catalog')
         setMarkupPct(res.card.markupPct ?? 300)
+        setMethodText(res.card.methodText ?? '')
       }
     } catch (e) {
       toast.push(e instanceof Error ? e.message : 'Не удалось сохранить карту', 'bad')
@@ -554,9 +558,10 @@ function TechCardEditor({
   }
 
   // F13: печатная карта открывается в новой вкладке — кухня печатает и уходит.
-  const openPrint = () => {
+  const openPrint = (mode: 'cost' | 'barista' = 'cost') => {
     if (!card) return
-    window.open(`${window.location.pathname}#/cost/card/${card.id}/print`, '_blank', 'noopener')
+    const suffix = mode === 'barista' ? '?mode=barista' : ''
+    window.open(`${window.location.pathname}#/cost/card/${card.id}/print${suffix}`, '_blank', 'noopener')
   }
 
   const openUsage = async () => {
@@ -589,8 +594,11 @@ function TechCardEditor({
               <Button variant="secondary" onClick={openUsage}>
                 <Layers size={14} /> Вхождение
               </Button>
-              <Button variant="secondary" onClick={openPrint} aria-label="Печатная техкарта (ТТК)">
+              <Button variant="secondary" onClick={() => openPrint('cost')} aria-label="Печатная техкарта (ТТК)">
                 <Printer size={14} /> ТТК
+              </Button>
+              <Button variant="secondary" onClick={() => openPrint('barista')} aria-label="Печать техкарты для бариста">
+                <Printer size={14} /> Для бариста
               </Button>
               <Button variant="secondary" onClick={() => setConfirmDelete(true)} aria-label="Удалить карту">
                 <Trash2 size={14} />
@@ -755,6 +763,22 @@ function TechCardEditor({
               </div>
             </div>
           )}
+        </div>
+        <div className="mt-3">
+          <Field
+            label="Технология приготовления"
+            hint="Опишите шаги: температура, время, посуда, порядок сборки и подача. Это уйдёт на лист бариста."
+          >
+            <textarea
+              value={methodText}
+              onChange={(e) => setMethodText(e.target.value)}
+              rows={7}
+              maxLength={8000}
+              placeholder={"1. ...\n2. ...\n3. ..."}
+              aria-label="Технология приготовления"
+              className="w-full rounded-xl border border-line bg-surface-1 px-3 py-2 text-sm"
+            />
+          </Field>
         </div>
       </Card>
 

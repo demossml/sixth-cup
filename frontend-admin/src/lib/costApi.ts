@@ -80,8 +80,8 @@ export type TechCard = {
   /** Как задана цена продажи: из меню, своя цена карты или наценка от себестоимости. */
   retailMode: RetailMode
   methodText: string | null
-  version: { id: number; validFrom: number; note: string | null } | null
-  versions: { id: number; validFrom: number; note: string | null; active: boolean }[]
+  version: { id: number; validFrom: number; note: string | null; methodText?: string | null } | null
+  versions: { id: number; validFrom: number; note: string | null; methodText?: string | null; active: boolean }[]
   costRub: number | null
   costPerUnitRub: number | null
   optionalRub: number | null

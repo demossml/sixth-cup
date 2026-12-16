@@ -322,7 +322,7 @@ function cardRow(id: number): CardRow | undefined {
     .get(id) as CardRow | undefined
 }
 
-type VersionRow = { id: number; cardId: number; validFrom: number; note: string | null; createdAt: number }
+type VersionRow = { id: number; cardId: number; validFrom: number; note: string | null; methodText: string | null; createdAt: number }
 type LineRow = {
   id: number
   versionId: number
@@ -340,7 +340,7 @@ type LineRow = {
 function versionsOf(cardId: number): VersionRow[] {
   return db
     .prepare(
-      `SELECT id, card_id AS cardId, valid_from AS validFrom, note, created_at AS createdAt
+      `SELECT id, card_id AS cardId, valid_from AS validFrom, note, method_text AS methodText, created_at AS createdAt
          FROM tech_card_versions WHERE card_id=? ORDER BY valid_from DESC, id DESC`,
     )
     .all(cardId) as VersionRow[]
@@ -350,7 +350,7 @@ function versionsOf(cardId: number): VersionRow[] {
 function activeVersion(cardId: number, at = now()): VersionRow | undefined {
   return db
     .prepare(
-      `SELECT id, card_id AS cardId, valid_from AS validFrom, note, created_at AS createdAt
+      `SELECT id, card_id AS cardId, valid_from AS validFrom, note, method_text AS methodText, created_at AS createdAt
          FROM tech_card_versions WHERE card_id=? AND valid_from<=?
          ORDER BY valid_from DESC, id DESC LIMIT 1`,
     )
@@ -503,8 +503,8 @@ export function serializeCard(id: number, opts: { versionId?: number } = {}) {
     importReviewCount: (db
       .prepare(`SELECT COUNT(*) AS count FROM tech_card_import_markers WHERE card_id=? AND reviewed_at IS NULL`)
       .get(card.id) as { count: number }).count,
-    version: version ? { id: version.id, validFrom: version.validFrom, note: version.note } : null,
-    versions: versions.map((v) => ({ id: v.id, validFrom: v.validFrom, note: v.note, active: v.id === version?.id })),
+    version: version ? { id: version.id, validFrom: version.validFrom, note: version.note, methodText: version.methodText } : null,
+    versions: versions.map((v) => ({ id: v.id, validFrom: v.validFrom, note: v.note, methodText: v.methodText, active: v.id === version?.id })),
     costRub: rub(totals.costKop),
     costPerUnitRub: rub(costPerUnit),
     optionalRub: rub(totals.optionalKop ?? null),
@@ -979,8 +979,8 @@ export const adminCostTechCards = new Hono()
         )
       const cardId = Number(info.lastInsertRowid)
       const v = db
-        .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`)
-        .run(cardId, t, 'создание', t)
+        .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, method_text, created_at) VALUES(?,?,?,?,?)`)
+        .run(cardId, t, 'создание', p.methodText ?? null, t)
       replaceLines(Number(v.lastInsertRowid), p.lines ?? [])
       return cardId
     })()
@@ -1023,6 +1023,10 @@ export const adminCostTechCards = new Hono()
         t,
         id,
       )
+      if (p.methodText !== undefined) {
+        const v = activeVersion(id)
+        if (v) db.prepare(`UPDATE tech_card_versions SET method_text=? WHERE id=?`).run(p.methodText, v.id)
+      }
       if (p.lines) {
         const wantVersion = c.req.query('versionId')
         const v = wantVersion
@@ -1030,7 +1034,7 @@ export const adminCostTechCards = new Hono()
           : activeVersion(id)
         if (!v) throw bad('У карты нет версии', 400)
         replaceLines(v.id, p.lines)
-        db.prepare(`UPDATE tech_card_versions SET note=? WHERE id=?`).run(v.note ?? 'правка', v.id)
+        db.prepare(`UPDATE tech_card_versions SET note=?, method_text=COALESCE(?, method_text) WHERE id=?`).run(v.note ?? 'правка', p.methodText !== undefined ? p.methodText : null, v.id)
       }
       // Циклы проверяем после записи: граф должен быть актуальным.
       const cycle = findCycle(cardGraph(), id)
@@ -1069,14 +1073,15 @@ export const adminCostTechCards = new Hono()
     (c) => {
       requireWrite(c)
       const id = Number(c.req.param('id'))
-      if (!cardRow(id)) throw bad('Техкарта не найдена', 404)
+      const currentCard = cardRow(id)
+      if (!currentCard) throw bad('Техкарта не найдена', 404)
       const p = c.req.valid('json')
       const from = p.validFrom ?? now()
       const base = activeVersion(id, from)
       const versionId = db.transaction(() => {
         const info = db
-          .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`)
-          .run(id, from, p.note ?? null, now())
+          .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, method_text, created_at) VALUES(?,?,?,?,?)`)
+          .run(id, from, p.note ?? null, base?.methodText ?? currentCard.methodText, now())
         const vid = Number(info.lastInsertRowid)
         if (base) {
           const lines = linesOf(base.id)
@@ -1462,9 +1467,10 @@ export const adminCostTechCards = new Hono()
           // Версия должна быть активной сразу: `activeVersion` берёт valid_from<=now(), а порядок
           // при равном времени задаёт id — иначе карта на миг остаётся без состава.
           const versionTime = now()
+          const versionMethodText = recipe.methodText ?? cardRow(cardId)?.methodText ?? null
           const version = db.prepare(
-            `INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`,
-          ).run(cardId, versionTime, `Импорт из ${sourceName} · ${recipe.sourceSheet}:${recipe.sourceRow}`, versionTime)
+            `INSERT INTO tech_card_versions(card_id, valid_from, note, method_text, created_at) VALUES(?,?,?,?,?)`,
+          ).run(cardId, versionTime, `Импорт из ${sourceName} · ${recipe.sourceSheet}:${recipe.sourceRow}`, versionMethodText, versionTime)
           const versionId = Number(version.lastInsertRowid)
           const lines: z.infer<typeof lineZ>[] = recipe.lines.map((line) => {
             let stockItemId = line.stockItemId
@@ -2146,9 +2152,9 @@ export function importParsedV2(parsed: ParsedRecipe[]): {
       }
       const version = activeVersion(cardId) ?? (() => {
         const info = db
-          .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`)
-          .run(cardId, t, 'импорт', t)
-        return { id: Number(info.lastInsertRowid), cardId, validFrom: t, note: 'импорт', createdAt: t }
+          .prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, method_text, created_at) VALUES(?,?,?,?,?)`)
+          .run(cardId, t, 'импорт', rec.methodText ?? null, t)
+        return { id: Number(info.lastInsertRowid), cardId, validFrom: t, note: 'импорт', methodText: rec.methodText ?? null, createdAt: t }
       })()
       const lines: z.infer<typeof lineZ>[] = rec.lines.map((l) => ({
         stockItemId: ensureItem(l.ingredientName, l.unit, null),
