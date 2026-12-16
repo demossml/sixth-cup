@@ -198,7 +198,15 @@ export default function TimesheetGrid({
       >
         <table className="ts-grid">
           <thead>
-            <tr>
+            <tr className="ts-grid-weekdays">
+              <th className="emp">День недели</th>
+              {Array.from({ length: n }, (_, c) => {
+                const dow = dowMon(ts.month, c + 1)
+                return <th key={c} title={DAY_NAMES[dow]} className={dow >= 5 ? 'ts-grid-wknd' : ''}>{DAY_NAMES[dow]}</th>
+              })}
+              <th />
+            </tr>
+            <tr className="ts-grid-dates">
               <th className="emp">Сотрудник · Эвотор</th>
               {Array.from({ length: n }, (_, c) => <th key={c} title={DAY_NAMES[dowMon(ts.month, c + 1)]}>{c + 1}</th>)}
               <th>Итого</th>

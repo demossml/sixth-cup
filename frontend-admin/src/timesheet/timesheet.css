@@ -38,6 +38,10 @@
 table.ts-grid { border-collapse: separate; border-spacing: 0; min-width: 1100px; width: 100%; font-size: 11px; }
 table.ts-grid th, table.ts-grid td { border-right: 1px solid var(--c-line, #e3e5ea); border-bottom: 1px solid var(--c-line, #e3e5ea); padding: 4px 5px; min-width: 58px; text-align: left; background: #fff; }
 table.ts-grid thead th { position: sticky; top: 0; z-index: 4; background: #f8f9fb; font-size: 10px; color: #707784; text-align: center; }
+table.ts-grid thead tr.ts-grid-weekdays th { top: 0; height: 22px; padding: 2px 5px; background: #eef3ff; color: #46608f; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+table.ts-grid thead tr.ts-grid-weekdays th.emp { text-align: left; text-transform: none; letter-spacing: 0; color: #707784; font-weight: 600; }
+table.ts-grid thead tr.ts-grid-weekdays th.ts-grid-wknd { color: #a66a00; background: #fff6e5; }
+table.ts-grid thead tr.ts-grid-dates th { top: 22px; }
 table.ts-grid th.emp, table.ts-grid td.emp { position: sticky; left: 0; z-index: 3; min-width: 165px; max-width: 190px; background: #fff; }
 table.ts-grid thead th.emp { z-index: 6; background: #f8f9fb; text-align: left; }
 table.ts-grid td.cell { cursor: cell; vertical-align: top; height: 48px; }
