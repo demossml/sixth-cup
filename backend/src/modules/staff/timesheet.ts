@@ -282,22 +282,26 @@ function applyOverrides(
   const bySalesDay = new Map<string, OverrideRow>()
   const manualByDay = new Map<string, OverrideRow>()
   const manualFactByEmp = new Map<string, OverrideRow>()
+  const planByEmp = new Map<string, OverrideRow>()
   for (const o of overrides) {
     if (o.source_kind === 'cash_shift' && o.source_ref) bySession.set(o.source_ref, o)
     else if (o.source_kind === 'sales_docs' && o.source_ref) bySession.set(`sales:${o.source_ref}`, o)
     else if (o.source_kind === 'sales_docs' && !o.source_ref) bySalesDay.set(o.business_day, o)
     else if (o.source_kind === 'manual_fact') manualFactByEmp.set(`${o.business_day}|${o.effective_employee_uuid ?? ''}`, o)
+    else if (o.source_kind === 'plan') planByEmp.set(`${o.business_day}|${o.effective_employee_uuid ?? ''}`, o)
     else if (o.source_kind === 'manual' || o.source_kind === 'hours') manualByDay.set(o.business_day, o)
   }
-  const manual = [...manualByDay.values(), ...manualFactByEmp.values()]
+  const manual = [...manualByDay.values(), ...manualFactByEmp.values(), ...planByEmp.values()]
   const manualDays = new Set(manualByDay.keys())
   const manualFactKeys = new Set(manualFactByEmp.keys())
+  const planKeys = new Set(planByEmp.keys())
   const out: RawActual[] = []
   const handledSession = new Set<string>()
   const handledSalesDay = new Set<string>()
   for (const r of raw) {
     if (manualDays.has(r.day)) continue
     if (manualFactKeys.has(`${r.day}|${r.employeeUuid ?? ''}`)) continue
+    if (planKeys.has(`${r.day}|${r.employeeUuid ?? ''}`)) continue
     if (r.sourceKind === 'cash_shift' && r.sourceRef && bySession.has(r.sourceRef)) {
       if (handledSession.has(r.sourceRef)) continue
       handledSession.add(r.sourceRef)
@@ -305,6 +309,7 @@ function applyOverrides(
       const sessionRows = raw.filter((x) => x.sourceKind === 'cash_shift' && x.sourceRef === r.sourceRef && !x.secondary)
       const base = sessionRows[0] ?? r
       const uuid = o.effective_employee_uuid || base.employeeUuid
+      if (planKeys.has(`${r.day}|${uuid ?? ''}`)) continue
       const minutes = o.minutes_override != null ? Math.max(0, Number(o.minutes_override) || 0)
         : Math.max(...sessionRows.map((x) => x.secondary ? 0 : x.minutes), 0)
       out.push({
@@ -348,13 +353,20 @@ function applyOverrides(
     out.push({
       storeUuid, day: o.business_day, employeeUuid: o.effective_employee_uuid,
       employeeName: employeeName(db, o.effective_employee_uuid, o.effective_employee_name),
-      sourceKind: o.source_kind === 'manual_fact' ? 'manual_fact' : 'manual', sourceRef: null, startedAt: started, endedAt: ended, minutes,
+      sourceKind: o.source_kind === 'manual_fact' ? 'manual_fact' : o.source_kind === 'plan' ? 'plan' : 'manual', sourceRef: null, startedAt: started, endedAt: ended, minutes,
       payrollInclude: o.payroll_include !== 0, overrideId: o.id,
       rawEmployeeUuid: o.original_employee_uuid, rawEmployeeName: null,
       overrideReason: o.reason, corrected: true,
     })
   }
   return out
+}
+
+function minutesTextLabel(m: number): string {
+  const total = Math.max(0, Math.round(Number(m) || 0))
+  const h = Math.floor(total / 60)
+  const mm = total % 60
+  return mm ? `${h} ч ${mm} мин` : `${h} ч`
 }
 
 export function buildTimesheet(
@@ -372,11 +384,11 @@ export function buildTimesheet(
   const employeesByUuid = new Map<string, typeof employees[number]>()
   for (const e of employees) employeesByUuid.set(employeeIdentity(e.id, e.evotorEmployeeUuid), e)
   const rawActual = actualRawForRange(db, storeUuid, b.start, b.end, tz, dayStartHour)
-  const effectiveAll = applyOverrides(db, storeUuid, rawActual, b.start, b.end)
+  let effectiveAll = applyOverrides(db, storeUuid, rawActual, b.start, b.end)
   const rawFiltered = input.staffId
     ? rawActual.filter((r) => { const e = r.employeeUuid ? employeesByUuid.get(r.employeeUuid) : null; return e?.id === input.staffId || (!r.employeeUuid && false) })
     : rawActual
-  const effective = input.staffId
+  let effective = input.staffId
     ? effectiveAll.filter((r) => { const e = r.employeeUuid ? employeesByUuid.get(r.employeeUuid) : null; return e?.id === input.staffId })
     : effectiveAll
   let plannedRows: Row[] = []
@@ -405,6 +417,62 @@ export function buildTimesheet(
   type PlanCell = typeof planned[number]
   const planMap = new Map<string, PlanCell>()
   for (const p of planned) planMap.set(`${p.staffId}|${p.day}`, p)
+  // План - значение по умолчанию для табеля. Касса остаётся в rawActual справочно.
+  const plannedIdentityByDay = new Map<string, Set<string>>()
+  for (const p of planned) {
+    if (p.status !== 'work' && p.status !== 'approved') continue
+    const e = employeesById.get(p.staffId)
+    if (!e) continue
+    const identity = employeeIdentity(e.id, e.evotorEmployeeUuid)
+    const set = plannedIdentityByDay.get(p.day) ?? new Set<string>()
+    set.add(identity); plannedIdentityByDay.set(p.day, set)
+  }
+  const manualOverrideDays = new Set<string>()
+  const planOverrideKeys = new Set<string>()
+  try {
+    const ovRows = db.prepare(`SELECT business_day, source_kind, effective_employee_uuid FROM timesheet_actual_overrides WHERE store_uuid=? AND business_day>=? AND business_day<=? AND status='active'`).all(storeUuid, b.start, b.end) as Array<{ business_day: string; source_kind: string; effective_employee_uuid: string | null }>
+    for (const o of ovRows) {
+      if (o.source_kind === 'manual' || o.source_kind === 'hours') manualOverrideDays.add(o.business_day)
+      if (o.source_kind === 'plan') planOverrideKeys.add(`${o.business_day}|${o.effective_employee_uuid ?? ''}`)
+    }
+  } catch { /* */ }
+  const planDefaultCells = new Map<string, RawActual>()
+  for (const p of planned) {
+    if (p.status !== 'work' && p.status !== 'approved') continue
+    const e = employeesById.get(p.staffId)
+    if (!e) continue
+    const planMin = planMinutes(p.status, p.start, p.end)
+    if (planMin <= 0) continue
+    const identity = employeeIdentity(e.id, e.evotorEmployeeUuid)
+    const effRows = effectiveAll.filter((r) => r.day === p.day && r.employeeUuid === identity)
+    const rawRows = rawActual.filter((r) => r.day === p.day && r.employeeUuid === identity)
+    if (manualOverrideDays.has(p.day)) continue
+    if (planOverrideKeys.has(`${p.day}|${identity}`)) continue
+    if (effRows.some((r) => r.overrideId != null || r.sourceKind === 'manual' || r.sourceKind === 'manual_fact' || r.sourceKind === 'hours')) continue
+    if (!effRows.length && rawRows.length) continue
+    if (!effRows.length && !rawRows.length) {
+      const plannedIds = plannedIdentityByDay.get(p.day) ?? new Set<string>()
+      const hasUnplannedCash = rawActual.some((a) => a.day === p.day && a.employeeUuid && !plannedIds.has(a.employeeUuid))
+      if (hasUnplannedCash) continue
+    }
+    planDefaultCells.set(`${e.id}|${p.day}`, {
+      storeUuid, day: p.day, employeeUuid: identity, employeeName: e.name, sourceKind: 'plan', sourceRef: null,
+      startedAt: null, endedAt: null, minutes: planMin, payrollInclude: true, overrideId: null,
+      rawEmployeeUuid: null, rawEmployeeName: null, corrected: false,
+    })
+  }
+  if (planDefaultCells.size) {
+    const replaceCells = new Set(planDefaultCells.keys())
+    effectiveAll = effectiveAll.filter((r) => {
+      const e = r.employeeUuid ? employeesByUuid.get(r.employeeUuid) : undefined
+      if (!e) return true
+      return !replaceCells.has(`${e.id}|${r.day}`)
+    })
+    effectiveAll = [...effectiveAll, ...planDefaultCells.values()]
+    effective = input.staffId
+      ? effectiveAll.filter((r) => { const e = r.employeeUuid ? employeesByUuid.get(r.employeeUuid) : null; return e?.id === input.staffId })
+      : effectiveAll
+  }
   const effByKey = new Map<string, RawActual[]>()
   for (const a of effective) {
     const e = a.employeeUuid ? employeesByUuid.get(a.employeeUuid) : undefined
@@ -435,6 +503,7 @@ export function buildTimesheet(
     staffId: number | null; evotorEmployeeUuid: string | null; employeeName: string; day: string;
     planStatus: string | null; match: TimesheetMatch; plannedMinutes: number; rawMinutes: number;
     actualMinutes: number; overrideMinutes: number; payrollInclude: boolean;
+    factSource: string; cashMinutes: number;
     plannedStart?: string | null; plannedEnd?: string | null; actual: RawActual[];
     rawActual: RawActual[]; overrides: number[]; warnings: string[];
   }> = []
@@ -473,16 +542,20 @@ export function buildTimesheet(
       const rawRows = rawByKey.get(`${e.id}|${day}`) ?? []
       const actualMinutes = eff.reduce((s, r) => s + (r.minutes || 0), 0)
       const rawMinutes = rawRows.reduce((s, r) => s + (r.minutes || 0), 0)
-      const overrideMinutes = eff.length ? actualMinutes - rawMinutes : 0
+      const planDefault = eff.length > 0 && eff.every((r) => r.sourceKind === 'plan' && r.overrideId == null)
+      const overrideMinutes = planDefault ? 0 : (eff.length ? actualMinutes - rawMinutes : 0)
       const payrollInclude = eff.some((r) => r.payrollInclude !== false)
       const planStatus = plan?.status ?? null
       const plannedMin = plan ? planMinutes(plan.status, plan.start, plan.end) : 0
       const planWork = planStatus === 'work' || planStatus === 'approved'
       const planOff = planStatus === 'off' || planStatus === 'vacation' || planStatus === 'sick'
+      const matchRows = planDefault ? rawRows : eff
       let match: TimesheetMatch = 'no_plan'
       const warnings: string[] = []
+      if (planDefault && rawRows.length && rawMinutes !== actualMinutes) warnings.push(`Касса: ${minutesTextLabel(rawMinutes)} · в табеле по плану ${minutesTextLabel(actualMinutes)}`)
+      if (planDefault && !rawRows.length) warnings.push('Касса: смена не найдена, часы взяты из плана')
       if (planWork) {
-        if (!eff.length) {
+        if (!eff.length || (planDefault && !rawRows.length)) {
           const endMin = parseHM(plan?.end)
           const isFuture = day > today || (day === today && endMin != null && nowHM <= endMin)
           const dayPlanned = plannedWorkByDay.get(day) ?? new Set<number>()
@@ -494,22 +567,22 @@ export function buildTimesheet(
           else if (plan?.start && plan?.end) {
             const pStart = parseHM(plan.start)!
             const pEnd = parseHM(plan.end)!
-            const firstStart = Math.min(...eff.filter((r) => r.startedAt != null).map((r) => {
+            const firstStart = Math.min(...matchRows.filter((r) => r.startedAt != null).map((r) => {
               const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(r.startedAt!))
               const o = Object.fromEntries(parts.map((p) => [p.type, p.value]))
               return Number(o.hour) * 60 + Number(o.minute)
             }))
-            const lastEnd = Math.max(...eff.filter((r) => r.endedAt != null).map((r) => {
+            const lastEnd = Math.max(...matchRows.filter((r) => r.endedAt != null).map((r) => {
               const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(r.endedAt!))
               const o = Object.fromEntries(parts.map((p) => [p.type, p.value]))
               return Number(o.hour) * 60 + Number(o.minute)
             }))
-            const starts = eff.filter((r) => r.startedAt != null).map((r) => {
+            const starts = matchRows.filter((r) => r.startedAt != null).map((r) => {
               const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(r.startedAt!))
               const o = Object.fromEntries(parts.map((p) => [p.type, p.value]))
               return Number(o.hour) * 60 + Number(o.minute)
             })
-            const ends = eff.filter((r) => r.endedAt != null).map((r) => {
+            const ends = matchRows.filter((r) => r.endedAt != null).map((r) => {
               const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(r.endedAt!))
               const o = Object.fromEntries(parts.map((p) => [p.type, p.value]))
               return Number(o.hour) * 60 + Number(o.minute)
@@ -519,11 +592,11 @@ export function buildTimesheet(
             else match = 'ok'
             void firstStart; void lastEnd
           } else match = 'ok'
-          if (eff.some((r) => r.endedAt == null && r.startedAt != null)) {
+          if (matchRows.some((r) => r.endedAt == null && r.startedAt != null)) {
             if (day === today) { match = 'open_shift'; warnings.push('Смена ещё не закрыта') }
             else { warnings.push('Смена без закрытия') }
           }
-          if (eff.some((r) => r.sourceKind === 'sales_docs')) warnings.push('Факт только по чекам, без интервала смены')
+          if (matchRows.some((r) => r.sourceKind === 'sales_docs')) warnings.push('Факт только по чекам, без интервала смены')
         }
       } else if (planOff) {
         match = eff.length ? 'off_but_worked' : 'off'
@@ -533,7 +606,8 @@ export function buildTimesheet(
       reconciliation.push({
         staffId: e.id, evotorEmployeeUuid: e.evotorEmployeeUuid, employeeName: e.name, day,
         planStatus, match, plannedMinutes: plannedMin, rawMinutes, actualMinutes, overrideMinutes,
-        payrollInclude, plannedStart: plan?.start ?? null, plannedEnd: plan?.end ?? null,
+        payrollInclude, factSource: planDefault ? 'plan' : eff.some((r) => r.overrideId != null) ? (eff.some((r) => r.sourceKind === 'manual_fact') ? 'manual_fact' : planWork ? 'plan_override' : 'cash') : eff.length ? 'cash' : 'empty', cashMinutes: rawMinutes,
+        plannedStart: plan?.start ?? null, plannedEnd: plan?.end ?? null,
         actual: eff, rawActual: rawRows, overrides: eff.map((r) => r.overrideId).filter((x): x is number => x != null),
         warnings,
       })
@@ -548,7 +622,7 @@ export function buildTimesheet(
       staffId: null, evotorEmployeeUuid: a.employeeUuid, employeeName: a.employeeName || 'Сотрудник не определён',
       day: a.day, planStatus: null, match: 'unknown_employee', plannedMinutes: 0,
       rawMinutes: a.minutes, actualMinutes: a.minutes, overrideMinutes: 0,
-      payrollInclude: a.payrollInclude !== false, actual: [a],
+      payrollInclude: a.payrollInclude !== false, factSource: 'cash', cashMinutes: a.minutes, actual: [a],
       rawActual: rawActual.filter((r) => r.day === a.day && r.employeeUuid === a.employeeUuid && r.sourceRef === a.sourceRef),
       overrides: a.overrideId ? [a.overrideId] : [], warnings: ['Сотрудник не сопоставлен с Эвотор'],
     })
@@ -794,10 +868,14 @@ export function saveOverride(
     throw bad(`sourceRef required for ${sourceKind}`, 400)
   }
   const tx = db.transaction(() => {
-    if (sourceKind === 'manual_fact') {
+    if (sourceKind === 'manual_fact' || sourceKind === 'plan') {
       try {
-        db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND COALESCE(effective_employee_uuid,'')=? AND source_kind='manual_fact' AND status='active'`)
+        db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND COALESCE(effective_employee_uuid,'')=? AND source_kind IN ('manual_fact','plan') AND status='active'`)
           .run(now, input.storeUuid, input.day, uuid ?? '')
+        if (sourceKind === 'plan') {
+          db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND COALESCE(effective_employee_uuid,'')=? AND source_kind IN ('manual','hours') AND status='active'`)
+            .run(now, input.storeUuid, input.day, uuid ?? '')
+        }
       } catch { /* */ }
     } else if (sourceKind === 'manual' || sourceKind === 'hours') {
       try {

@@ -106,7 +106,7 @@ export function computePayroll(
     const effRows = ts.actual.filter((a) => inPeriod(a.day) && a.employeeUuid === identity && a.payrollInclude !== false)
     const rawMinutes = rawRows.reduce((s, a) => s + (a.minutes || 0), 0)
     const effectiveMinutes = effRows.reduce((s, a) => s + (a.minutes || 0), 0)
-    const daysMap = new Map<string, { day: string; plannedMinutes: number; rawMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; match: string; warnings: string[] }>()
+    const daysMap = new Map<string, { day: string; plannedMinutes: number; rawMinutes: number; cashMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; match: string; factSource: string; warnings: string[] }>()
     const dayKeys = new Set<string>([...planDays.map((p) => p.day), ...rawRows.map((a) => a.day), ...effRows.map((a) => a.day)])
     for (const day of [...dayKeys].sort()) {
       const pds = planDays.filter((p) => p.day === day)
@@ -117,15 +117,18 @@ export function computePayroll(
           if (a != null && b != null && b > a) pm += b - a
         }
       }
-      const rm = rawRows.filter((a) => a.day === day).reduce((s, a) => s + (a.minutes || 0), 0)
-      const em = effRows.filter((a) => a.day === day).reduce((s, a) => s + (a.minutes || 0), 0)
+      const dayRaw = rawRows.filter((a) => a.day === day)
+      const dayEff = effRows.filter((a) => a.day === day)
+      const rm = dayRaw.reduce((s, a) => s + (a.minutes || 0), 0)
+      const em = dayEff.reduce((s, a) => s + (a.minutes || 0), 0)
+      const factSource = dayEff.length ? (dayEff.some((a) => a.sourceKind === 'plan' && a.overrideId == null) ? 'plan' : dayEff.some((a) => a.overrideId != null) ? 'plan_override' : dayEff.some((a) => a.sourceKind === 'manual_fact') ? 'manual_fact' : 'cash') : 'empty'
       const rate = rateForDay(day)
       const amount = rate != null ? Math.round(rate * em / 60) : null
       const rec = ts.reconciliation.find((r) => r.staffId === e.id && r.day === day)
       const warnings = [...(rec?.warnings ?? [])]
       if (em > 0 && rate == null) warnings.push('Ставка не задана')
       if (em > 1440) warnings.push('Больше 24 часов в день')
-      daysMap.set(day, { day, plannedMinutes: pm, rawMinutes: rm, effectiveMinutes: em, hourlyRateKop: rate, amountKop: amount, match: rec?.match ?? 'no_plan', warnings })
+      daysMap.set(day, { day, plannedMinutes: pm, rawMinutes: rm, cashMinutes: rm, effectiveMinutes: em, hourlyRateKop: rate, amountKop: amount, match: rec?.match ?? 'no_plan', factSource, warnings })
     }
     const days = [...daysMap.values()]
     let amountKop: number | null = 0

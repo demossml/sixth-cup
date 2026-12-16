@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Actual, Employee, TSResp } from './types'
-import { resolveDayEntries } from './dayEntries'
+import { hoursText, resolveDayEntries } from './dayEntries'
 
 const A: Employee = { id: 1, name: 'Иванов Владислав', firstName: 'Владислав', role: 'Бариста', storeUuid: 'S', evotorEmployeeUuid: 'emp-a' }
 const B: Employee = { id: 2, name: 'Петров Иван', firstName: 'Иван', role: 'Бариста', storeUuid: 'S', evotorEmployeeUuid: 'emp-b' }
@@ -70,5 +70,11 @@ describe('resolveDayEntries', () => {
     expect(entries[0].kind).toBe('plan_only')
     expect(entries[0].openShift).toBe(true)
     expect(entries[0].factMinutes).toBe(0)
+  })
+
+  it('formats duration in hours and minutes', () => {
+    expect(hoursText(540)).toBe('9 ч')
+    expect(hoursText(90)).toBe('1 ч 30 мин')
+    expect(hoursText(435)).toBe('7 ч 15 мин')
   })
 })

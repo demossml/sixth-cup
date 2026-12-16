@@ -22,7 +22,7 @@ export default function DayPanel({
   onClearDay: () => void
   onApproveReplacement?: (entry: DayEntry) => void | Promise<void>
   onOtherLogin?: (entry: DayEntry) => void | Promise<void>
-  onAddManualFact?: (staffId: number, day: string, start: string, end: string, reason: string) => Promise<boolean>
+  onAddManualFact?: (staffId: number, day: string, minutes: number, reason: string) => Promise<boolean>
   onRevertOverride?: (id: number) => void | Promise<void>
 }) {
   const tpl = ts?.templateStatus?.template ?? null
@@ -34,15 +34,27 @@ export default function DayPanel({
   const [adding, setAdding] = useState(false)
   const [shiftMode, setShiftMode] = useState<'full' | 'peak' | 'custom'>('full')
   const [factStaffId, setFactStaffId] = useState(0)
-  const [factStart, setFactStart] = useState(defaults.start)
-  const [factEnd, setFactEnd] = useState(defaults.end)
+  const [factHours, setFactHours] = useState('0')
+  const [factMin, setFactMin] = useState('0')
   const [factReason, setFactReason] = useState('')
   const [addingFact, setAddingFact] = useState(false)
+  const defaultTemplateMinutes = useMemo(() => {
+    const a = /^(\d{2}):(\d{2})$/.exec(defaults.start); const b = /^(\d{2}):(\d{2})$/.exec(defaults.end)
+    if (!a || !b) return 0
+    return Math.max(0, Number(b[1]) * 60 + Number(b[2]) - Number(a[1]) * 60 - Number(a[2]))
+  }, [defaults.start, defaults.end])
   useEffect(() => {
     if (!open) return
     setStaffId(0); setQuery(''); setStart(defaults.start); setEnd(defaults.end); setAdding(false); setShiftMode('full')
-    setFactStaffId(0); setFactStart(defaults.start); setFactEnd(defaults.end); setFactReason(''); setAddingFact(false)
-  }, [open, day, defaults.start, defaults.end])
+    setFactStaffId(0); setFactHours(String(Math.floor(defaultTemplateMinutes / 60))); setFactMin(String(defaultTemplateMinutes % 60)); setFactReason(''); setAddingFact(false)
+  }, [open, day, defaults.start, defaults.end, defaultTemplateMinutes])
+  useEffect(() => {
+    if (!factStaffId || !ts || !day) return
+    const plan = ts.planned.find((p) => p.staffId === factStaffId && p.day === day)
+    const mins = planMinutesOf(plan)
+    const total = mins > 0 ? mins : defaultTemplateMinutes
+    setFactHours(String(Math.floor(total / 60))); setFactMin(String(total % 60))
+  }, [factStaffId, day, ts, defaultTemplateMinutes])
   const employees = useMemo(() => {
     const list = ts?.employees ?? []
     const q = query.trim().toLowerCase()
@@ -65,11 +77,13 @@ export default function DayPanel({
       if (ok) { setStaffId(0); setQuery('') }
     } finally { setAdding(false) }
   }
+  const factTotal = Math.round(Number(factHours || 0) * 60 + Number(factMin || 0))
+  const factValid = Number.isInteger(Number(factHours)) && Number.isInteger(Number(factMin)) && Number(factHours) >= 0 && Number(factHours) <= 24 && Number(factMin) >= 0 && Number(factMin) <= 59 && factTotal >= 0 && factTotal <= 1440
   const addFact = async () => {
-    if (!factStaffId || !day || !onAddManualFact) return
+    if (!factStaffId || !day || !onAddManualFact || !factValid) return
     setAddingFact(true)
     try {
-      const ok = await onAddManualFact(factStaffId, day, factStart, factEnd, factReason)
+      const ok = await onAddManualFact(factStaffId, day, factTotal, factReason)
       if (ok) { setFactStaffId(0); setFactReason('') }
     } finally { setAddingFact(false) }
   }
@@ -201,11 +215,12 @@ export default function DayPanel({
                   </Select>
                 </Field>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <Field label="Начало"><Input type="time" value={factStart} onChange={(e) => setFactStart(e.target.value)} disabled={locked} /></Field>
-                  <Field label="Конец"><Input type="time" value={factEnd} onChange={(e) => setFactEnd(e.target.value)} disabled={locked} /></Field>
+                  <Field label="Часы"><Input type="number" min={0} max={24} value={factHours} onChange={(e) => setFactHours(e.target.value)} disabled={locked} /></Field>
+                  <Field label="Минуты"><Input type="number" min={0} max={59} step={5} value={factMin} onChange={(e) => setFactMin(e.target.value)} disabled={locked} /></Field>
                 </div>
+                <div style={{ fontSize: 12 }}>Длительность: <b>{hoursText(factTotal)}</b>{!factValid && <span style={{ color: '#b04a4a' }}> · проверьте часы/минуты</span>}</div>
                 <Field label="Комментарий"><Input value={factReason} onChange={(e) => setFactReason(e.target.value)} placeholder="Например: работал без кассы" disabled={locked} /></Field>
-                <Button disabled={locked || !factStaffId || addingFact} loading={addingFact} onClick={() => void addFact()}>Добавить факт</Button>
+                <Button disabled={locked || !factStaffId || addingFact || !factValid} loading={addingFact} onClick={() => void addFact()}>Добавить факт</Button>
               </div>
             </div>
           )}

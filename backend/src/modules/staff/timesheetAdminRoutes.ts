@@ -83,6 +83,13 @@ function applyClosedPeriodNames(target: any, old: any) {
   }
 }
 
+type DurationInput = { minutesOverride?: number | null; hours?: number | null; minutes?: number | null }
+function durationMinutesOf(p: DurationInput): number | null | undefined {
+  if (p.minutesOverride !== undefined) return p.minutesOverride
+  if (p.hours !== undefined || p.minutes !== undefined) return (Number(p.hours ?? 0) * 60) + Number(p.minutes ?? 0)
+  return undefined
+}
+
 export const staffTimesheetAdminRoutes = new Hono()
   .get('/timesheet', async (c) => {
     const storeUuid = requireStore(c.req.query('storeUuid'))
@@ -214,12 +221,14 @@ export const staffTimesheetAdminRoutes = new Hono()
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80),
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      sourceKind: z.enum(['cash_shift', 'sales_docs', 'manual', 'hours', 'manual_fact']).default('manual'),
+      sourceKind: z.enum(['cash_shift', 'sales_docs', 'manual', 'hours', 'manual_fact', 'plan']).default('manual'),
       sourceRef: z.string().max(160).nullable().optional(),
       effectiveStaffId: z.number().int().nullable().optional(),
       effectiveEmployeeUuid: z.string().max(120).nullable().optional(),
       effectiveEmployeeName: z.string().max(160).nullable().optional(),
       minutesOverride: z.number().int().min(0).max(1440).nullable().optional(),
+      hours: z.number().int().min(0).max(24).optional(),
+      minutes: z.number().int().min(0).max(59).optional(),
       startedAt: z.number().int().nullable().optional(),
       endedAt: z.number().int().nullable().optional(),
       payrollInclude: z.boolean().optional(),
@@ -229,7 +238,7 @@ export const staffTimesheetAdminRoutes = new Hono()
     })),
     (c) => {
       const p = c.req.valid('json')
-      const r = saveOverride(db, { ...p, createdBy: roleOf(c) })
+      const r = saveOverride(db, { ...p, minutesOverride: durationMinutesOf(p), createdBy: roleOf(c) })
       return c.json(r)
     })
   .patch('/timesheet/actual/override/:id',
@@ -237,6 +246,8 @@ export const staffTimesheetAdminRoutes = new Hono()
       effectiveStaffId: z.number().int().nullable().optional(),
       effectiveEmployeeUuid: z.string().max(120).nullable().optional(),
       minutesOverride: z.number().int().min(0).max(1440).nullable().optional(),
+      hours: z.number().int().min(0).max(24).optional(),
+      minutes: z.number().int().min(0).max(59).optional(),
       startedAt: z.number().int().nullable().optional(),
       endedAt: z.number().int().nullable().optional(),
       payrollInclude: z.boolean().optional(),
@@ -255,7 +266,7 @@ export const staffTimesheetAdminRoutes = new Hono()
         effectiveStaffId: p.effectiveStaffId ?? null,
         effectiveEmployeeUuid: p.effectiveEmployeeUuid ?? (cur.effective_employee_uuid as string | null),
         effectiveEmployeeName: (cur.effective_employee_name as string | null),
-        minutesOverride: p.minutesOverride !== undefined ? p.minutesOverride : (cur.minutes_override as number | null),
+        minutesOverride: p.minutesOverride !== undefined || p.hours !== undefined || p.minutes !== undefined ? durationMinutesOf(p) : (cur.minutes_override as number | null),
         startedAt: p.startedAt !== undefined ? p.startedAt : (cur.started_at as number | null),
         endedAt: p.endedAt !== undefined ? p.endedAt : (cur.ended_at as number | null),
         payrollInclude: p.payrollInclude !== undefined ? p.payrollInclude : Number(cur.payroll_include) !== 0,
@@ -656,13 +667,15 @@ export const staffTimesheetAdminRoutes = new Hono()
       day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       staffId: z.number().int(), effectiveStaffId: z.number().int(),
       minutesOverride: z.number().int().min(0).max(1440).nullable().optional(),
+      hours: z.number().int().min(0).max(24).optional(),
+      minutes: z.number().int().min(0).max(59).optional(),
       mode: z.enum(['all_day', 'session']).optional(),
       sourceRef: z.string().max(200).nullable().optional(),
       reason: z.string().max(300).optional(),
       reasonCode: z.enum(['worked_under_other_login', 'employee_replacement', 'other']).nullable().optional(),
       reasonDetail: z.string().max(300).nullable().optional(),
     })),
-    (c) => c.json(replaceDayActual(db, { ...c.req.valid('json'), createdBy: roleOf(c) })))
+    (c) => { const p = c.req.valid('json'); return c.json(replaceDayActual(db, { ...p, minutesOverride: durationMinutesOf(p), createdBy: roleOf(c) })) })
   .post('/timesheet/actual/match',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -68,8 +68,9 @@ export function factMinutesOf(facts: Actual[]): number {
 export function hoursText(minutes: number | null | undefined): string {
   const m = Math.max(0, Math.round(Number(minutes) || 0))
   if (!m) return '0 ч'
-  const h = m / 60
-  return Number.isInteger(h) ? `${h} ч` : `${h.toFixed(1).replace('.', ',')} ч`
+  const h = Math.floor(m / 60)
+  const mm = m % 60
+  return mm ? `${h} ч ${mm} мин` : `${h} ч`
 }
 export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
   const approvals = ts.replacementApprovals ?? []

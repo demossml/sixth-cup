@@ -16,7 +16,7 @@ import type { Me, PeriodListResp } from './types'
 
 export type PayrollPeriod = '1' | '2' | 'all'
 type RateSegment = { from: string; to: string; hourlyRateKop: number }
-type PayrollDay = { day: string; plannedMinutes: number; rawMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; match: string; warnings: string[] }
+type PayrollDay = { day: string; plannedMinutes: number; rawMinutes: number; cashMinutes?: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; match: string; factSource?: string; warnings: string[] }
 type PayrollDeduction = { id: number; kind: string; amountKop: number; reason: string; basisDoc?: string | null; businessDate: string; targetPeriodKey: string; warnings?: string[] }
 export type PayrollRow = {
   staffId: number; employeeName: string; role: string; plannedMinutes: number; rawActualMinutes: number;
@@ -68,13 +68,13 @@ function RowDetails({ row }: { row: PayrollRow }) {
         <div style={{ fontWeight: 700, marginBottom: 4 }}>По дням</div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 620 }}>
-            <thead><tr>{['День', 'План', 'Факт Эвотор', 'В расчёте', 'Ставка', 'Сумма', 'Статус'].map((h) => <th key={h} style={{ textAlign: h === 'День' || h === 'Статус' ? 'left' : 'right', padding: '4px 8px', color: 'var(--c-fg-secondary)' }}>{h}</th>)}</tr></thead>
+            <thead><tr>{['День', 'План', 'Касса', 'В табеле', 'Ставка', 'Сумма', 'Статус'].map((h) => <th key={h} style={{ textAlign: h === 'День' || h === 'Статус' ? 'left' : 'right', padding: '4px 8px', color: 'var(--c-fg-secondary)' }}>{h}</th>)}</tr></thead>
             <tbody>{(row.days ?? []).map((d) => (
               <tr key={d.day} style={{ borderTop: '1px solid var(--c-line, #e3e5ea)' }}>
                 <td style={{ padding: '4px 8px' }}>{d.day.slice(8, 10)}.{d.day.slice(5, 7)}</td>
                 <td style={{ padding: '4px 8px', textAlign: 'right' }}>{hours(d.plannedMinutes)}</td>
-                <td style={{ padding: '4px 8px', textAlign: 'right' }}>{hours(d.rawMinutes)}</td>
-                <td style={{ padding: '4px 8px', textAlign: 'right' }}><b>{hours(d.effectiveMinutes)}</b></td>
+                <td style={{ padding: '4px 8px', textAlign: 'right' }}>{hours(d.cashMinutes ?? d.rawMinutes)}</td>
+                <td style={{ padding: '4px 8px', textAlign: 'right' }}><b>{hours(d.effectiveMinutes)}</b>{d.factSource === 'plan' ? <div style={{ fontSize: 10, color: 'var(--c-fg-secondary)' }}>по плану</div> : d.factSource === 'plan_override' ? <div style={{ fontSize: 10, color: '#9a6700' }}>изменено</div> : null}</td>
                 <td style={{ padding: '4px 8px', textAlign: 'right' }}>{rateText(d.hourlyRateKop)}</td>
                 <td style={{ padding: '4px 8px', textAlign: 'right' }}>{rub(d.amountKop)}</td>
                 <td style={{ padding: '4px 8px', color: 'var(--c-fg-secondary)' }}>{[...(d.warnings ?? []), d.match && d.match !== 'ok' ? d.match : ''].filter(Boolean).join(' · ') || '—'}</td>

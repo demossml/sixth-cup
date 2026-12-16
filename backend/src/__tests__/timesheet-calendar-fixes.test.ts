@@ -100,6 +100,7 @@ describe('timesheet calendar regression fixes', () => {
     // 6. closed period delete with reason updates snapshot planned rows
     const closedDay = '2027-01-10'
     await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: A, day: closedDay, status: 'work', start: '09:00', end: '18:00' }] })
+    expect((await call('PUT', `/staff/${A}/pay-rate`, { storeUuid: STORE, hourlyRateKop: 30000, effectiveFrom: '2027-01-01', confirm: true, reason: 'test rate' })).status).toBe(200)
     const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2027-01&kind=half_1`)
     const closed = await call('POST', '/timesheet/periods/close', { storeUuid: STORE, month: '2027-01', kind: 'half_1', acceptWarnings: (pre.body.warnings || []).map((w: any) => w.key) })
     expect(closed.status).toBe(200)

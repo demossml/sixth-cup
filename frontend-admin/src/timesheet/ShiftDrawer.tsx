@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
-import { MATCH_LABEL, STATUS_LABEL, actualsForCell, employeeFirstName, minuteText, templateHoursForDay } from './types'
+import { MATCH_LABEL, STATUS_LABEL, actualsForCell, employeeFirstName, employeeIdentity, templateHoursForDay } from './types'
 import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type ReplaceReasonPayload } from './ReplaceReasonDialog'
-import type { DayEntry } from './dayEntries'
+import { hoursText, planMinutesOf, type DayEntry } from './dayEntries'
 
 export default function ShiftDrawer({
   open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
@@ -24,12 +24,19 @@ export default function ShiftDrawer({
   const plan = useMemo<Plan | undefined>(() => selected && ts ? ts.planned.find((p) => p.staffId === selected.staffId && p.day === day) : undefined, [ts?.planned, selected, day])
   const rec = useMemo<Recon | undefined>(() => selected && ts ? ts.reconciliation.find((r) => r.staffId === selected.staffId && r.day === day) : undefined, [ts?.reconciliation, selected, day])
   const cellActual = useMemo(() => selected && ts ? actualsForCell(ts, selected.staffId, day) : [], [ts, selected, day])
+  const rawRows = rec?.rawActual ?? []
+  const effRows = cellActual
+  const planMinutes = planMinutesOf(plan)
+  const rawMinutes = rawRows.reduce((sum, a) => sum + (a.minutes || 0), 0)
+  const effMinutes = effRows.reduce((sum, a) => sum + (a.minutes || 0), 0)
+  const factSourceLabel = effRows.some((a) => a.sourceKind === 'plan' && a.overrideId == null) ? 'по плану' : effRows.some((a) => a.overrideId != null) ? 'изменено вручную' : effRows.some((a) => a.sourceKind === 'manual_fact') ? 'ручной факт' : effRows.length ? 'факт' : 'нет факта'
   const [status, setStatus] = useState('work')
   const [start, setStart] = useState('09:00')
   const [end, setEnd] = useState('18:00')
   const [label, setLabel] = useState('')
   const [ovStaff, setOvStaff] = useState('')
-  const [ovMinutes, setOvMinutes] = useState('')
+  const [ovHours, setOvHours] = useState('0')
+  const [ovMin, setOvMin] = useState('0')
   const [ovSourceKind, setOvSourceKind] = useState('cash_shift')
   const [ovSourceRef, setOvSourceRef] = useState('')
   const [ovReasonCode, setOvReasonCode] = useState<ReplaceReasonCode>('worked_under_other_login')
@@ -48,10 +55,13 @@ export default function ShiftDrawer({
     setOvSourceKind(raw?.sourceKind === 'sales_docs' ? 'sales_docs' : raw?.sourceKind === 'manual' ? 'manual' : raw?.sourceKind ? 'cash_shift' : 'manual')
     setOvSourceRef(raw?.sourceRef ?? '')
     setOvStaff('')
-    setOvMinutes(raw?.minutes ? String(raw.minutes) : '')
+    const activePlanOverride = (overrides ?? []).some((o) => o.business_day === day && o.status === 'active' && o.source_kind === 'plan' && emp && o.effective_employee_uuid === employeeIdentity(emp))
+    const initial = activePlanOverride ? effMinutes : (planMinutes > 0 ? planMinutes : (effMinutes > 0 ? effMinutes : rawMinutes))
+    setOvHours(String(Math.floor(Math.max(0, initial) / 60)))
+    setOvMin(String(Math.max(0, initial) % 60))
     setOvReasonCode('worked_under_other_login'); setOvReasonDetail('')
     setOvInclude(true)
-  }, [selected?.staffId, day, ts?.templateStatus?.template?.version])
+  }, [selected?.staffId, day, ts?.templateStatus?.template?.version, plan?.start, plan?.end, plan?.status, cellActual])
 
   const effNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || (rec?.rawActual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ')
   useEffect(() => {
@@ -62,9 +72,18 @@ export default function ShiftDrawer({
   }, [selected?.staffId, day, cellActual, rec?.rawActual, ts?.employees])
 
   const dayOverrides = overrides.filter((o) => o.business_day === day && o.status === 'active')
-  const rawRows = rec?.rawActual ?? []
-  const effRows = cellActual
   const employees = ts?.employees ?? []
+  const ovH = Number(ovHours)
+  const ovM = Number(ovMin)
+  const totalOv = Number.isFinite(ovH) && Number.isFinite(ovM) ? Math.round(ovH * 60 + ovM) : 0
+  const durationValid = Number.isInteger(ovH) && Number.isInteger(ovM) && ovH >= 0 && ovH <= 24 && ovM >= 0 && ovM <= 59 && totalOv >= 0 && totalOv <= 1440
+  const setDuration = (mins: number) => { const m = Math.max(0, Math.min(1440, Math.round(mins))); setOvHours(String(Math.floor(m / 60))); setOvMin(String(m % 60)) }
+  const timeLabel = (ms: number | null | undefined) => ms == null ? '—' : new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const activePlanOverride = emp ? dayOverrides.find((o) => o.source_kind === 'plan' && o.effective_employee_uuid === employeeIdentity(emp)) : undefined
+  const savePlanHours = () => {
+    if (!selected || !durationValid) return
+    void onSaveOverride({ effectiveStaffId: selected.staffId, minutesOverride: totalOv, sourceKind: 'plan', sourceRef: null, reason: 'Изменение часов в табеле', reasonCode: 'other', reasonDetail: 'Длительность изменена вручную' })
+  }
 
   return (
     <Drawer open={Boolean(open && selected)} onClose={onClose} title={selected && emp ? `${employeeFirstName(emp)} · ${Number(day.slice(8, 10))} число` : 'Редактор'} wide>
@@ -110,6 +129,31 @@ export default function ShiftDrawer({
             )}
             {replacementEntry?.sameNameHint && <div style={{ fontSize: 11, color: '#b7791f' }}>Имена совпадают, но ID сотрудников разные — проверьте замену.</div>}
           </div>
+          <div style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <div><b>План:</b> {plan ? `${plan.start ?? '—'}–${plan.end ?? '—'} · ${hoursText(planMinutes)}` : 'нет плана'}</div>
+            <div><b>В табеле:</b> {hoursText(effMinutes)} ({factSourceLabel})</div>
+            {rawRows.length > 0 && <div style={{ color: '#667085' }}><b>Касса (справочно):</b> {rawRows.map((a) => `${timeLabel(a.startedAt)}–${timeLabel(a.endedAt)} · ${hoursText(a.minutes)}`).join('; ')}</div>}
+          </div>
+          <div style={{ border: '1px solid var(--c-line, #e3e5ea)', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Длительность в табеле</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <Field label="Часы"><Input type="number" min={0} max={24} step={1} value={ovHours} onChange={(e) => setOvHours(e.target.value)} disabled={locked} /></Field>
+              <Field label="Минуты"><Input type="number" min={0} max={59} step={5} value={ovMin} onChange={(e) => setOvMin(e.target.value)} disabled={locked} /></Field>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDuration(totalOv - 30)}>−30</Button>
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDuration(totalOv - 15)}>−15</Button>
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDuration(totalOv + 15)}>+15</Button>
+              <Button size="sm" variant="ghost" disabled={locked} onClick={() => setDuration(totalOv + 30)}>+30</Button>
+            </div>
+            <div style={{ fontSize: 12 }}>Итого: <b>{hoursText(totalOv)}</b>{!durationValid && <span style={{ color: '#b04a4a' }}> · минуты 0–59, часы 0–24</span>}</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <Button size="sm" disabled={locked || !durationValid || busy === 'override'} loading={busy === 'override'} onClick={savePlanHours}>Сохранить часы</Button>
+              <Button size="sm" variant="secondary" disabled={locked} onClick={() => { setDuration(planMinutes); if (activePlanOverride) void onRevertOverride(activePlanOverride.id) }}>Как по плану</Button>
+              {rawRows.length > 0 && <Button size="sm" variant="secondary" disabled={locked} onClick={() => setDuration(rawMinutes)}>Взять из кассы</Button>}
+              {activePlanOverride && <Button size="sm" variant="ghost" disabled={locked || busy === `rev-${activePlanOverride.id}`} onClick={() => void onRevertOverride(activePlanOverride.id)}>Вернуть как по плану</Button>}
+            </div>
+          </div>
           <Field label="Статус плана">
             <Select value={status} onChange={(e) => setStatus(e.target.value)} disabled={locked}>
               {['work', 'off', 'vacation', 'sick', 'draft', 'preliminary'].map((s) => <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>)}
@@ -131,8 +175,8 @@ export default function ShiftDrawer({
             <summary>Дополнительно: технические поля и ручная корректировка</summary>
             <div style={{ borderTop: '1px solid var(--c-line, #e3e5ea)', paddingTop: 8 }}>
             <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--c-ink-2, #667085)' }}>
-              <div>Сырой факт Эвтор: <b>{rawRows.length ? rawRows.map((a) => `${a.employeeName ?? '—'} ${a.minutes} мин (${a.sourceKind}${a.sourceRef ? ':' + a.sourceRef : ''})`).join('; ') : 'нет'}</b></div>
-              <div>Эффективный факт: <b>{effRows.length ? effRows.map((a) => `${a.employeeName ?? '—'} ${minuteText(a.minutes)}`).join('; ') : 'нет'}</b></div>
+              <div>Факт Эвотор (справочно): <b>{rawRows.length ? rawRows.map((a) => `${a.employeeName ?? '—'} ${hoursText(a.minutes)} (${a.sourceKind}${a.sourceRef ? ':' + a.sourceRef : ''})`).join('; ') : 'нет'}</b></div>
+              <div>В табеле: <b>{effRows.length ? effRows.map((a) => `${a.employeeName ?? '—'} ${hoursText(a.minutes)}`).join('; ') : 'нет'}</b></div>
               <div>Совпадение: <b>{rec ? MATCH_LABEL[rec.match] ?? rec.match : 'нет данных'}</b>{rec?.warnings?.length ? ` · ${rec.warnings.join('; ')}` : ''}</div>
             </div>
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -142,16 +186,13 @@ export default function ShiftDrawer({
                   {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </Select>
               </Field>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Field label="Минуты (можно изменить)"><Input inputMode="numeric" value={ovMinutes} onChange={(e) => setOvMinutes(e.target.value)} disabled={locked} /></Field>
-                <Field label="Источник">
-                  <Select value={ovSourceKind} onChange={(e) => setOvSourceKind(e.target.value)} disabled={locked}>
-                    <option value="cash_shift">cash_shift</option>
-                    <option value="sales_docs">sales_docs</option>
-                    <option value="manual">manual</option>
-                  </Select>
-                </Field>
-              </div>
+              <Field label="Источник">
+                <Select value={ovSourceKind} onChange={(e) => setOvSourceKind(e.target.value)} disabled={locked}>
+                  <option value="cash_shift">cash_shift</option>
+                  <option value="sales_docs">sales_docs</option>
+                  <option value="manual">manual</option>
+                </Select>
+              </Field>
               {ovSourceKind !== 'manual' && <Field label="Source ref (session/doc id)"><Input value={ovSourceRef} onChange={(e) => setOvSourceRef(e.target.value)} disabled={locked} /></Field>}
               <Field label="Причина замены (обязательно)">
                 <Select value={ovReasonCode} onChange={(e) => { setOvReasonCode(e.target.value as ReplaceReasonCode); setOvReasonDetail('') }} disabled={locked}>
@@ -172,7 +213,7 @@ export default function ShiftDrawer({
               <Button
                 disabled={locked || !ovStaff || (ovReasonCode === 'other' && !ovReasonDetail.trim()) || busy === 'override'}
                 loading={busy === 'override'}
-                onClick={() => { const payload = makeReplaceReason(ovReasonCode, ovReasonDetail); void onSaveOverride({ effectiveStaffId: Number(ovStaff), minutesOverride: ovMinutes.trim() !== '' ? Number(ovMinutes) : null, sourceKind: ovSourceKind, sourceRef: ovSourceKind === 'manual' ? null : ovSourceRef || null, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail }) }}
+                onClick={() => { const payload = makeReplaceReason(ovReasonCode, ovReasonDetail); void onSaveOverride({ effectiveStaffId: Number(ovStaff), minutesOverride: durationValid ? totalOv : null, sourceKind: ovSourceKind, sourceRef: ovSourceKind === 'manual' ? null : ovSourceRef || null, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail }) }}
               >Применить корректировку</Button>
             </div>
             {dayOverrides.length > 0 && (
@@ -180,7 +221,7 @@ export default function ShiftDrawer({
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#707784', marginBottom: 4 }}>Активные корректировки дня</div>
                 {dayOverrides.map((o) => (
                   <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, padding: '5px 0', borderTop: '1px solid var(--c-line, #e3e5ea)' }}>
-                    <span style={{ flex: 1 }}>{o.effective_employee_name ?? '—'} · {o.minutes_override ?? 'без минут'} мин · {o.reason}</span>
+                    <span style={{ flex: 1 }}>{o.effective_employee_name ?? '—'} · {o.minutes_override != null ? hoursText(o.minutes_override) : 'без длительности'} · {o.reason}</span>
                     <Button size="sm" variant="ghost" disabled={locked || busy === `rev-${o.id}`} onClick={() => void onRevertOverride(o.id)}>Вернуть</Button>
                   </div>
                 ))}

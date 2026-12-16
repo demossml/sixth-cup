@@ -410,16 +410,14 @@ export default function Timesheet() {
       reason: 'Работал не под своим паролем', reasonCode: 'worked_under_other_login',
     })
   }
-  const addManualFact = async (staffId: number, day: string, start: string, end: string, reason: string): Promise<boolean> => {
+  const addManualFact = async (staffId: number, day: string, minutes: number, reason: string): Promise<boolean> => {
     if (!storeUuid || !canWrite) return false
-    const parse = (v: string) => { const m = /^(?:[01]\d|2[0-3]):[0-5]\d$/.exec(v); return m ? Number(m.slice(0, 2)) * 60 + Number(m.slice(3, 5)) : null }
-    const a = parse(start), b = parse(end)
-    if (a == null || b == null || b <= a) { push('Укажите корректное время начала и конца', 'bad'); return false }
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) { push('Длительность должна быть от 0 до 24 часов', 'bad'); return false }
     setBusy('manual-fact')
     try {
       await api('/timesheet/actual/override', {
         method: 'POST',
-        body: { storeUuid, day, sourceKind: 'manual_fact', effectiveStaffId: staffId, minutesOverride: b - a, reason: reason.trim() || 'Ручной факт', payrollInclude: true },
+        body: { storeUuid, day, sourceKind: 'manual_fact', effectiveStaffId: staffId, minutesOverride: minutes, hours: Math.floor(minutes / 60), minutes: minutes % 60, reason: reason.trim() || 'Ручной факт', payrollInclude: true },
       })
       push('Ручной факт добавлен')
       reloadAll(true)
