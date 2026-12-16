@@ -603,7 +603,7 @@ export function upsertTimesheet(
   db: Database.Database,
   input: {
     storeUuid: string
-    updates: Array<{ staffId: number; day: string; status: string; start?: string | null; end?: string | null; label?: string | null; source?: string; templateId?: number | null; templateVersion?: number | null }>
+    updates: Array<{ staffId: number; day: string; status: string; start?: string | null; end?: string | null; label?: string | null; source?: string; templateId?: number | null; templateVersion?: number | null; mode?: string | null; tag?: string | null }>
     updatedBy: string
   },
 ) {
@@ -626,8 +626,8 @@ export function upsertTimesheet(
     if (approvedForDaySync(db, input.storeUuid, u.day)) throw bad('period_locked', 423)
   }
   const upsert = db.prepare(`
-    INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label, store_uuid, updated_by, updated_at, source, version, template_id, template_version)
-    VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)
+    INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label, store_uuid, updated_by, updated_at, source, version, template_id, template_version, schedule_mode, schedule_tag)
+    VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)
     ON CONFLICT(staff_id, day) DO UPDATE SET
       status=excluded.status,
       start_hm=excluded.start_hm,
@@ -639,6 +639,8 @@ export function upsertTimesheet(
       source=excluded.source,
       template_id=excluded.template_id,
       template_version=excluded.template_version,
+      schedule_mode=excluded.schedule_mode,
+      schedule_tag=excluded.schedule_tag,
       version=staff_schedule_days.version + 1
   `)
   const now = Date.now()
@@ -648,7 +650,7 @@ export function upsertTimesheet(
       const isWork = u.status === 'work'
       const before = prevStmt.get(u.staffId, u.day) as Record<string, unknown> | undefined
       const source = u.source || 'manual'
-      upsert.run(u.staffId, u.day, u.status, isWork ? u.start ?? null : null, isWork ? u.end ?? null : null, u.label ?? null, input.storeUuid, input.updatedBy, now, source, u.templateId ?? null, u.templateVersion ?? null)
+      upsert.run(u.staffId, u.day, u.status, isWork ? u.start ?? null : null, isWork ? u.end ?? null : null, u.label ?? null, input.storeUuid, input.updatedBy, now, source, u.templateId ?? null, u.templateVersion ?? null, u.mode ?? null, u.tag ?? null)
       auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${u.staffId}|${u.day}`, action: 'schedule.update', before, after: { status: u.status, start: isWork ? u.start ?? null : null, end: isWork ? u.end ?? null : null, label: u.label ?? null }, actor: input.updatedBy, at: now })
     }
   })
@@ -658,7 +660,7 @@ export function upsertTimesheet(
 
 export function addDayEmployee(
   db: Database.Database,
-  input: { storeUuid: string; day: string; staffId: number; start: string; end: string; label?: string | null; mode?: string | null; by: string },
+  input: { storeUuid: string; day: string; staffId: number; start: string; end: string; label?: string | null; mode?: string | null; tag?: string | null; by: string },
 ) {
   if (!input.storeUuid || !validDay(input.day)) throw bad('storeUuid/day required', 400)
   const staff = activeStoreStaff(db, input.storeUuid, input.staffId)
@@ -675,15 +677,30 @@ export function addDayEmployee(
   const label = input.label?.trim() || null
   upsertTimesheet(db, {
     storeUuid: input.storeUuid,
-    updates: [{ staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label }],
+    updates: [{ staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label, mode: input.mode ?? 'custom', tag: input.tag ?? null }],
     updatedBy: input.by,
   })
   auditTimesheet(db, {
     storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${staff.id}|${input.day}`, action: 'schedule.add',
-    after: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label, mode: input.mode ?? null },
+    after: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label, mode: input.mode ?? null, tag: input.tag ?? null },
     actor: input.by, at: Date.now(),
   })
-  return { ok: true as const, shift: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label } }
+  return { ok: true as const, shift: { staffId: staff.id, day: input.day, status: 'work', start: input.start, end: input.end, label, mode: input.mode ?? 'custom', tag: input.tag ?? null } }
+}
+
+export function getShiftDefaults(db: Database.Database, storeUuid: string) {
+  try {
+    const row = db.prepare(`SELECT peak_start_hm AS peakStart, peak_end_hm AS peakEnd FROM store_timesheet_shift_defaults WHERE store_uuid=?`).get(storeUuid) as { peakStart: string; peakEnd: string } | undefined
+    return row ? { peakStart: row.peakStart || '12:00', peakEnd: row.peakEnd || '16:00' } : { peakStart: '12:00', peakEnd: '16:00' }
+  } catch { return { peakStart: '12:00', peakEnd: '16:00' } }
+}
+export function setShiftDefaults(db: Database.Database, storeUuid: string, input: { peakStart: string; peakEnd: string }) {
+  const a = parseHM(input.peakStart), b = parseHM(input.peakEnd)
+  if (a == null || b == null || a >= b) throw bad('invalid peak time range', 400)
+  const now = Date.now()
+  db.prepare(`INSERT INTO store_timesheet_shift_defaults(store_uuid, peak_start_hm, peak_end_hm, updated_at) VALUES(?,?,?,?)
+    ON CONFLICT(store_uuid) DO UPDATE SET peak_start_hm=excluded.peak_start_hm, peak_end_hm=excluded.peak_end_hm, updated_at=excluded.updated_at`).run(storeUuid, input.peakStart, input.peakEnd, now)
+  return { ok: true, ...getShiftDefaults(db, storeUuid) }
 }
 
 export function publishMonth(db: Database.Database, storeUuid: string, month: string, by: string) {
@@ -706,7 +723,7 @@ export function unpublishMonth(db: Database.Database, storeUuid: string, month: 
 export function copyMonth(db: Database.Database, input: { storeUuid: string; fromMonth: string; toMonth: string; by: string; overwrite?: boolean }) {
   const from = monthBounds(input.fromMonth), to = monthBounds(input.toMonth)
   const rows = db.prepare(`
-    SELECT sd.staff_id AS staffId, sd.day, sd.status, sd.start_hm AS start, sd.end_hm AS end, sd.label, sm.evotor_employee_uuid AS evotorUuid
+    SELECT sd.staff_id AS staffId, sd.day, sd.status, sd.start_hm AS start, sd.end_hm AS end, sd.label, sd.schedule_mode AS mode, sd.schedule_tag AS tag, sm.evotor_employee_uuid AS evotorUuid
     FROM staff_schedule_days sd JOIN staff_members sm ON sm.id=sd.staff_id
     WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?))
   `).all(from.start, from.end, input.storeUuid, input.storeUuid, input.storeUuid) as Row[]
@@ -740,6 +757,7 @@ export function saveOverride(
   db: Database.Database,
   input: {
     storeUuid: string; day: string; sourceKind: string; sourceRef?: string | null;
+    originalEmployeeUuid?: string | null;
     effectiveStaffId?: number | null; effectiveEmployeeUuid?: string | null; effectiveEmployeeName?: string | null;
     minutesOverride?: number | null; startedAt?: number | null; endedAt?: number | null;
     payrollInclude?: boolean; reason?: string | null; reasonCode?: string | null; reasonDetail?: string | null; createdBy: string;
@@ -796,7 +814,7 @@ export function saveOverride(
         reason, reason_code, reason_detail, created_by, created_at, updated_at, status)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active')
     `).run(
-      input.storeUuid, input.day, sourceKind, input.sourceRef ?? null, null,
+      input.storeUuid, input.day, sourceKind, input.sourceRef ?? null, input.originalEmployeeUuid ?? null,
       uuid, name, input.minutesOverride != null ? Math.round(Number(input.minutesOverride)) : null,
       input.startedAt ?? null, input.endedAt ?? null, input.payrollInclude === false ? 0 : 1,
       reasonText, code, detail, input.createdBy, now, now,
@@ -1014,6 +1032,14 @@ function reviseLockedPeriodSnapshots(
     const nextPlanned = planned.filter((p: any) => !deletedKeys.has(`${Number(p.staffId)}|${String(p.day)}`))
     if (nextPlanned.length === planned.length) continue
     payload.timesheet.planned = nextPlanned
+    if (payload.timesheet.summary) {
+      const plannedMinutes = nextPlanned.reduce((sum: number, p: any) => {
+        if (p.status !== 'work' && p.status !== 'approved') return sum
+        const a = parseHM(p.start), b = parseHM(p.end)
+        return a != null && b != null && b > a ? sum + (b - a) : sum
+      }, 0)
+      payload.timesheet.summary.plannedMinutes = plannedMinutes
+    }
     if (Array.isArray(payload.timesheet.reconciliation)) {
       payload.timesheet.reconciliation = payload.timesheet.reconciliation.map((r: any) => {
         if (!deletedKeys.has(`${Number(r.staffId)}|${String(r.day)}`)) return r
@@ -1088,17 +1114,34 @@ export function deletePlan(
         storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${r.staff_id}|${r.day}`,
         action: locked.has(String(r.day)) ? 'schedule.delete_locked' : 'schedule.delete',
         before: r, reason: reason || null, actor: input.by,
-        after: { deleted: true, lockedPeriod: locked.get(String(r.day)) ?? null }, at: now,
+        after: { deleted: true, lockedPeriod: locked.get(String(r.day)) ?? null, lockedPeriods: [...lockedPeriods.values()].map((p: any) => String(p.period_key ?? '')) }, at: now,
       })
     }
   })
   tx()
   if (input.includeOverrides) {
     const days = [...new Set(rows.map((r) => String(r.day)))]
-    const revert = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND status='active'`)
+    const scopeAll = input.scope === 'day' || input.scope === 'month'
+    const staffIds = [...new Set(rows.map((r) => Number(r.staff_id)))]
+    const identities = new Set<string>()
+    for (const sid of staffIds) {
+      const sm = db.prepare(`SELECT evotor_employee_uuid AS uuid FROM staff_members WHERE id=?`).get(sid) as { uuid: string | null } | undefined
+      identities.add(`staff:${sid}`)
+      if (sm?.uuid) identities.add(sm.uuid)
+    }
+    const selectOverrides = db.prepare(`SELECT id FROM timesheet_actual_overrides WHERE store_uuid=? AND business_day=? AND status='active'`)
+    const revertOne = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE id=? AND status='active'`)
     for (const day of days) {
-      const r = revert.run(now, input.storeUuid, day)
-      if (Number(r.changes) > 0) auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: day, action: 'override.delete_for_plan_delete', after: { day, reverted: Number(r.changes) }, reason: reason || null, actor: input.by, at: now })
+      const candidates = selectOverrides.all(input.storeUuid, day) as Array<{ id: number }>
+      const ids = scopeAll
+        ? candidates.map((x) => x.id)
+        : candidates.filter((x) => {
+            const o = db.prepare(`SELECT effective_employee_uuid, original_employee_uuid FROM timesheet_actual_overrides WHERE id=?`).get(x.id) as { effective_employee_uuid: string | null; original_employee_uuid: string | null } | undefined
+            return Boolean(o && ((o.effective_employee_uuid && identities.has(o.effective_employee_uuid)) || (o.original_employee_uuid && identities.has(o.original_employee_uuid))))
+          }).map((x) => x.id)
+      let changed = 0
+      for (const id of ids) changed += Number(revertOne.run(now, id).changes)
+      if (changed > 0) auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'override', entityId: day, action: 'override.delete_for_plan_delete', after: { day, reverted: changed, overrideIds: ids }, reason: reason || null, actor: input.by, at: now })
     }
   }
   if (lockedPeriods.size) {
@@ -1164,7 +1207,7 @@ export function replaceDayActual(
     }
     const r = saveOverride(db, {
       storeUuid: input.storeUuid, day: input.day, sourceKind: 'manual', sourceRef: null,
-      effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
+      originalEmployeeUuid: selectedIdentity, effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
       minutesOverride: minutes, reason, reasonCode: input.reasonCode ?? null, reasonDetail: input.reasonDetail ?? null, createdBy: input.createdBy,
     })
     created.push(Number(r.override.id))
@@ -1185,7 +1228,7 @@ export function replaceDayActual(
       }
       const r = saveOverride(db, {
         storeUuid: input.storeUuid, day: input.day, sourceKind: g.sourceKind, sourceRef: g.sourceRef,
-        effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
+        originalEmployeeUuid: selectedIdentity, effectiveStaffId: eff.id, effectiveEmployeeUuid: employeeIdentity(eff.id, eff.uuid), effectiveEmployeeName: eff.name,
         minutesOverride: minutes, reason, reasonCode: input.reasonCode ?? null, reasonDetail: input.reasonDetail ?? null, createdBy: input.createdBy,
       })
       created.push(Number(r.override.id))
@@ -1260,6 +1303,15 @@ export function approveReplacement(
     factName = fact.name
   }
   if (!factUuid) throw bad('factEmployeeUuid or factStaffId required', 400)
+  const planRow = db.prepare(`SELECT id FROM staff_schedule_days WHERE staff_id=? AND day=?`).get(plan.id, input.day)
+  if (!planRow) throw bad('plan_not_found', 404)
+  const planIdentity = employeeIdentity(plan.id, plan.uuid)
+  if (factUuid === planIdentity) throw bad('replacement_not_needed', 400)
+  const month = input.day.slice(0, 7)
+  const tsNow = buildTimesheet(db, { storeUuid: input.storeUuid, month })
+  const candidate = tsNow.actual.find((a) => a.day === input.day && (a.employeeUuid === factUuid || a.rawEmployeeUuid === factUuid))
+  const candidateRaw = tsNow.rawActual.find((a) => a.day === input.day && (a.employeeUuid === factUuid || a.rawEmployeeUuid === factUuid))
+  if (!candidate && !candidateRaw) throw bad('replacement_not_found', 409)
   const now = input.now ?? Date.now()
   db.prepare(`
     INSERT INTO timesheet_replacement_approvals(

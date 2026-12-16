@@ -25,6 +25,8 @@ const call = async (method: string, path: string, body?: unknown) => {
 }
 describe('timesheet replacement approvals', () => {
   it('approves planned-vs-actual replacement and returns it in timesheet', async () => {
+    await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: A, day: '2026-12-10', status: 'work', start: '09:00', end: '18:00' }] })
+    await call('POST', '/timesheet/actual/override', { storeUuid: STORE, day: '2026-12-10', sourceKind: 'manual_fact', effectiveStaffId: B, minutesOverride: 300, reason: 'Факт для утверждения' })
     const r = await call('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day: '2026-12-10', planStaffId: A, factStaffId: B, reasonCode: 'employee_replacement' })
     expect(r.status).toBe(200)
     expect(r.body.status).toBe('approved')
@@ -36,6 +38,8 @@ describe('timesheet replacement approvals', () => {
     expect(row?.status).toBe('approved')
     const bad = await call('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day: '2026-12-10', planStaffId: A })
     expect(bad.status).toBe(400)
+    const fake = await call('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day: '2026-12-10', planStaffId: A, factEmployeeUuid: 'fake-uuid' })
+    expect(fake.status).toBe(409)
   })
 
   it('allows multiple manual fact employees in one day and replaces only same employee', async () => {

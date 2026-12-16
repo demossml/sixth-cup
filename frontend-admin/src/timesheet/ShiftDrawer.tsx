@@ -3,9 +3,10 @@ import { Button, Drawer, Field, Input, Select } from '../ui/kit'
 import type { Employee, Override, Plan, Recon, TSResp } from './types'
 import { MATCH_LABEL, STATUS_LABEL, actualsForCell, employeeFirstName, minuteText, templateHoursForDay } from './types'
 import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type ReplaceReasonPayload } from './ReplaceReasonDialog'
+import type { DayEntry } from './dayEntries'
 
 export default function ShiftDrawer({
-  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride,
+  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
 }: {
   open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
   onClose: () => void;
@@ -14,6 +15,9 @@ export default function ShiftDrawer({
   onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null, reason: ReplaceReasonPayload) => Promise<void> | void;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string; reasonCode?: ReplaceReasonCode; reasonDetail?: string | null }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
+  replacementEntry?: DayEntry;
+  onApproveReplacement?: (entry: DayEntry) => void | Promise<void>;
+  onOtherLogin?: (entry: DayEntry) => void | Promise<void>;
 }) {
   const emp = selected && ts ? ts.employees.find((e) => e.id === selected.staffId) : null
   const day = selected?.day ?? ''
@@ -91,6 +95,20 @@ export default function ShiftDrawer({
                 }} />
               </div>
             )}
+            {replacementEntry?.kind === 'replacement' && (
+              <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #e3e5ea', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {replacementEntry.approvalStatus === 'approved' ? (
+                  <span className="ts-approved">✓ Замена утверждена</span>
+                ) : (
+                  <>
+                    <span style={{ fontSize: 11, color: '#b7791f' }}>Нужно утвердить замену</span>
+                    <Button size="sm" variant="danger" disabled={locked} onClick={() => void onApproveReplacement?.(replacementEntry)}>Утвердить замену</Button>
+                  </>
+                )}
+                <Button size="sm" variant="secondary" disabled={locked} onClick={() => void onOtherLogin?.(replacementEntry)}>Считать, что работал {replacementEntry.planEmp ? employeeFirstName(replacementEntry.planEmp) : 'плановый'} (другой логин)</Button>
+              </div>
+            )}
+            {replacementEntry?.sameNameHint && <div style={{ fontSize: 11, color: '#b7791f' }}>Имена совпадают, но ID сотрудников разные — проверьте замену.</div>}
           </div>
           <Field label="Статус плана">
             <Select value={status} onChange={(e) => setStatus(e.target.value)} disabled={locked}>

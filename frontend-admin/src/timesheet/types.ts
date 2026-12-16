@@ -5,7 +5,7 @@ export type Employee = {
 }
 export type Plan = {
   staffId: number; evotorEmployeeUuid?: string | null; employeeName?: string; day: string; status: string;
-  start: string | null; end: string | null; label: string | null; source: string; version: number; updatedAt?: number | null;
+  start: string | null; end: string | null; label: string | null; source: string; version: number; updatedAt?: number | null; mode?: string | null; tag?: string | null;
 }
 export type Actual = {
   day: string; employeeUuid: string | null; employeeName: string | null; sourceKind: string; sourceRef: string | null;
@@ -38,6 +38,7 @@ export type TSResp = {
   periods?: { half_1: PeriodLite; half_2: PeriodLite; month: PeriodLite };
   templateStatus?: TemplateStatus;
   replacementApprovals?: ReplacementApproval[];
+  shiftDefaults?: { peakStart: string; peakEnd: string };
 }
 export type PeriodLite = { id: number; key: string; kind: string; start: string; end: string; status: string; revision: number; locked: boolean };
 export type TemplateStatus = {

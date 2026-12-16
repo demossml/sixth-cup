@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Plan, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, actualsForCell, cellCode, employeeFirstName, matchTone, planText } from './types'
+import { DAY_NAMES, MATCH_LABEL, cellCode, employeeFirstName, matchTone, planText } from './types'
+import { resolveDayEntries } from './dayEntries'
 import { dayKey, daysInMonth, dowMon } from './calendarOps'
 import { inRect, nextCoord, normalizeRect, parseCellInput, parseTSV, serializeTSV, pushUndo, type CellCoord, type Rect, type UndoEntry } from './gridOps'
 import { employeeColor } from './TimesheetCalendar'
@@ -31,6 +32,7 @@ export default function TimesheetGrid({
 
   const planMap = useMemo(() => new Map(ts.planned.map((p) => [`${p.staffId}|${p.day}`, p])), [ts.planned])
   const recMap = useMemo(() => new Map(ts.reconciliation.map((r) => [`${r.staffId}|${r.day}`, r])), [ts.reconciliation])
+  const resolvedByDay = useMemo(() => new Map(ts.days.map((d) => [d, resolveDayEntries(ts, d)])), [ts])
   const rect = normalizeRect(anchor, focus)
 
   useEffect(() => { setUndo([]); setRedo([]); setEditing(null) }, [resetKey, ts.month, ts.storeUuid])
@@ -220,8 +222,10 @@ export default function TimesheetGrid({
                 const inSel = inRect(rect, r, c)
                 const isFocus = focus.r === r && focus.c === c
                 const isEditing = editing?.r === r && editing?.c === c
-                const cellActual = actualsForCell(ts, emp.id, day)
-            const actualNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ')
+                const dayEntries = resolvedByDay.get(day) ?? []
+                const entry = dayEntries.find((e) => e.plan?.staffId === emp.id) ?? (!plan ? dayEntries.find((e) => !e.plan && e.factEmp?.id === emp.id) : undefined)
+                const actualNames = entry ? entry.facts.map((a) => a.employeeName).filter(Boolean).join(', ') : ''
+                const factMinutes = entry?.factMinutes ?? 0
                 return (
                   <td
                     key={c}
@@ -256,8 +260,8 @@ export default function TimesheetGrid({
                             ? <span className="ts-cellplan">{planText(plan)}</span>
                             : <span className="ts-celloff">{STATUS_LABEL_FALLBACK(plan.status)}</span>
                         ) : null}
-                        {rec?.actualMinutes || actualNames ? (
-                          <span className="ts-cellfact">{actualNames || 'факт'} · {Math.round((rec?.actualMinutes ?? 0) / 6) / 10} ч</span>
+                        {factMinutes > 0 || actualNames ? (
+                          <span className="ts-cellfact">{actualNames || 'факт'} · {Math.round(factMinutes / 6) / 10} ч</span>
                         ) : plan && (plan.status === 'work' || plan.status === 'approved') ? (
                           <span className="ts-cellwarn">нет факта</span>
                         ) : null}

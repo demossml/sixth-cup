@@ -66,6 +66,20 @@ export type PreflightItem = {
   blocksClose: boolean
 }
 
+function pendingReplacementRows(db: Database.Database, period: PeriodRow) {
+  const month = periodMonth(period)
+  const ts = buildTimesheet(db, { storeUuid: period.store_uuid, month })
+  let approved = new Set<string>()
+  try {
+    const rows = db.prepare(`SELECT day, plan_staff_id FROM timesheet_replacement_approvals WHERE store_uuid=? AND day>=? AND day<=? AND status='approved'`).all(period.store_uuid, period.period_start, period.period_end) as Array<{ day: string; plan_staff_id: number }>
+    approved = new Set(rows.map((r) => `${r.day}|${Number(r.plan_staff_id)}`))
+  } catch { /* table optional */ }
+  return ts.reconciliation.filter((r) =>
+    r.day >= period.period_start && r.day <= period.period_end &&
+    r.match === 'replacement' && r.staffId != null && !approved.has(`${r.day}|${Number(r.staffId)}`),
+  )
+}
+
 export function preflightPeriod(db: Database.Database, period: PeriodRow) {
   const month = periodMonth(period)
   const ts = buildTimesheet(db, { storeUuid: period.store_uuid, month })
@@ -94,6 +108,9 @@ export function preflightPeriod(db: Database.Database, period: PeriodRow) {
       add(warnings, `match_${rec.match}`, `Расхождение план/факт: ${rec.match}`, rec.day, rec.staffId, rec.employeeName)
     }
     if (rec.overrideMinutes !== 0) add(warnings, 'manual_override', `Ручная корректировка факта: ${rec.overrideMinutes} мин`, rec.day, rec.staffId, rec.employeeName)
+  }
+  for (const rec of pendingReplacementRows(db, period)) {
+    add(blockers, 'replacement_pending', `Не утверждена замена: ${rec.employeeName}`, rec.day, rec.staffId, rec.employeeName)
   }
   for (const row of payroll.rows as Array<{ staffId: number; employeeName: string; days: Array<{ day: string; effectiveMinutes: number; hourlyRateKop: number | null }> }>) {
     for (const d of row.days ?? []) {
@@ -330,6 +347,7 @@ export function postPeriod(
   if (!period) throw bad('period not found', 404)
   if (!['closed', 'posted'].includes(period.status)) throw bad('period must be closed before posting', 409)
   if (!period.current_snapshot_id) throw bad('snapshot missing', 409)
+  if (pendingReplacementRows(db, period).length) throw bad('replacement_pending', 409)
   const existing = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status IN ('posted','reversed') ORDER BY id DESC LIMIT 1`).get(period.id) as Record<string, unknown> | undefined
   if (period.status === 'posted' && existing && existing.status === 'posted') return { ok: true, posting: existing, alreadyPosted: true }
   const snap = db.prepare(`SELECT * FROM timesheet_period_snapshots WHERE id=?`).get(period.current_snapshot_id) as { id: number; revision: number; payload_json: string; payload_hash: string } | undefined

@@ -5,7 +5,7 @@ import { db } from '../../db'
 import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directorySync'
 import { bad } from '../../lib/errors'
 import {
-  addDayEmployee, applyTemplate, approveReplacement, buildTimesheet, copyMonth, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
+  addDayEmployee, applyTemplate, approveReplacement, buildTimesheet, copyMonth, getShiftDefaults, setShiftDefaults, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
   deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
@@ -119,7 +119,7 @@ export const staffTimesheetAdminRoutes = new Hono()
     try { alerts = db.prepare(`SELECT * FROM timesheet_period_alerts WHERE period_id=? AND resolved_at IS NULL ORDER BY detected_at DESC`).all(period.id) }
     catch { /* optional */ }
     return c.json({
-      ok: true, ...ts, fromSnapshot, sync, alerts, replacementApprovals: listReplacementApprovals(db, storeUuid, month),
+      ok: true, ...ts, fromSnapshot, sync, alerts, replacementApprovals: listReplacementApprovals(db, storeUuid, month), shiftDefaults: getShiftDefaults(db, storeUuid),
       templateStatus: getTemplateStatus(db, storeUuid, month),
       periods: {
         half_1: { id: p1.id, key: p1.period_key, kind: p1.kind, start: p1.period_start, end: p1.period_end, status: p1.status, revision: p1.revision, locked: ['closed', 'posted'].includes(p1.status) },
@@ -568,6 +568,7 @@ export const staffTimesheetAdminRoutes = new Hono()
    start: z.string().regex(/^\d{2}:\d{2}$/),
    end: z.string().regex(/^\d{2}:\d{2}$/),
    label: z.string().max(120).nullable().optional(),
+   tag: z.string().max(120).nullable().optional(),
    mode: z.enum(['full', 'peak', 'custom']).optional(),
  })),
  (c) => {
@@ -576,6 +577,8 @@ export const staffTimesheetAdminRoutes = new Hono()
    if (!r.ok) throw bad('staff_day_exists', 409)
    return c.json(r)
  })
+ .get('/timesheet/shift-defaults', (c) => c.json({ ok: true, ...getShiftDefaults(db, requireStore(c.req.query('storeUuid'))) }))
+ .put('/timesheet/shift-defaults', zValidator('json', z.object({ storeUuid: z.string().min(1).max(80), peakStart: z.string().regex(/^\d{2}:\d{2}$/), peakEnd: z.string().regex(/^\d{2}:\d{2}$/) })), (c) => c.json(setShiftDefaults(db, c.req.valid('json').storeUuid, c.req.valid('json'))))
  .post('/timesheet/actual/approve-replacement',
  zValidator('json', z.object({
    storeUuid: z.string().min(1).max(80),

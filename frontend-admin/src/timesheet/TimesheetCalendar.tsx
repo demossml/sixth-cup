@@ -86,9 +86,9 @@ function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
         <span className="ts-chip-main">
           <span className="ts-chip-dot ts-dot-plan" />
           <b className="ts-chip-name">{emp ? employeeFirstName(emp) : '—'}</b>
-          <span className="ts-chip-hours">{hoursText(entry.planMinutes)}</span>
+          {work && <span className="ts-chip-hours">{hoursText(entry.planMinutes)}</span>}
         </span>
-        <span className="ts-chip-sub">План · {work ? compactTime(entry.plan) : compactTime(entry.plan)} · факта нет</span>
+        <span className="ts-chip-sub">План · {compactTime(entry.plan)} · факта нет</span>
       </button>
     )
   }
@@ -130,7 +130,7 @@ export default function TimesheetCalendar({
   const entriesFor = (day: string): DayEntry[] => {
     const entries = resolveDayEntries(ts, day)
     if (!onlyDiff) return entries
-    return entries.filter((e) => e.kind !== 'matched')
+    return entries.filter((e) => e.kind !== 'matched' && !(e.kind === 'replacement' && e.approvalStatus === 'approved'))
   }
 
   if (mobile) {
@@ -141,7 +141,7 @@ export default function TimesheetCalendar({
           const entries = entriesFor(day)
           const dayLocked = locked || lockedDays.includes(day)
           return (
-            <div key={day} className="ts-agenda-day" onClick={() => onOpenDay(day)} role="button" tabIndex={0}>
+            <div key={day} className="ts-agenda-day" onClick={() => onOpenDay(day)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenDay(day) } }} role="button" tabIndex={0}>
               <div className="ts-agenda-date"><b>{cell.day}</b><span>{DAY_NAMES[cell.dow]}</span><span className="ts-agenda-more">Открыть день</span></div>
               <div className="ts-agenda-list">
                 {entries.map((entry) => (

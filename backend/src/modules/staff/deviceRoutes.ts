@@ -8,7 +8,7 @@ import {
   dayKey, deviceUuidFrom, hourlySales, listStaff, localTimeParts, monthPrefix,
   evotorUserIdFromReq, salesSummary, staffForDevice, storeIdForUuid, storeUuidFrom, timeZoneForStore, topProducts, wishRuleFor,
 } from './service'
-import { buildTimesheet } from './timesheet'
+import { buildTimesheet, listReplacementApprovals } from './timesheet'
 import { endBreak, getBreakState, getShiftSummary, getShiftTeam, logShiftOp, startBreak } from './shiftReports'
 
 function parseJsonArr(s: string | null | undefined): unknown[] {
@@ -67,9 +67,10 @@ export const staffDeviceRoutes = new Hono()
           label: r.label,
         }))
         if (days.length) {
-          scheduleStatus = days.every((d) => d.status === 'work' || d.status === 'off' || d.status === 'approved')
-            ? 'approved'
-            : days.some((d) => d.status === 'preliminary') ? 'preliminary' : 'approved'
+          const known = new Set(['work', 'off', 'approved', 'vacation', 'sick'])
+          scheduleStatus = days.some((d) => d.status === 'preliminary' || d.status === 'draft') ? 'preliminary'
+            : days.every((d) => known.has(d.status)) ? 'approved'
+            : 'preliminary'
         }
       } catch { /* table missing */ }
     }
@@ -105,10 +106,21 @@ export const staffDeviceRoutes = new Hono()
       try {
         const ts = buildTimesheet(db, { storeUuid, month, staffId: staff.id })
         const recByDay = new Map(ts.reconciliation.map((r) => [r.day, r]))
+        let approvedReplacement = new Set<string>()
+        try {
+          approvedReplacement = new Set(
+            listReplacementApprovals(db, storeUuid, month)
+              .filter((a) => Number(a.planStaffId) === staff.id && a.status === 'approved')
+              .map((a) => a.day),
+          )
+        } catch { /* approvals optional */ }
         enriched = daysOut.map((d) => {
           const rec = recByDay.get(d.date)
+          const isReplacement = rec?.match === 'replacement'
+          const approvalStatus = isReplacement ? (approvedReplacement.has(d.date) ? 'approved' : 'pending') : rec?.match ?? null
           return {
             ...d,
+            planEmployeeName: staff.name,
             actual: (rec?.actual ?? []).map((a) => ({
               employeeUuid: a.employeeUuid, employeeName: a.employeeName,
               minutes: a.minutes, startedAt: a.startedAt, endedAt: a.endedAt,
@@ -117,16 +129,25 @@ export const staffDeviceRoutes = new Hono()
             actualMinutes: rec?.actualMinutes ?? 0,
             rawMinutes: rec?.rawMinutes ?? 0,
             match: rec?.match ?? null,
+            approvalStatus,
+            replacementPending: Boolean(isReplacement && !approvedReplacement.has(d.date)),
             warnings: rec?.warnings ?? [],
           }
         })
         for (const rec of ts.reconciliation) {
+          if (fromQ && rec.day < fromQ) continue
+          if (toQ && rec.day > toQ) continue
           if (enriched.some((d) => d.date === rec.day)) continue
+          const isReplacement = rec.match === 'replacement'
           enriched.push({
             day: Number(rec.day.slice(8, 10)), date: rec.day, status: rec.planStatus ?? '',
             start: null, end: null, label: null, from: null, to: null, note: null,
+            planEmployeeName: staff.name,
             actual: rec.actual.map((a) => ({ employeeUuid: a.employeeUuid, employeeName: a.employeeName, minutes: a.minutes, startedAt: a.startedAt, endedAt: a.endedAt, sourceKind: a.sourceKind, corrected: Boolean(a.corrected), overrideReason: a.overrideReason ?? null })),
-            actualMinutes: rec.actualMinutes, rawMinutes: rec.rawMinutes, match: rec.match, warnings: rec.warnings,
+            actualMinutes: rec.actualMinutes, rawMinutes: rec.rawMinutes, match: rec.match,
+            approvalStatus: isReplacement ? (approvedReplacement.has(rec.day) ? 'approved' : 'pending') : rec.match ?? null,
+            replacementPending: Boolean(isReplacement && !approvedReplacement.has(rec.day)),
+            warnings: rec.warnings,
           })
         }
         actualDays = ts.actual

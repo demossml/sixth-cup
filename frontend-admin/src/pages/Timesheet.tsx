@@ -19,7 +19,7 @@ import HistoryRefreshDialog from '../timesheet/HistoryRefreshDialog'
 import ConfirmDialog from '../timesheet/ConfirmDialog'
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
-import type { DayEntry } from '../timesheet/dayEntries'
+import { resolveDayEntries, type DayEntry } from '../timesheet/dayEntries'
 import { matchTone } from '../timesheet/types'
 import '../timesheet/timesheet.css'
 
@@ -63,7 +63,7 @@ export default function Timesheet() {
   useEffect(() => { try { localStorage.setItem('ts_store', storeUuid) } catch { /* */ } }, [storeUuid])
   useEffect(() => { try { localStorage.setItem('ts_month', month) } catch { /* */ } }, [month])
   useEffect(() => { try { localStorage.setItem('ts_view', view) } catch { /* */ } }, [view])
-  useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setGridResetKey((k) => k + 1) }, [storeUuid, month])
+  useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setReopenOpen(false); setReopenSel(null); setHistoryOpen(false); setHistoryId(null); setClearOpen(false); setDayOpen(false); setTplOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
 
   const q = storeUuid ? `storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : ''
   const ts = useApi<TSResp>(storeUuid ? `/timesheet?${q}` : null)
@@ -312,11 +312,17 @@ export default function Timesheet() {
     const label = p.kind === 'half_1' ? '1–15' : p.kind === 'half_2' ? '16–конец' : 'итог месяца'
     let detail = 'Будет создана проводка и период станет проведённым.'
     try {
+      const pre = await api<{ blockers?: Array<{ message: string }>; warnings?: Array<{ message: string }> }>(`/timesheet/periods/preflight?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=${p.kind}`)
+      if ((pre.blockers ?? []).length) {
+        push(`Проведение невозможно: ${(pre.blockers ?? []).map((b) => b.message).slice(0, 2).join('; ')}`, 'bad')
+        return
+      }
       const pay = await api<{ totals?: { grossAmountKop?: number | null; deductionsKop?: number | null; netAmountKop?: number | null; amountKop?: number | null } }>(`/payroll?storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&period=${pp}`)
       const t = pay.totals || {}
       const rub = (k: number | null | undefined) => k == null ? '—' : `${(Number(k) / 100).toLocaleString('ru-RU')} ₽`
-      detail = `Начислено: ${rub(t.grossAmountKop ?? t.amountKop)} · удержано: ${rub(t.deductionsKop ?? 0)} · к выплате: ${rub(t.netAmountKop ?? t.amountKop)}. Будет создана проводка.`
-    } catch { /* preview optional */ }
+      const warn = (pre.warnings ?? []).length ? ` Предупреждения: ${(pre.warnings ?? []).map((w) => w.message).slice(0, 3).join('; ')}.` : ''
+      detail = `Начислено: ${rub(t.grossAmountKop ?? t.amountKop)} · удержано: ${rub(t.deductionsKop ?? 0)} · к выплате: ${rub(t.netAmountKop ?? t.amountKop)}.${warn} Будет создана проводка.`
+    } catch (e) { if (e instanceof Error && e.message.includes('block')) { push(e.message, 'bad'); return } }
     await askConfirm({
       title: `Провести ${label}?`,
       text: `${detail} Проведение фиксирует выплату/итог и меняет статус периода.`,
@@ -352,7 +358,7 @@ export default function Timesheet() {
   const matchActual = async (day: string, overrideIds?: number[]) => {
     if (!storeUuid) return
     setBusy('actual')
-    try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day, overrideIds: overrideIds?.length ? overrideIds : undefined } }); push('Факт возвращён как в Эвоторе'); reloadAll() }
+    try { await api('/timesheet/actual/match', { method: 'POST', body: { storeUuid, day, overrideIds: overrideIds?.length ? overrideIds : undefined } }); push('Факт возвращён как в Эвоторе'); reloadAll(true) }
     catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
   }
   const approveReplacement = async (entry: DayEntry) => {
@@ -384,7 +390,7 @@ export default function Timesheet() {
   }
   const addManualFact = async (staffId: number, day: string, start: string, end: string, reason: string): Promise<boolean> => {
     if (!storeUuid || !canWrite) return false
-    const parse = (v: string) => { const m = /^(\d{2}):(\d{2})$/.exec(v); return m ? Number(m[1]) * 60 + Number(m[2]) : null }
+    const parse = (v: string) => { const m = /^(?:[01]\d|2[0-3]):[0-5]\d$/.exec(v); return m ? Number(m.slice(0, 2)) * 60 + Number(m.slice(3, 5)) : null }
     const a = parse(start), b = parse(end)
     if (a == null || b == null || b <= a) { push('Укажите корректное время начала и конца', 'bad'); return false }
     setBusy('manual-fact')
@@ -405,6 +411,10 @@ export default function Timesheet() {
   const isMonthPosted = period?.status === 'posted'
   const canReopenThis = Boolean(period && (isMonthClosed || isMonthPosted) && canReopen && (isMonthPosted ? me?.canReopenPosted ?? me?.role === 'owner' : true))
 
+  const selectedEntry = useMemo(() => {
+    if (!selected || !ts.data) return undefined
+    return resolveDayEntries(ts.data, selected.day).find((e) => e.plan?.staffId === selected.staffId || (!e.plan && e.factEmp?.id === selected.staffId))
+  }, [selected, ts.data])
   const reopenTarget = reopenSel ?? (period ? { id: period.id, key: period.key, posted: period.status === 'posted' } : { id: null, key: month, posted: false })
   return (
     <section>
@@ -528,6 +538,9 @@ export default function Timesheet() {
         onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan}
         onQuickReplace={(id, minutes, payload) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail })}
         onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        replacementEntry={selectedEntry}
+        onApproveReplacement={(entry) => approveReplacement(entry)}
+        onOtherLogin={(entry) => markOtherLogin(entry)}
       />
       {storeUuid && ts.data && (
         <DayPanel

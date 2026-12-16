@@ -49,6 +49,9 @@ export default function DayPanel({
     return q ? list.filter((e) => e.name.toLowerCase().includes(q) || (e.firstName || '').toLowerCase().includes(q)) : list
   }, [ts?.employees, query])
   const entries = useMemo(() => (ts && day ? resolveDayEntries(ts, day) : []), [ts, day])
+  const allEmployees = ts?.employees ?? []
+  const peakStart = ts?.shiftDefaults?.peakStart || '12:00'
+  const peakEnd = ts?.shiftDefaults?.peakEnd || '16:00'
   const scheduledIds = useMemo(() => new Set((ts?.planned ?? []).filter((p) => p.day === day).map((p) => p.staffId)), [ts?.planned, day])
   const availableEmployees = useMemo(() => employees.filter((e) => !scheduledIds.has(e.id)), [employees, scheduledIds])
   const dayPlanRows = useMemo(() => (ts?.planned ?? []).filter((p) => p.day === day), [ts?.planned, day])
@@ -106,6 +109,7 @@ export default function DayPanel({
                       <b>{factName}</b> · {hoursText(entry.factMinutes)}
                     </div>
                     <div style={{ fontSize: 11, color: '#667085' }}>Зарплата начисляется: <b>{salaryName}</b></div>
+                    {entry.sameNameHint && <div style={{ fontSize: 11, color: '#b7791f' }}>Имена совпадают, но сотрудники разные по ID — проверьте замену перед утверждением.</div>}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       {pending ? (
                         <Button size="sm" variant="danger" disabled={locked} onClick={() => void onApproveReplacement?.(entry)}>Утвердить замену</Button>
@@ -173,7 +177,7 @@ export default function DayPanel({
                   <button key={m} type="button" className={shiftMode === m ? 'on' : ''} disabled={locked} onClick={() => {
                     setShiftMode(m)
                     if (m === 'full') { setStart(defaults.start); setEnd(defaults.end) }
-                    if (m === 'peak') { setStart('12:00'); setEnd('16:00') }
+                    if (m === 'peak') { setStart(peakStart); setEnd(peakEnd) }
                   }}>{label}</button>
                 ))}
               </div>
@@ -193,7 +197,7 @@ export default function DayPanel({
                 <Field label="Сотрудник из Эвотора">
                   <Select value={factStaffId || ''} disabled={locked} onChange={(e) => setFactStaffId(Number(e.target.value))}>
                     <option value="">— выберите сотрудника —</option>
-                    {employees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)} · {e.name}</option>)}
+                    {allEmployees.map((e) => <option key={e.id} value={e.id} title={e.name}>{employeeFirstName(e)} · {e.name}</option>)}
                   </Select>
                 </Field>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>

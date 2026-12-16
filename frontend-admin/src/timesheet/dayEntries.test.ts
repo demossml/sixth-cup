@@ -49,4 +49,14 @@ describe('resolveDayEntries', () => {
     expect(entries[0].kind).toBe('fact_only')
     expect(entries[0].salaryEmp?.id).toBe(2)
   })
+
+  it('does not merge two different employees with the same first name', () => {
+    const AnnaPlan: Employee = { id: 1, name: 'Иванова Анна', firstName: 'Анна', role: 'Бариста', storeUuid: 'S', evotorEmployeeUuid: 'emp-a' }
+    const AnnaFact: Employee = { id: 3, name: 'Сидорова Анна', firstName: 'Анна', role: 'Бариста', storeUuid: 'S', evotorEmployeeUuid: 'emp-c' }
+    const ts = base({ employees: [AnnaPlan, AnnaFact], planned: [{ ...planA, staffId: 1, evotorEmployeeUuid: 'emp-a', employeeName: AnnaPlan.name }], actual: [act('emp-c', AnnaFact.name)] })
+    // different UUIDs, same first name but different full names -> replacement not matched
+    const entries = resolveDayEntries(ts, day)
+    expect(entries[0].kind).toBe('replacement')
+    expect(entries[0].sameNameHint).toBe(true)
+  })
 })

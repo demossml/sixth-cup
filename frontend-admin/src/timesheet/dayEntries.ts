@@ -14,6 +14,7 @@ export type DayEntry = {
   factMinutes?: number
   salaryEmp?: Employee
   approvalStatus?: 'pending' | 'approved'
+  sameNameHint?: boolean
   unknown?: boolean
 }
 
@@ -29,14 +30,19 @@ function normName(s: string | null | undefined): string {
 function samePerson(planEmp: Employee | undefined, factEmp: Employee | undefined, facts: Actual[]): boolean {
   if (planEmp && factEmp && employeeIdentity(planEmp) === employeeIdentity(factEmp)) return true
   const planName = normName(planEmp?.name)
-  const planFirst = normName(employeeFirstName(planEmp))
+  if (!planName) return false
   for (const f of facts) {
     const factName = normName(factEmp?.name ?? f.employeeName)
-    if (planName && factName && planName === factName) return true
-    if (planFirst && factName && factName === planFirst) return true
-    if (planFirst && normName(f.employeeName) === planFirst) return true
+    if (factName && planName === factName) return true
   }
   return false
+}
+function sameFirstNameHint(planEmp: Employee | undefined, factEmp: Employee | undefined, facts: Actual[]): boolean {
+  if (!planEmp) return false
+  const pf = normName(employeeFirstName(planEmp))
+  if (!pf) return false
+  if (factEmp && normName(employeeFirstName(factEmp)) === pf) return true
+  return facts.some((f) => normName(f.employeeName) === pf && (factEmp ? employeeIdentity(planEmp) !== employeeIdentity(factEmp) : true))
 }
 
 function hashKey(s: string): number {
@@ -100,6 +106,7 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
       planMinutes: planMinutesOf(p), factMinutes: factMinutesOf(facts),
       salaryEmp: factEmp ?? planEmp,
       approvalStatus: approval?.status === 'approved' ? 'approved' : 'pending',
+      sameNameHint: sameFirstNameHint(planEmp, factEmp, facts),
     })
   }
 

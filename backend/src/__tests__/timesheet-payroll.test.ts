@@ -62,6 +62,9 @@ describe('timesheet plan/fact, override and payroll', () => {
     expect(row.amountKop).toBe(240000)
     expect(row.warnings).not.toContain('Ставка не задана')
 
+    const prePending = await admin('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
+    expect(prePending.body.blockers.some((b: any) => b.code === 'replacement_pending')).toBe(true)
+    expect((await admin('POST', '/timesheet/actual/approve-replacement', { storeUuid: STORE, day, planStaffId: 1, factStaffId: 2, reasonCode: 'employee_replacement' })).status).toBe(200)
     const pre = await admin('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=2026-12&kind=half_1`)
     const accepted = (pre.body.warnings ?? []).map((w: any) => w.key)
     expect((await admin('POST', '/payroll/approve', { storeUuid: STORE, month: '2026-12', period: '1' })).status).toBe(accepted.length ? 409 : 200)
