@@ -1,5 +1,12 @@
 import type Database from 'better-sqlite3'
 import { bad } from '../../lib/errors'
+import { createHash } from 'node:crypto'
+
+function stateHash(db: Database.Database): string {
+  const suppliers = db.prepare(`SELECT id, name, active, updated_at FROM suppliers ORDER BY id`).all()
+  const items = db.prepare(`SELECT id, name, active, updated_at FROM stock_items ORDER BY id`).all()
+  return createHash('sha256').update(JSON.stringify({ suppliers, items })).digest('hex').slice(0, 32)
+}
 
 export type PurchaseDraftPayload = {
   storeUuid: string | null
@@ -8,13 +15,19 @@ export type PurchaseDraftPayload = {
   notes: string | null
   lines: Array<{ stockItemId: number; qty: number; unitCostKop: number; expiresAt?: number | null; lotCode?: string | null }>
 }
-export function createAiProposal(db: Database.Database, input: { kind: string; storeUuid?: string | null; title: string; summary?: string | null; reason?: string | null; payload: unknown; createdBy?: string }): { id: number; status: string; kind: string } {
+export function createAiProposal(db: Database.Database, input: { kind: string; storeUuid?: string | null; title: string; summary?: string | null; reason?: string | null; payload: unknown; createdBy?: string; idempotencyKey?: string | null }): { id: number; status: string; kind: string; baseStateHash: string; expiresAt: number } {
   const title = input.title.trim()
   if (!title) throw bad('title required', 400)
   const now = Date.now()
-  const info = db.prepare(`INSERT INTO ai_proposals(kind, store_uuid, title, summary, reason, payload_json, status, created_by, created_at, updated_at) VALUES(?,?,?,?,?,?,'pending',?,?,?)`)
-    .run(input.kind, input.storeUuid ?? null, title.slice(0, 200), input.summary?.slice(0, 1000) ?? null, input.reason?.slice(0, 1000) ?? null, JSON.stringify(input.payload ?? {}), input.createdBy ?? 'assistant', now, now)
-  return { id: Number(info.lastInsertRowid), status: 'pending', kind: input.kind }
+  const baseStateHash = stateHash(db)
+  const expiresAt = now + 7 * 86400_000
+  if (input.idempotencyKey) {
+    const existing = db.prepare(`SELECT id, status, kind, base_state_hash AS baseStateHash, expires_at AS expiresAt FROM ai_proposals WHERE idempotency_key=? AND status='pending'`).get(input.idempotencyKey) as any
+    if (existing) return { id: Number(existing.id), status: existing.status, kind: existing.kind, baseStateHash: String(existing.baseStateHash ?? baseStateHash), expiresAt: Number(existing.expiresAt ?? expiresAt) }
+  }
+  const info = db.prepare(`INSERT INTO ai_proposals(kind, store_uuid, title, summary, reason, payload_json, status, created_by, created_at, updated_at, base_state_hash, expires_at, idempotency_key) VALUES(?,?,?,?,?,?,'pending',?,?,?,?,?,?)`)
+    .run(input.kind, input.storeUuid ?? null, title.slice(0, 200), input.summary?.slice(0, 1000) ?? null, input.reason?.slice(0, 1000) ?? null, JSON.stringify(input.payload ?? {}), input.createdBy ?? 'assistant', now, now, baseStateHash, expiresAt, input.idempotencyKey ?? null)
+  return { id: Number(info.lastInsertRowid), status: 'pending', kind: input.kind, baseStateHash, expiresAt }
 }
 export function listAiProposals(db: Database.Database, status?: string | null) {
   const rows = db.prepare(`SELECT id, kind, store_uuid AS storeUuid, title, summary, reason, payload_json AS payloadJson, status, created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt, decided_by AS decidedBy, decided_at AS decidedAt, applied_at AS appliedAt, error_text AS errorText FROM ai_proposals ${status ? 'WHERE status=?' : ''} ORDER BY id DESC LIMIT 100`).all(...(status ? [status] : [])) as Array<Record<string, unknown>>
@@ -27,6 +40,7 @@ function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, acto
   if (!Array.isArray(p.lines) || p.lines.length === 0) throw bad('invoice lines required', 400)
   for (const l of p.lines) {
     if (!Number.isInteger(l.stockItemId) || l.stockItemId <= 0) throw bad('stockItemId required', 400)
+    if (!db.prepare(`SELECT id FROM stock_items WHERE id=? AND active=1`).get(l.stockItemId)) throw bad(`stockItem not found: ${l.stockItemId}`, 404)
     if (!(Number(l.qty) > 0)) throw bad('qty must be > 0', 400)
     if (!Number.isInteger(l.unitCostKop) || l.unitCostKop < 0) throw bad('unitCostKop must be >= 0', 400)
   }
@@ -43,15 +57,26 @@ function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, acto
   return { invoiceId: inv }
 }
 export function approveAiProposal(db: Database.Database, id: number, by: string): { id: number; status: string; result: unknown } {
-  const row = db.prepare(`SELECT * FROM ai_proposals WHERE id=?`).get(id) as { id: number; kind: string; payload_json: string; status: string } | undefined
+  const row = db.prepare(`SELECT * FROM ai_proposals WHERE id=?`).get(id) as { id: number; kind: string; payload_json: string; status: string; base_state_hash: string | null; expires_at: number | null } | undefined
   if (!row) throw bad('proposal not found', 404)
   if (row.status !== 'pending') throw bad(`proposal is ${row.status}`, 409)
   const now = Date.now()
+  if (row.expires_at != null && Number(row.expires_at) <= now) {
+    db.prepare(`UPDATE ai_proposals SET status='expired', error_text='proposal expired', updated_at=? WHERE id=?`).run(now, id)
+    throw bad('proposal expired', 409)
+  }
+  if (row.base_state_hash && row.base_state_hash !== stateHash(db)) {
+    db.prepare(`UPDATE ai_proposals SET status='stale', error_text='state changed', updated_at=? WHERE id=?`).run(now, id)
+    throw bad('proposal is stale: data changed', 409)
+  }
   try {
-    let result: unknown = null
-    if (row.kind === 'purchase_invoice_draft') result = applyPurchaseDraft(db, JSON.parse(row.payload_json || '{}') as PurchaseDraftPayload, by)
-    else throw bad(`unknown proposal kind: ${row.kind}`, 400)
-    db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=? WHERE id=?`).run(by, now, now, now, id)
+    const result = db.transaction(() => {
+      let res: unknown = null
+      if (row.kind === 'purchase_invoice_draft') res = applyPurchaseDraft(db, JSON.parse(row.payload_json || '{}') as PurchaseDraftPayload, by)
+      else throw bad(`unknown proposal kind: ${row.kind}`, 400)
+      db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=? WHERE id=?`).run(by, now, now, now, id)
+      return res
+    })()
     return { id, status: 'approved', result }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

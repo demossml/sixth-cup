@@ -25,6 +25,10 @@ const SECRET_RES = [
   /\b(?:Bearer\s+)?[A-Za-z0-9._-]{20,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b/g,
   /\b(?:api[_-]?key|token|secret|password|пароль)\s*[:=]\s*\S+/gi,
   /\b\d{16}\b/g,
+  /\b[A-Za-z0-9_-]{32,}\b/g,
+  /\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g,
+  /(?:\+?7|8)[\s()-]*\d{3}[\s()-]*\d{3}[\s()-]*\d{2}[\s()-]*\d{2}\b/g,
+  /\b(?:sk|key|token|secret|password)\b\s*[:=]\s*[^\s,;]+/gi,
 ]
 export function redactSecrets(text: string): string {
   let s = String(text ?? '')

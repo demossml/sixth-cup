@@ -11,6 +11,7 @@ import {
 import { useApi } from '../api/useApi'
 import type { Health } from '../api/types'
 import { ago } from '../lib/format'
+import VoiceAssistant from '../components/VoiceAssistant'
 
 /** `external` — отдельное приложение: открывается в новой вкладке, а не маршрутом админки. */
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean; badge?: 'ai'; external?: boolean }
@@ -284,6 +285,7 @@ export default function Shell({ onLogout }: { onLogout?: () => void }) {
         <div className="main-scroll">
           <div className="view-body">
             <Outlet />
+            <VoiceAssistant />
           </div>
         </div>
       </div>

@@ -73,9 +73,11 @@ registerAiTool({
   execute: (args, ctx) => {
     const search = typeof args.search === 'string' ? args.search.trim() : ''
     const limit = Math.max(1, Math.min(100, Number(args.limit) || 50))
+    const sf = ctx.storeUuids.length ? `AND EXISTS (SELECT 1 FROM product_store_links l WHERE l.product_id=p.id AND l.store_uuid IN (${ctx.storeUuids.map(() => '?').join(',')}))` : ''
+    const sfArgs = ctx.storeUuids
     const rows = search
-      ? ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE lower(p.name) LIKE ? ORDER BY p.name LIMIT ?`).all(`%${search.toLowerCase()}%`, limit)
-      : ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.name LIMIT ?`).all(limit)
+      ? ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE lower(p.name) LIKE ? ${sf} ORDER BY p.name LIMIT ?`).all(`%${search.toLowerCase()}%`, ...sfArgs, limit)
+      : ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE 1=1 ${sf} ORDER BY p.name LIMIT ?`).all(...sfArgs, limit)
     return rows
   },
 })
@@ -93,7 +95,10 @@ registerAiTool({
   inputSchema: { type: 'object', properties: { limit: { type: 'number' } } },
   execute: (args, ctx) => {
     const limit = Math.max(1, Math.min(100, Number(args.limit) || 50))
-    return ctx.db.prepare(`SELECT si.id, si.name, si.unit, ROUND(COALESCE(SUM(b.qty_left),0),3) qty, si.manual_cost_kop FROM stock_items si LEFT JOIN stock_batches b ON b.stock_item_id=si.id WHERE si.active=1 GROUP BY si.id ORDER BY si.name LIMIT ?`).all(limit)
+    if (!ctx.storeUuids.length) {
+      return ctx.db.prepare(`SELECT si.id, si.name, si.unit, ROUND(COALESCE(SUM(b.qty_left),0),3) qty, si.manual_cost_kop FROM stock_items si LEFT JOIN stock_batches b ON b.stock_item_id=si.id WHERE si.active=1 GROUP BY si.id ORDER BY si.name LIMIT ?`).all(limit)
+    }
+    return ctx.db.prepare(`SELECT si.id, si.name, si.unit, ROUND(COALESCE(SUM(CASE WHEN m.store_uuid IN (${ctx.storeUuids.map(() => '?').join(',')}) THEN m.qty ELSE 0 END),0),3) qty, si.manual_cost_kop FROM stock_items si LEFT JOIN stock_movements m ON m.stock_item_id=si.id WHERE si.active=1 GROUP BY si.id ORDER BY si.name LIMIT ?`).all(...ctx.storeUuids, limit)
   },
 })
 registerAiTool({
@@ -102,8 +107,12 @@ registerAiTool({
   execute: (args, ctx) => {
     const limit = Math.max(1, Math.min(100, Number(args.limit) || 30))
     const status = typeof args.status === 'string' ? args.status : ''
-    const sql = `SELECT i.id, i.number, COALESCE(s.name,'—') supplier, i.status, i.total_kop, i.posted_at FROM purchase_invoices i LEFT JOIN suppliers s ON s.id=i.supplier_id ${status ? 'WHERE i.status=?' : ''} ORDER BY i.created_at DESC LIMIT ?`
-    return status ? ctx.db.prepare(sql).all(status, limit) : ctx.db.prepare(sql).all(limit)
+    const where: string[] = []
+    const params: unknown[] = []
+    if (status) { where.push('i.status=?'); params.push(status) }
+    if (ctx.storeUuids.length) { where.push(`i.store_uuid IN (${ctx.storeUuids.map(() => '?').join(',')})`); params.push(...ctx.storeUuids) }
+    const sql = `SELECT i.id, i.number, COALESCE(s.name,'—') supplier, i.status, i.total_kop, i.posted_at FROM purchase_invoices i LEFT JOIN suppliers s ON s.id=i.supplier_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY i.created_at DESC LIMIT ?`
+    return ctx.db.prepare(sql).all(...params, limit)
   },
 })
 registerAiTool({
@@ -157,7 +166,11 @@ registerAiTool({
   inputSchema: { type: 'object', properties: { status: { type: 'string' }, limit: { type: 'number' } } },
   execute: (args, ctx) => {
     const limit = Math.max(1, Math.min(100, Number(args.limit) || 30))
-    return ctx.db.prepare(`SELECT status, COUNT(*) n, COALESCE(SUM(total_kop),0) total_kop FROM purchase_invoices ${typeof args.status === 'string' && args.status ? 'WHERE status=?' : ''} GROUP BY status ORDER BY status LIMIT ?`).all(...(typeof args.status === 'string' && args.status ? [args.status, limit] : [limit]))
+    const where: string[] = []
+    const params: unknown[] = []
+    if (typeof args.status === 'string' && args.status) { where.push('status=?'); params.push(args.status) }
+    if (ctx.storeUuids.length) { where.push(`store_uuid IN (${ctx.storeUuids.map(() => '?').join(',')})`); params.push(...ctx.storeUuids) }
+    return ctx.db.prepare(`SELECT status, COUNT(*) n, COALESCE(SUM(total_kop),0) total_kop FROM purchase_invoices ${where.length ? 'WHERE ' + where.join(' AND ') : ''} GROUP BY status ORDER BY status LIMIT ?`).all(...params, limit)
   },
 })
 

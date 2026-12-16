@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { useApi } from '../api/useApi'
@@ -40,6 +40,11 @@ export default function Assistant() {
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string; tools?: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> }>>([])
   const [chatInput, setChatInput] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
+  useEffect(() => {
+    const onVoice = (e: Event) => { const t = String((e as CustomEvent).detail ?? ''); if (t) { setChatInput(t); setChatThread(null) } }
+    window.addEventListener('grisha:voice-transcript', onVoice)
+    return () => window.removeEventListener('grisha:voice-transcript', onVoice)
+  }, [])
   const feed = useApi<Feed>('/ai/feed')
   const proposals = useApi<{ proposals: Array<{ id: number; kind: string; title: string; summary?: string | null; status: string; createdAt: number }> }>('/ai/proposals?status=pending')
   // Статус модели: раньше здесь всегда висело «включите AI_API_KEY иначе mock»
