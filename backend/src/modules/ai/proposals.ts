@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 function stateHash(db: Database.Database): string {
   const suppliers = db.prepare(`SELECT id, name, active, updated_at FROM suppliers ORDER BY id`).all()
   const items = db.prepare(`SELECT id, name, active, updated_at FROM stock_items ORDER BY id`).all()
-  return createHash('sha256').update(JSON.stringify({ suppliers, items })).digest('hex').slice(0, 32)
+  const products = db.prepare(`SELECT id, name, price, available, category_id, updated_at FROM products ORDER BY id`).all()
+  return createHash('sha256').update(JSON.stringify({ suppliers, items, products })).digest('hex').slice(0, 32)
 }
 
 export type PurchaseDraftPayload = {
@@ -56,6 +57,24 @@ function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, acto
   })()
   return { invoiceId: inv }
 }
+function applyProductUpdate(db: Database.Database, p: { productId: number; patch: Record<string, unknown> }, _actor: string): { productId: number } {
+  if (!Number.isInteger(p.productId) || p.productId <= 0) throw bad('productId required', 400)
+  const prod = db.prepare(`SELECT id FROM products WHERE id=?`).get(p.productId)
+  if (!prod) throw bad('product not found', 404)
+  const allowed = new Set(['name', 'price', 'available', 'categoryId'])
+  const sets: string[] = []; const vals: unknown[] = []
+  for (const [k, v] of Object.entries(p.patch ?? {})) {
+    if (!allowed.has(k)) throw bad(`field not allowed: ${k}`, 400)
+    if (k === 'name') { if (typeof v !== 'string' || !v.trim()) throw bad('invalid name', 400); sets.push('name=?'); vals.push(v.trim().slice(0, 200)) }
+    if (k === 'price') { if (!Number.isInteger(v) || Number(v) < 0) throw bad('invalid price', 400); sets.push('price=?'); vals.push(Number(v)) }
+    if (k === 'available') { sets.push('available=?'); vals.push(v ? 1 : 0) }
+    if (k === 'categoryId') { sets.push('category_id=?'); vals.push(v == null ? null : Number(v)) }
+  }
+  if (!sets.length) throw bad('no changes', 400)
+  sets.push('updated_at=?'); vals.push(Date.now(), p.productId)
+  db.prepare(`UPDATE products SET ${sets.join(', ')} WHERE id=?`).run(...vals)
+  return { productId: p.productId }
+}
 export function approveAiProposal(db: Database.Database, id: number, by: string): { id: number; status: string; result: unknown } {
   const row = db.prepare(`SELECT * FROM ai_proposals WHERE id=?`).get(id) as { id: number; kind: string; payload_json: string; status: string; base_state_hash: string | null; expires_at: number | null } | undefined
   if (!row) throw bad('proposal not found', 404)
@@ -73,6 +92,7 @@ export function approveAiProposal(db: Database.Database, id: number, by: string)
     const result = db.transaction(() => {
       let res: unknown = null
       if (row.kind === 'purchase_invoice_draft') res = applyPurchaseDraft(db, JSON.parse(row.payload_json || '{}') as PurchaseDraftPayload, by)
+      else if (row.kind === 'product_update') res = applyProductUpdate(db, JSON.parse(row.payload_json || '{}') as { productId: number; patch: Record<string, unknown> }, by)
       else throw bad(`unknown proposal kind: ${row.kind}`, 400)
       db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=? WHERE id=?`).run(by, now, now, now, id)
       return res

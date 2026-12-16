@@ -11,7 +11,6 @@ process.env.ADMIN_TOKEN = 'test-admin'
 process.env.NODE_ENV = 'development'
 const { app } = await import('../app')
 const { db } = await import('../db')
-const { createAgentToken } = await import('../modules/agent/tokens')
 const { scanInjection, redactSecrets } = await import('../modules/ai/security')
 const { getAiTool } = await import('../modules/ai/tools/registry')
 await import('../modules/ai/tools/business')
@@ -30,26 +29,12 @@ describe('Grisha 2.0 assistant runtime', () => {
     expect(redactSecrets('token=secret123 api key sk-1234567890abcdef')).not.toContain('secret123')
   })
 
-  it('provides typed read tools and restricts MCP token by store/scope', async () => {
+  it('provides typed tools and isolates stores', async () => {
     expect(getAiTool('stores.list')).toBeTruthy()
     expect(getAiTool('analytics.summary')).toBeTruthy()
-    const tok = createAgentToken(db, { name: 'MCP read', scopes: ['mcp:read'], storeUuids: ['S1'] })
-    const rpc = async (method: string, params: Record<string, unknown> = {}, token = tok.token) => {
-      const r = await app.request('/mcp', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
-      return { status: r.status, body: await r.json() as any }
-    }
-    const init = await rpc('initialize')
-    expect(init.status).toBe(200)
-    expect(init.body.result.serverInfo.name).toBe('sixth-cup-griha')
-    const list = await rpc('tools/list')
-    const names = list.body.result.tools.map((t: any) => t.name)
-    expect(names).toContain('stores.list')
-    expect(names).not.toContain('timesheet.propose_change')
-    const stores = await rpc('tools/call', { name: 'stores.list', arguments: {} })
-    const parsed = JSON.parse(stores.body.result.content[0].text) as Array<{ uuid: string }>
-    expect(parsed.map((x) => x.uuid)).toEqual(['S1'])
-    const denied = await rpc('tools/call', { name: 'timesheet.propose_change', arguments: {} })
-    expect(denied.body.error?.code).toBe(-32003)
+    const tool = getAiTool('stores.list')!
+    const rows = await tool.execute({}, { db, storeUuids: ['S1'], tokenId: null, source: 'assistant' }) as Array<{ uuid: string }>
+    expect(rows.map((x) => x.uuid)).toEqual(['S1'])
   })
 
   it('creates thread and persists chat messages/traces', async () => {

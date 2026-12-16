@@ -174,12 +174,65 @@ registerAiTool({
   },
 })
 
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = []; let cur = ''; let q = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++ } else q = !q }
+    else if (ch === ';' && !q) { out.push(cur.trim()); cur = '' }
+    else cur += ch
+  }
+  out.push(cur.trim())
+  return out
+}
+registerAiTool({
+  name: 'documents.import_purchase_csv', mode: 'propose',
+  description: 'Разобрать CSV накладной (name;qty;unit_cost_rub) и создать предложение черновика накладной. Не проводит документ.',
+  inputSchema: { type: 'object', properties: { storeUuid: { type: 'string' }, supplierId: { type: 'number' }, number: { type: 'string' }, csv: { type: 'string' } }, required: ['supplierId', 'csv'] },
+  execute: (args, ctx) => {
+    const supplierId = Number(args.supplierId)
+    if (!Number.isInteger(supplierId)) throw bad('supplierId required', 400)
+    if (args.storeUuid) allowedStores(ctx, [String(args.storeUuid)])
+    const lines = String(args.csv ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    if (lines.length < 2) throw bad('csv must contain header and at least one line', 400)
+    const parsed = lines.slice(1).map((line) => {
+      const parts = parseCsvLine(line)
+      const name = parts[0] ?? ''
+      const qty = Number((parts[1] ?? '').replace(',', '.'))
+      const rub = Number((parts[2] ?? '').replace(',', '.'))
+      if (!name || !(qty > 0) || !Number.isFinite(rub) || rub < 0) throw bad(`invalid csv row: ${line}`, 400)
+      const item = ctx.db.prepare(`SELECT id FROM stock_items WHERE lower(trim(name))=lower(trim(?)) AND active=1 LIMIT 1`).get(name) as { id: number } | undefined
+      if (!item) throw bad(`stock item not found: ${name}`, 404)
+      return { stockItemId: item.id, qty, unitCostKop: Math.round(rub * 100), expiresAt: null, lotCode: null }
+    })
+    const p = createAiProposal(ctx.db, { kind: 'purchase_invoice_draft', storeUuid: args.storeUuid ? String(args.storeUuid) : null, title: String(args.title ?? `Черновик накладной из CSV #${supplierId}`), summary: `Строк из CSV: ${parsed.length}`, payload: { storeUuid: args.storeUuid ? String(args.storeUuid) : null, supplierId, number: args.number != null ? String(args.number) : null, notes: 'Создано из CSV', lines: parsed }, createdBy: ctx.source })
+    return p
+  },
+})
+registerAiTool({
+  name: 'catalog.propose_product_update', mode: 'propose',
+  description: 'Создать предложение изменения товара каталога: название, цена, доступность, категория. Не применяет сразу.',
+  inputSchema: { type: 'object', properties: { productId: { type: 'number' }, name: { type: 'string' }, price: { type: 'number' }, available: { type: 'boolean' }, categoryId: { type: 'number' } }, required: ['productId'] },
+  execute: (args, ctx) => {
+    const productId = Number(args.productId)
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('productId required', 400)
+    const patch: Record<string, unknown> = {}
+    if (args.name !== undefined) patch.name = String(args.name).trim().slice(0, 200)
+    if (args.price !== undefined) { const n = Number(args.price); if (!Number.isInteger(n) || n < 0) throw bad('price must be integer rubles >= 0', 400); patch.price = n }
+    if (args.available !== undefined) patch.available = args.available ? 1 : 0
+    if (args.categoryId !== undefined) patch.categoryId = Number(args.categoryId)
+    if (!Object.keys(patch).length) throw bad('no changes', 400)
+    return createAiProposal(ctx.db, { kind: 'product_update', storeUuid: null, title: `Изменение товара #${productId}`, summary: JSON.stringify(patch).slice(0, 500), payload: { productId, patch }, createdBy: ctx.source })
+  },
+})
+
 export const GLOSSARY = {
   revenue: 'Выручка = сумма net_kop чеков SELL минус PAYBACK, по времени закрытия чека.',
   grossProfit: 'Валовая прибыль = выручка минус себестоимость проданных товаров; постоянные расходы не входят.',
   costPriority: 'Себестоимость: техкарта -> накладные/склад -> ручная цена товара -> missing.',
   missing: 'missing нельзя заменять нулём: позиция подсвечивается, нужен ручной ввод.',
 }
-export function aiToolContext(ctx: { db?: typeof db; storeUuids?: string[]; tokenId?: number | null; source?: 'assistant' | 'mcp' }): AiToolContext {
+export function aiToolContext(ctx: { db?: typeof db; storeUuids?: string[]; tokenId?: number | null; source?: 'assistant' }): AiToolContext {
   return { db: ctx.db ?? db, storeUuids: ctx.storeUuids ?? [], tokenId: ctx.tokenId ?? null, source: ctx.source ?? 'assistant' }
 }

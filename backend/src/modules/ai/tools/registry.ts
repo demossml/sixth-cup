@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 export type ToolMode = 'read' | 'propose'
-export type AiToolContext = { db: Database.Database; storeUuids: string[]; tokenId: number | null; source: 'assistant' | 'mcp' }
+export type AiToolContext = { db: Database.Database; storeUuids: string[]; tokenId: number | null; source: 'assistant' }
 export type AiToolDef = {
   name: string
   description: string
@@ -18,9 +18,6 @@ export function openAiToolDefs(allowPropose = true): Array<Record<string, unknow
     type: 'function',
     function: { name: t.name, description: t.description, parameters: t.inputSchema },
   }))
-}
-export function mcpToolDefs(allowPropose = false): Array<Record<string, unknown>> {
-  return listAiTools().filter((t) => allowPropose || t.mode === 'read').map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
 }
 
 export function validateToolArgs(tool: AiToolDef, args: Record<string, unknown>): void {

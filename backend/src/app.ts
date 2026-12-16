@@ -32,7 +32,6 @@ import { orderGuestRoutes, orderDeviceRoutes } from './modules/orders/routes'
 import { paymentRoutes } from './modules/payments/routes'
 import { analyticsRoutes } from './modules/analytics/routes'
 import { agentRoutes } from './modules/agent/routes'
-import { mcpRoutes } from './modules/ai/mcp'
 
 const app = new Hono()
 /** Routes that already write their own, richer log lines (or are polled by the UI itself). */
@@ -185,7 +184,6 @@ const routes = app
   .route('/api/devices', kitchenDeviceRoutes)
   .route('/api/analytics', analyticsRoutes)
   .route('/api/agent/v1', agentRoutes)
-  .route('/mcp', mcpRoutes)
 
 export type AppType = typeof routes
 export { app }
