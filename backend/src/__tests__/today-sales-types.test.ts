@@ -14,6 +14,7 @@ const { db } = await import('../db')
 const { ingestSalesDocument } = await import('../modules/admin/analyticsV2/ingest')
 const { parseCashDocument } = await import('../integrations/evotor/cash/cashParser')
 const { ingestCashDocument } = await import('../integrations/evotor/cash/cashIngest')
+const { backfillCashDocuments } = await import('../integrations/evotor/cash/cashBackfill')
 
 const STORE = 'S-TODAY'
 const opts = { timezone: 'Europe/Moscow', dayStartHour: 0, scale: 'rub' as const, now: Date.parse('2026-12-16T10:00:00Z') }
@@ -80,5 +81,15 @@ describe('Today sales document shapes and types', () => {
     const cash = parseCashDocument(doc, opts)!
     expect(cash.type).toBe('SELL')
     expect(cash.totalKop).toBe(20000)
+  })
+  it('cash backfill ingests sales and updates evotor_docs coverage', async () => {
+    const doc = {
+      uuid: 'bf-sell-1', type: 'SELL', closeDate: '2026-12-16T12:00:00+03:00',
+      body: { positions: [{ product_id: 'p3', product_name: 'Раф', quantity: 1, price: 250, sum: 250, result_sum: 250 }], payments: [{ payment: { type: 'CARD', sum: 250 } }], result_sum: 250 },
+    }
+    const r = await backfillCashDocuments(db, STORE, '2026-12-16', '2026-12-17', { getDocuments: async () => ({ items: [doc] }) }, { includeSales: true })
+    expect(r.salesIngested).toBe(1)
+    expect(db.prepare(`SELECT net_kop FROM sales_receipts WHERE store_uuid=? AND doc_id='bf-sell-1'`).get(STORE)).toMatchObject({ net_kop: 25000 })
+    expect(db.prepare(`SELECT status, type FROM evotor_docs WHERE store_uuid=? AND doc_id='bf-sell-1'`).get(STORE)).toMatchObject({ status: 'PROCESSED', type: 'SELL' })
   })
 })

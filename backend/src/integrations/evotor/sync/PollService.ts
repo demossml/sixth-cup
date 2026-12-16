@@ -193,12 +193,23 @@ export class PollService {
     }
   }
 
-  /** Факты продаж для аналитики v2. Ошибка только логируется: статус документа не меняется. */
+  /** Факты продаж для аналитики v2. Ошибка сохраняется в evotor_docs и ставится в retry. */
   private processSales(storeUuid: string, doc: Record<string, unknown>) {
+    const id = docIdOf(doc) ?? ''
     try {
-      ingestSalesDocument(this.db, storeUuid, doc)
+      const r = ingestSalesDocument(this.db, storeUuid, doc)
+      if (!r.ok) throw new Error(`sales ingest: ${r.reason ?? 'unknown'}`)
     } catch (e) {
-      log.error(`analytics sales ingest failed: ${String(e).slice(0, 300)}`, { doc: shortId(docIdOf(doc) ?? '', 8), store: shortId(storeUuid) })
+      const msg = `sales: ${String(e).slice(0, 280)}`
+      log.error(`analytics sales ingest failed: ${String(e).slice(0, 300)}`, { doc: shortId(id, 8), store: shortId(storeUuid) })
+      if (id) {
+        try {
+          this.saveFailedRaw(storeUuid, id, doc)
+          this.scheduleRetry(storeUuid, id, msg)
+        } catch (e2) {
+          log.error('sales failure not recorded', { doc: shortId(id, 8), error: String(e2).slice(0, 160) })
+        }
+      }
     }
   }
 
@@ -444,7 +455,7 @@ export class PollService {
     }
     let inserted = 0
     this.stats.seen += items.length
-    this.stats.sellSeen += items.filter((d) => String(d.type ?? '') === 'SELL').length
+    this.stats.sellSeen += items.filter((d) => effectiveSalesType(d) === 'SELL').length
     const ins = this.db.prepare(`
       INSERT OR IGNORE INTO evotor_docs(
         store_uuid, doc_id, type, device_uuid, session_id, number, close_date_ms,
@@ -453,10 +464,12 @@ export class PollService {
     `)
     const now = Date.now()
     let maxClose = sinceMs
+    const existingDoc = this.db.prepare(`SELECT status FROM evotor_docs WHERE store_uuid=? AND doc_id=?`)
+    const existingSale = this.db.prepare(`SELECT 1 AS n FROM sales_receipts WHERE store_uuid=? AND doc_id=?`)
     for (const doc of items) {
       const id = docIdOf(doc)
       if (!id) continue
-      const type = String(doc.type ?? 'UNKNOWN')
+      const type = rawDocumentType(doc) || 'UNKNOWN'
       const cms = closeDateMs(doc)
       maxClose = Math.max(maxClose, cms)
       const business = type === 'SELL' || type === 'PAYBACK' || type === 'CORRECTION'
@@ -483,6 +496,11 @@ export class PollService {
       if (r.changes > 0) {
         inserted++
         if (business) this.processDocument(storeUuid, doc)
+      } else if (business) {
+        // Старые/залипшие документы: REPROCESS IGNORED/RECEIVED/FAILED и PROCESSED без sales_receipts.
+        const old = existingDoc.get(storeUuid, id) as { status: string } | undefined
+        const missingSale = ['SELL', 'PAYBACK', 'CORRECTION'].includes(type) && !existingSale.get(storeUuid, id)
+        if (old && (old.status !== 'PROCESSED' || missingSale)) this.processDocument(storeUuid, doc)
       }
     }
     this.db.prepare(`UPDATE evotor_sync_state SET last_seen_close_ms=MAX(last_seen_close_ms,?),last_fast_at=? WHERE store_uuid=?`)

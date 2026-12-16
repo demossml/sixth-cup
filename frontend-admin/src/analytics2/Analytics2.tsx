@@ -525,7 +525,7 @@ function QualityTab({ q }: { q: string }) {
   return (
     <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr)' }}>
       <Card>Чеков в аналитике: <b>{fmtNum(x.receipts)}</b> из <b>{fmtNum(x.sourceDocs)}</b> документов кассы · покрытие {fmtPct(x.coveragePct)}</Card>
-      {x.missingReceipts > 0 && <Banner tone="warn">Не хватает {x.missingReceipts} чеков — запустите дозаполнение (POST /api/admin/analytics/v2/backfill) или импорт из Эвотор Cloud.</Banner>}
+      {x.missingReceipts > 0 && <Banner tone="warn">Не хватает {x.missingReceipts} чеков — откройте «Касса → Загрузить историю» для импорта из Эвотор Cloud (POST /api/admin/analytics/v2/cash/backfill). /analytics/v2/backfill только перечитывает raw_json и старые чеки не восстановит.</Banner>}
       {x.receiptsWithoutLines > 0 && <Banner tone="warn">У {x.receiptsWithoutLines} чеков нет позиций: отчёт по меню неполный.</Banner>}
       <Card>Выручка по картам лояльности: {fmtKop(x.cardRevenueKop)} ₽ из {fmtKop(x.totalSellRevenueKop)} ₽ ({fmtPct(x.cardSharePct)})</Card>
       {x.cardExceedsTotal && <Banner tone="bad">Выручка по картам больше общей выручки — проверьте масштаб денег точки.</Banner>}

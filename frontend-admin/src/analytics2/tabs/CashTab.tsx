@@ -100,8 +100,8 @@ export default function CashTab({ q }: { q: string }) {
       if (selected.length !== 1) { push('Выберите ровно одну точку для backfill', 'bad'); return }
       const storeUuid = selected[0]
       if (fromDay > toDay) { push('Дата начала больше даты окончания', 'bad'); return }
-      const r = await api<{ seen: number; ingested: number; errors: number; runId: number }>(`${B}/cash/backfill`, { method: 'POST', body: { storeUuid, from: fromDay, to: toDay } })
-      setBackfillResult(`Готово: просмотрено ${r.seen}, загружено ${r.ingested}, ошибок ${r.errors}, запуск #${r.runId}`)
+      const r = await api<{ seen: number; ingested: number; salesIngested?: number; errors: number; runId: number }>(`${B}/cash/backfill`, { method: 'POST', body: { storeUuid, from: fromDay, to: toDay } })
+      setBackfillResult(`Готово: просмотрено ${r.seen}, касса ${r.ingested}, продажи ${r.salesIngested ?? 0}, ошибок ${r.errors}, запуск #${r.runId}`)
       push('История кассы загружена')
       summary.reload(); shifts.reload(); payouts.reload(); returns.reload(); ops.reload(); alerts.reload()
     } catch (e) {
