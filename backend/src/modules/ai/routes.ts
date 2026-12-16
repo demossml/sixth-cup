@@ -4,11 +4,12 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { runAssistantTurn } from './runtime'
 import { redactSecrets } from './security'
-import { approveAiProposal, listAiProposals, rejectAiProposal } from './proposals'
+import { approveAiProposal, listAiProposals, rejectAiProposal, undoAiProposal } from './proposals'
 import { checkRateLimit } from './rateLimit'
 import { transcribeAudio } from './stt'
 import { scanInjection } from './security'
 import { extractDocumentText } from './documents'
+import { redactPii } from './pii'
 
 function roleOf(c: { get: (k: string) => unknown }): string { return String(c.get('adminRole' as never) ?? '') }
 export const adminAiV2 = new Hono()
@@ -55,8 +56,9 @@ export const adminAiV2 = new Hono()
     if (blob.size > 20 * 1024 * 1024) throw bad('file_too_large', 400)
     const name = (file as File).name || 'document.pdf'
     const r = await extractDocumentText(blob, name)
-    if (scanInjection(r.text, 'document').blocked) throw bad('injection_blocked', 400)
-    return c.json({ ok: true, ...r, text: r.text.slice(0, 200000) })
+    const safeText = await redactPii(r.text)
+    if (scanInjection(safeText, 'document').blocked) throw bad('injection_blocked', 400)
+    return c.json({ ok: true, ...r, text: safeText.slice(0, 200000) })
   })
   .post('/ai/voice/transcribe', async (c) => {
     if (roleOf(c) === 'viewer') throw bad('Read-only', 403)
@@ -72,7 +74,9 @@ export const adminAiV2 = new Hono()
     const started = Date.now()
     try {
       const r = await transcribeAudio(blob, { mime: blob.type || 'audio/webm', durationSec })
-      if (scanInjection(r.text, 'voice').blocked) throw bad('injection_blocked', 400)
+      const safeTranscript = await redactPii(r.text)
+      if (scanInjection(safeTranscript, 'voice').blocked) throw bad('injection_blocked', 400)
+      r.text = safeTranscript
       db.prepare(`INSERT INTO ai_stt_jobs(user_id, store_uuid, status, provider, model, duration_ms, latency_ms, created_at) VALUES(?,?,?,?,?,?,?,?)`).run(roleOf(c) || 'admin', null, 'ok', r.provider, r.model, Math.round(durationSec * 1000), r.latencyMs, Date.now())
       return c.json({ ok: true, text: r.text, provider: r.provider, model: r.model, latencyMs: r.latencyMs })
     } catch (e) {
@@ -86,6 +90,12 @@ export const adminAiV2 = new Hono()
     const id = Number(c.req.param('id'))
     if (!Number.isInteger(id)) throw bad('invalid proposal id', 400)
     return c.json({ ok: true, ...approveAiProposal(db, id, roleOf(c) || 'admin') })
+  })
+  .post('/ai/proposals/:id/undo', (c) => {
+    if (roleOf(c) === 'viewer' || roleOf(c) === 'accountant') throw bad('Only owner/manager can undo', 403)
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id)) throw bad('invalid proposal id', 400)
+    return c.json({ ok: true, ...undoAiProposal(db, id, roleOf(c) || 'admin') })
   })
   .post('/ai/proposals/:id/reject', (c) => {
     if (roleOf(c) === 'viewer' || roleOf(c) === 'accountant') throw bad('Only owner/manager can reject', 403)

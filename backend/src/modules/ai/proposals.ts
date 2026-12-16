@@ -63,9 +63,9 @@ function applyMemoryNote(db: Database.Database, p: { content: string; kind?: str
   const info = db.prepare(`INSERT INTO ai_memories(store_uuid, owner_id, kind, content, source, created_at, updated_at) VALUES(?,?,?,?,?,?,?)`).run(p.storeUuid ?? null, _actor, (p.kind || 'note').slice(0, 40), p.content.trim().slice(0, 4000), 'proposal', now, now)
   return { memoryId: Number(info.lastInsertRowid) }
 }
-function applyProductUpdate(db: Database.Database, p: { productId: number; patch: Record<string, unknown> }, _actor: string): { productId: number } {
+function applyProductUpdate(db: Database.Database, p: { productId: number; patch: Record<string, unknown> }, _actor: string): { productId: number; undo?: unknown } {
   if (!Number.isInteger(p.productId) || p.productId <= 0) throw bad('productId required', 400)
-  const prod = db.prepare(`SELECT id FROM products WHERE id=?`).get(p.productId)
+  const prod = db.prepare(`SELECT id, name, price, available, category_id AS categoryId FROM products WHERE id=?`).get(p.productId) as { id: number; name: string; price: number; available: number; categoryId: number | null } | undefined
   if (!prod) throw bad('product not found', 404)
   const allowed = new Set(['name', 'price', 'available', 'categoryId'])
   const sets: string[] = []; const vals: unknown[] = []
@@ -79,7 +79,7 @@ function applyProductUpdate(db: Database.Database, p: { productId: number; patch
   if (!sets.length) throw bad('no changes', 400)
   sets.push('updated_at=?'); vals.push(Date.now(), p.productId)
   db.prepare(`UPDATE products SET ${sets.join(', ')} WHERE id=?`).run(...vals)
-  return { productId: p.productId }
+  return { productId: p.productId, undo: { kind: 'product_restore', productId: p.productId, before: { name: prod.name, price: prod.price, available: prod.available ? 1 : 0, categoryId: prod.categoryId } } }
 }
 export function approveAiProposal(db: Database.Database, id: number, by: string): { id: number; status: string; result: unknown } {
   const row = db.prepare(`SELECT * FROM ai_proposals WHERE id=?`).get(id) as { id: number; kind: string; payload_json: string; status: string; base_state_hash: string | null; expires_at: number | null } | undefined
@@ -101,7 +101,8 @@ export function approveAiProposal(db: Database.Database, id: number, by: string)
       else if (row.kind === 'product_update') res = applyProductUpdate(db, JSON.parse(row.payload_json || '{}') as { productId: number; patch: Record<string, unknown> }, by)
       else if (row.kind === 'memory_note') res = applyMemoryNote(db, JSON.parse(row.payload_json || '{}') as { content: string; kind?: string; storeUuid?: string | null }, by)
       else throw bad(`unknown proposal kind: ${row.kind}`, 400)
-      db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=? WHERE id=?`).run(by, now, now, now, id)
+      const undo = res && typeof res === 'object' && 'undo' in (res as any) ? (res as any).undo : null
+      db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=?, undo_json=? WHERE id=?`).run(by, now, now, now, undo ? JSON.stringify(undo) : null, id)
       return res
     })()
     return { id, status: 'approved', result }
@@ -110,6 +111,21 @@ export function approveAiProposal(db: Database.Database, id: number, by: string)
     db.prepare(`UPDATE ai_proposals SET status='failed', error_text=?, decided_by=?, decided_at=?, updated_at=? WHERE id=?`).run(msg, by, now, now, id)
     throw e
   }
+}
+export function undoAiProposal(db: Database.Database, id: number, by: string): { id: number; status: string; result: unknown } {
+  const row = db.prepare(`SELECT * FROM ai_proposals WHERE id=?`).get(id) as { id: number; status: string; undo_json: string | null; kind: string } | undefined
+  if (!row) throw bad('proposal not found', 404)
+  if (row.status !== 'approved' || !row.undo_json) throw bad('proposal cannot be undone', 409)
+  let undo: any
+  try { undo = JSON.parse(row.undo_json) } catch { throw bad('invalid undo payload', 400) }
+  if (undo?.kind !== 'product_restore' || !Number.isInteger(undo.productId) || !undo.before) throw bad('undo kind not supported', 400)
+  const b = undo.before
+  const now = Date.now()
+  db.transaction(() => {
+    db.prepare(`UPDATE products SET name=?, price=?, available=?, category_id=?, updated_at=? WHERE id=?`).run(String(b.name), Number(b.price), b.available ? 1 : 0, b.categoryId == null ? null : Number(b.categoryId), now, Number(undo.productId))
+    db.prepare(`UPDATE ai_proposals SET status='undone', decided_by=?, decided_at=?, updated_at=? WHERE id=?`).run(by, now, now, id)
+  })()
+  return { id, status: 'undone', result: { productId: undo.productId } }
 }
 export function rejectAiProposal(db: Database.Database, id: number, by: string, note?: string | null): { id: number; status: string } {
   const row = db.prepare(`SELECT status FROM ai_proposals WHERE id=?`).get(id) as { status: string } | undefined

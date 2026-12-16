@@ -43,18 +43,24 @@ async function blobToFloat32(blob: Blob): Promise<Float32Array> {
     }
     const srcRate = decoded.sampleRate
     const dstRate = 16000
-    if (srcRate === dstRate) return mono
-    const ratio = srcRate / dstRate
-    const outLen = Math.max(1, Math.round(len / ratio))
-    const out = new Float32Array(outLen)
-    for (let i = 0; i < outLen; i++) {
-      const pos = i * ratio
-      const i0 = Math.floor(pos)
-      const i1 = Math.min(len - 1, i0 + 1)
-      const f = pos - i0
-      out[i] = mono[i0] * (1 - f) + mono[i1] * f
+    let out: Float32Array
+    if (srcRate === dstRate) out = mono
+    else {
+      const ratio = srcRate / dstRate
+      const outLen = Math.max(1, Math.round(len / ratio))
+      out = new Float32Array(outLen)
+      for (let i = 0; i < outLen; i++) {
+        const pos = i * ratio
+        const i0 = Math.floor(pos)
+        const i1 = Math.min(len - 1, i0 + 1)
+        const f = pos - i0
+        out[i] = mono[i0] * (1 - f) + mono[i1] * f
+      }
     }
-    return out
+    let first = -1; let last = -1
+    for (let i = 0; i < out.length; i++) if (Math.abs(out[i]) > 0.012) { if (first < 0) first = i; last = i }
+    if (first < 0 || last - first < 1600) throw new Error('local_stt_silence')
+    return out.slice(Math.max(0, first - 1600), Math.min(out.length, last + 1600))
   } finally {
     await ctx.close().catch(() => undefined)
   }
