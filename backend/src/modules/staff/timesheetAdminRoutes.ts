@@ -6,7 +6,7 @@ import { ensureEvotorDirectoryFresh } from '../../integrations/evotor/directoryS
 import { bad } from '../../lib/errors'
 import {
   addDayEmployee, applyTemplate, approveReplacement, buildTimesheet, copyMonth, getShiftDefaults, setShiftDefaults, ensureAutoTemplate, getTemplateStatus, listOverrides, listReplacementApprovals, listTemplates, matchDayActual, monthBounds,
-  deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
+  deleteActualShift, deletePlan, overrideDay, previewApplyTemplate, publishMonth, replaceDayActual, revertOverride, saveOverride, saveTemplate, unpublishMonth, upsertTimesheet, validDay, validMonth,
 } from './timesheet'
 import {
   computePayroll, getPayroll, listPayRates, type PayrollPeriod,
@@ -217,6 +217,16 @@ export const staffTimesheetAdminRoutes = new Hono()
     }
     return c.json({ ok: true, ...ts })
   })
+  .post('/timesheet/actual/delete',
+    zValidator('json', z.object({
+      storeUuid: z.string().min(1).max(80),
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      staffId: z.number().int().nullable().optional(),
+      employeeUuid: z.string().max(120).nullable().optional(),
+      alsoPlan: z.boolean().optional(),
+      reason: z.string().max(300).nullable().optional(),
+    })),
+    (c) => c.json(deleteActualShift(db, { ...c.req.valid('json'), by: roleOf(c) })))
   .post('/timesheet/actual/override',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80),
@@ -622,6 +632,8 @@ export const staffTimesheetAdminRoutes = new Hono()
       const rev = db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day>=? AND business_day<=? AND status='active'`)
         .run(now, p.storeUuid, b.start, b.end)
       const overridesCleared = Number(rev.changes)
+      let deletionsCleared = 0
+      try { deletionsCleared = Number(db.prepare(`DELETE FROM timesheet_fact_deletions WHERE store_uuid=? AND day>=? AND day<=?`).run(p.storeUuid, b.start, b.end).changes) } catch { /* */ }
       if (overridesCleared > 0) auditTimesheet(db, { storeUuid: p.storeUuid, entityType: 'override', entityId: p.month, action: 'override.month_reset', after: { month: p.month, reverted: overridesCleared }, reason: p.reason ?? null, actor: roleOf(c), at: now })
       const job = startTimesheetHistoryJob(db, { storeUuid: p.storeUuid, all: false, from: b.start, to: b.end, actor: roleOf(c) })
       void runHistoryJob(db, job.id).catch(() => {
@@ -630,7 +642,7 @@ export const staffTimesheetAdminRoutes = new Hono()
             .run('history job failed', Date.now(), Date.now(), job.id)
         } catch { /* ignore */ }
       })
-      return c.json({ ok: true, deleted: del.deleted, overridesCleared, job })
+      return c.json({ ok: true, deleted: del.deleted, overridesCleared, deletionsCleared, job })
     })
   .post('/timesheet/history/refresh',
     zValidator('json', z.object({

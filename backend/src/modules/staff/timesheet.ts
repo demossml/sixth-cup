@@ -383,8 +383,14 @@ export function buildTimesheet(
   const employeesById = new Map(employees.map((e) => [e.id, e]))
   const employeesByUuid = new Map<string, typeof employees[number]>()
   for (const e of employees) employeesByUuid.set(employeeIdentity(e.id, e.evotorEmployeeUuid), e)
-  const rawActual = actualRawForRange(db, storeUuid, b.start, b.end, tz, dayStartHour)
-  let effectiveAll = applyOverrides(db, storeUuid, rawActual, b.start, b.end)
+  const excludedKeys = new Set<string>()
+  try {
+    const rows = db.prepare(`SELECT day, employee_uuid AS employeeUuid FROM timesheet_fact_deletions WHERE store_uuid=? AND day>=? AND day<=?`).all(storeUuid, b.start, b.end) as Array<{ day: string; employeeUuid: string }>
+    for (const r of rows) excludedKeys.add(`${r.day}|${r.employeeUuid}`)
+  } catch { /* table may be absent on old DB before migration */ }
+  const notExcluded = (r: RawActual) => !(r.employeeUuid && excludedKeys.has(`${r.day}|${r.employeeUuid}`))
+  const rawActual = actualRawForRange(db, storeUuid, b.start, b.end, tz, dayStartHour).filter(notExcluded)
+  let effectiveAll = applyOverrides(db, storeUuid, rawActual, b.start, b.end).filter(notExcluded)
   const rawFiltered = input.staffId
     ? rawActual.filter((r) => { const e = r.employeeUuid ? employeesByUuid.get(r.employeeUuid) : null; return e?.id === input.staffId || (!r.employeeUuid && false) })
     : rawActual
@@ -444,6 +450,7 @@ export function buildTimesheet(
     const planMin = planMinutes(p.status, p.start, p.end)
     if (planMin <= 0) continue
     const identity = employeeIdentity(e.id, e.evotorEmployeeUuid)
+    if (excludedKeys.has(`${p.day}|${identity}`)) continue
     const effRows = effectiveAll.filter((r) => r.day === p.day && r.employeeUuid === identity)
     const rawRows = rawActual.filter((r) => r.day === p.day && r.employeeUuid === identity)
     if (manualOverrideDays.has(p.day)) continue
@@ -536,7 +543,9 @@ export function buildTimesheet(
   }
   for (const e of employees) {
     const daysSorted = [...(daysForEmp.get(String(e.id)) ?? new Set<string>())].sort()
+    const eIdentity = employeeIdentity(e.id, e.evotorEmployeeUuid)
     for (const day of daysSorted) {
+      if (excludedKeys.has(`${day}|${eIdentity}`)) continue
       const plan = planMap.get(`${e.id}|${day}`) ?? null
       const eff = effByKey.get(`${e.id}|${day}`) ?? []
       const rawRows = rawByKey.get(`${e.id}|${day}`) ?? []
@@ -1228,6 +1237,63 @@ export function deletePlan(
     reviseLockedPeriodSnapshots(db, input.storeUuid, [...lockedPeriods.values()], rows.map((r) => ({ staffId: Number(r.staff_id), day: String(r.day) })), reason, input.by)
   }
   return { ok: true, deleted: rows.length, lockedDays: [...locked.keys()], requiresReason: locked.size > 0 }
+}
+
+/** Удаляет фактическую смену (кассу/override/план-по-умолчанию) из табеля и расчёта. */
+export function deleteActualShift(
+  db: Database.Database,
+  input: { storeUuid: string; day: string; staffId?: number | null; employeeUuid?: string | null; alsoPlan?: boolean; reason?: string | null; by: string },
+) {
+  if (!input.storeUuid || !validDay(input.day)) throw bad('storeUuid/day required', 400)
+  assertWritable(db, input.storeUuid, input.day)
+  if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
+  const now = Date.now()
+  const identities = new Map<string, string | null>()
+  if (input.staffId != null) {
+    const s = activeStoreStaff(db, input.storeUuid, input.staffId)
+    const id = employeeIdentity(s.id, s.uuid)
+    identities.set(id, s.name)
+  }
+  if (input.employeeUuid) {
+    const uuid = input.employeeUuid.trim()
+    if (uuid) {
+      const emp = employeesByUuidForStore(db, input.storeUuid, uuid)
+      identities.set(uuid, emp?.name ?? identities.get(uuid) ?? null)
+    }
+  }
+  if (!identities.size) throw bad('staffId or employeeUuid required', 400)
+  const reason = (input.reason || '').trim() || 'Удаление фактической смены'
+  const tx = db.transaction(() => {
+    for (const [identity, name] of identities) {
+      db.prepare(`
+        INSERT INTO timesheet_fact_deletions(store_uuid, day, employee_uuid, employee_name, reason, deleted_by, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(store_uuid, day, employee_uuid) DO UPDATE SET
+          employee_name=COALESCE(excluded.employee_name, timesheet_fact_deletions.employee_name),
+          reason=excluded.reason, deleted_by=excluded.deleted_by, updated_at=excluded.updated_at
+      `).run(input.storeUuid, input.day, identity, name, reason, input.by, now, now)
+      try {
+        db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND status='active' AND (effective_employee_uuid=? OR original_employee_uuid=?)`).run(now, input.storeUuid, input.day, identity, identity)
+      } catch { /* */ }
+    }
+    let deletedPlan = 0
+    if (input.alsoPlan && input.staffId != null) {
+      const rows = db.prepare(`SELECT id FROM staff_schedule_days WHERE staff_id=? AND day=? AND (store_uuid=? OR store_uuid='')`).all(input.staffId, input.day, input.storeUuid) as Array<{ id: number }>
+      const del = db.prepare(`DELETE FROM staff_schedule_days WHERE id=?`)
+      for (const r of rows) deletedPlan += Number(del.run(r.id).changes)
+    }
+    auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'actual', entityId: `${input.day}|${[...identities.keys()].join(',')}`, action: 'actual.delete', before: { day: input.day, identities: [...identities.keys()], staffId: input.staffId ?? null }, after: { excluded: true, alsoPlan: Boolean(input.alsoPlan), deletedPlan }, reason, actor: input.by, at: now })
+    return deletedPlan
+  })
+  const deletedPlan = tx()
+  return { ok: true, excluded: [...identities.keys()], deletedPlan }
+}
+
+function employeesByUuidForStore(db: Database.Database, storeUuid: string, uuid: string): { id: number; name: string } | null {
+  try {
+    const row = db.prepare(`SELECT id, name FROM staff_members WHERE active=1 AND (evotor_employee_uuid=? OR ('staff:' || id)=?) AND (store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?))`).get(uuid, uuid, storeUuid, storeUuid) as { id: number; name: string } | undefined
+    return row ?? null
+  } catch { return null }
 }
 
 // ---------- Quick day-level replacement in the grid ----------

@@ -21,7 +21,7 @@ import TimesheetPayrollTab, { type PayrollPeriod } from '../timesheet/TimesheetP
 import { previousMonth, monthTitle, shiftMonth } from '../timesheet/calendarOps'
 import type { Me, Override, PeriodLite, PeriodListResp, StoreRow, Template, TSResp } from '../timesheet/types'
 import { resolveDayEntries, type DayEntry } from '../timesheet/dayEntries'
-import { matchTone } from '../timesheet/types'
+import { employeeIdentity, matchTone } from '../timesheet/types'
 import '../timesheet/timesheet.css'
 
 function hashParam(name: string): string | null {
@@ -198,18 +198,40 @@ export default function Timesheet() {
   const exportPeriodById = (id: number, key: string) => {
     void download(`/timesheet/periods/${id}/export?format=xlsx`, `timesheet-${storeUuid}-${key}.xlsx`)
   }
+  const selectedFactUuid = (day: string): string | null => {
+    if (!selected || !ts.data) return null
+    const entry = resolveDayEntries(ts.data, day).find((e) => e.plan?.staffId === selected.staffId || (!e.plan && e.factEmp?.id === selected.staffId))
+    const emp = entry?.factEmp ?? entry?.planEmp
+    return emp ? employeeIdentity(emp) : null
+  }
+  const deleteSelectedActual = async () => {
+    if (!selected || !storeUuid) return
+    const target = selected
+    await askConfirm({
+      title: `Удалить фактическую смену ${target.day}?`,
+      text: 'Фактическая смена будет удалена из табеля и не будет учитываться в расчёте и зарплате. План останется, если он заполнен.',
+      confirmLabel: 'Удалить факт', danger: true,
+      onConfirm: async () => {
+        setBusy('delete-actual')
+        try {
+          await api('/timesheet/actual/delete', { method: 'POST', body: { storeUuid, day: target.day, staffId: target.staffId, employeeUuid: selectedFactUuid(target.day), alsoPlan: false } })
+          push('Фактическая смена удалена'); setDrawerOpen(false); setSelected(null); reloadAll(true)
+        } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления факта', 'bad'); throw e } finally { setBusy('') }
+      },
+    })
+  }
   const deleteSelectedPlan = async () => {
     if (!selected || !storeUuid) return
     const target = selected
     await askConfirm({
-      title: `Удалить план ${target.day}?`,
-      text: 'Будет удалена плановая смена. Факт Эвотора и корректировки не удаляются.' + (selectedLocked ? ' День закрыт/проведён — нужна причина.' : ''),
+      title: `Удалить смену ${target.day}?`,
+      text: 'Будет удалена смена целиком: план и фактическая запись. Она больше не будет отображаться и учитываться в расчёте.' + (selectedLocked ? ' День закрыт/проведён — сначала откройте период для исправления.' : ''),
       confirmLabel: 'Удалить смену', danger: true, reasonRequired: selectedLocked, reasonLabel: 'Причина удаления',
       onConfirm: async (reason) => {
         setBusy('delete')
         try {
-          await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: target.staffId, day: target.day, reason: reason || null } })
-          push('План дня удалён'); setDrawerOpen(false); setSelected(null); reloadAll(true)
+          await api('/timesheet/actual/delete', { method: 'POST', body: { storeUuid, day: target.day, staffId: target.staffId, employeeUuid: selectedFactUuid(target.day), alsoPlan: true, reason: reason || null } })
+          push('Смена удалена'); setDrawerOpen(false); setSelected(null); reloadAll(true)
         } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); throw e } finally { setBusy('') }
       },
     })
@@ -219,16 +241,16 @@ export default function Timesheet() {
     if (!storeUuid || !cells.length) return false
     const needsReason = cells.some((c) => locked || lockedDays.includes(c.day))
     const ok = await askConfirm({
-      title: `Удалить план: ${cells.length} дн.?`,
-      text: `Будет удалён выбранный план (${cells.length} ячеек). Факт Эвотора и корректировки не удаляются.${needsReason ? ' Среди дней есть закрытые/проведённые — нужна причина.' : ''}`,
-      confirmLabel: 'Удалить план', danger: true, reasonRequired: needsReason, reasonLabel: 'Причина удаления',
+      title: `Удалить смены: ${cells.length} дн.?`,
+      text: `Будут удалены смены целиком: план и фактические записи (${cells.length} ячеек). Они не будут учитываться в расчёте.${needsReason ? ' Среди дней есть закрытые/проведённые — сначала откройте период.' : ''}`,
+      confirmLabel: 'Удалить смены', danger: true, reasonRequired: needsReason, reasonLabel: 'Причина удаления',
       onConfirm: async (reason) => {
         setBusy('delete')
         try {
           for (const c of cells) {
-            await api('/timesheet/plan/delete', { method: 'POST', body: { storeUuid, month, scope: 'cell', staffId: c.staffId, day: c.day, reason: reason || null } })
+            await api('/timesheet/actual/delete', { method: 'POST', body: { storeUuid, day: c.day, staffId: c.staffId, alsoPlan: true, reason: reason || null } })
           }
-          push(`Удалено дней плана: ${cells.length}`)
+          push(`Удалено смен: ${cells.length}`)
           reloadAll(true)
         } catch (e) { push(e instanceof Error ? e.message : 'Ошибка удаления', 'bad'); throw e } finally { setBusy('') }
       },
@@ -572,6 +594,7 @@ export default function Timesheet() {
         onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan}
         onQuickReplace={(id, minutes, payload) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail })}
         onSaveOverride={saveOverride} onRevertOverride={revertOverride}
+        onDeleteActual={deleteSelectedActual}
         replacementEntry={selectedEntry}
         onApproveReplacement={(entry) => approveReplacement(entry)}
         onOtherLogin={(entry) => markOtherLogin(entry)}

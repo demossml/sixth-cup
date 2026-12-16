@@ -6,12 +6,13 @@ import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type Re
 import { hoursText, planMinutesOf, type DayEntry } from './dayEntries'
 
 export default function ShiftDrawer({
-  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
+  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onDeleteActual, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
 }: {
   open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onDeletePlan?: () => Promise<void> | void;
+  onDeleteActual?: () => Promise<void> | void;
   onQuickReplace?: (effectiveStaffId: number, minutesOverride: number | null, reason: ReplaceReasonPayload) => Promise<void> | void;
   onSaveOverride: (input: { effectiveStaffId: number; minutesOverride: number | null; sourceKind: string; sourceRef: string | null; reason: string; reasonCode?: ReplaceReasonCode; reasonDetail?: string | null }) => Promise<void>;
   onRevertOverride: (id: number) => Promise<void>;
@@ -95,6 +96,7 @@ export default function ShiftDrawer({
           <div style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: 11, color: '#667085' }}>Фактически работал</div>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{effNames || 'нет факта'}</div>
+            {onDeleteActual && (effRows.length > 0 || rawRows.length > 0) && <div><Button size="sm" variant="danger" disabled={locked || busy === 'delete-actual'} onClick={() => void onDeleteActual()}>Удалить факт</Button></div>}
             {onQuickReplace && (
               <div>
                 <div style={{ fontSize: 11, color: '#667085', marginBottom: 4 }}>Нажмите на имя, чтобы выбрать другого сотрудника из списка:</div>
