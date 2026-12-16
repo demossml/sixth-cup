@@ -41,6 +41,7 @@ export default function Assistant() {
   const [chatInput, setChatInput] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
   const feed = useApi<Feed>('/ai/feed')
+  const proposals = useApi<{ proposals: Array<{ id: number; kind: string; title: string; summary?: string | null; status: string; createdAt: number }> }>('/ai/proposals?status=pending')
   // Статус модели: раньше здесь всегда висело «включите AI_API_KEY иначе mock»
   // даже при живом DeepSeek — владелец не понимал, отвечает модель или заглушка.
   const ai = useApi<{ enabled: boolean; hasKey: boolean; model: string; ready: boolean }>('/ai/settings')
@@ -85,6 +86,15 @@ export default function Assistant() {
     } catch (e) {
       setChatMessages((prev) => [...prev, { role: 'assistant', content: e instanceof Error ? e.message : 'Ошибка помощника' }])
     } finally { setChatBusy(false) }
+  }
+
+  const decideProposal = async (id: number, action: 'approve' | 'reject') => {
+    try {
+      const endpoint = action === 'approve' ? `/ai/proposals/${id}/approve` : `/ai/proposals/${id}/reject`
+      await api(endpoint, { method: 'POST', body: {} })
+      proposals.reload()
+      toast.push(action === 'approve' ? 'Предложение применено' : 'Предложение отклонено')
+    } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') }
   }
 
   const hideCard = async (key: string) => {
@@ -166,6 +176,25 @@ export default function Assistant() {
           <Button loading={busy} onClick={() => run('content')}>Текст новинки</Button>
         </div>
       </div>
+      {proposals.data && proposals.data.proposals.length > 0 && (
+        <Card className="mb-4">
+          <div className="mb-2 text-[14px] font-semibold">Предложения Гриши 2.0</div>
+          <div className="grid gap-2">
+            {proposals.data.proposals.map((p) => (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
+                <div>
+                  <div className="text-[13px] font-medium">{p.title}</div>
+                  <div className="text-[12px] text-ink-secondary">{p.kind}{p.summary ? ` · ${p.summary}` : ''}</div>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => void decideProposal(p.id, 'approve')}>Применить</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void decideProposal(p.id, 'reject')}>Отклонить</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       <Card className="mb-4">
         <div className="mb-2 flex items-center justify-between">
           <div>

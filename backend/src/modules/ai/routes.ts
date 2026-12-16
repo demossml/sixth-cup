@@ -4,6 +4,7 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { runAssistantTurn } from './runtime'
 import { redactSecrets } from './security'
+import { approveAiProposal, listAiProposals, rejectAiProposal } from './proposals'
 
 function roleOf(c: { get: (k: string) => unknown }): string { return String(c.get('adminRole' as never) ?? '') }
 export const adminAiV2 = new Hono()
@@ -30,4 +31,18 @@ export const adminAiV2 = new Hono()
     if (!parsed.success) throw bad('message required', 400)
     const r = await runAssistantTurn(db, { threadId: parsed.data.threadId ?? null, message: parsed.data.message, storeUuids: parsed.data.storeUuids, createdBy: roleOf(c) || 'admin' })
     return c.json({ ok: true, ...r })
+  })
+
+  .get('/ai/proposals', (c) => c.json({ proposals: listAiProposals(db, c.req.query('status') ?? null) }))
+  .post('/ai/proposals/:id/approve', (c) => {
+    if (roleOf(c) === 'viewer' || roleOf(c) === 'accountant') throw bad('Only owner/manager can approve', 403)
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id)) throw bad('invalid proposal id', 400)
+    return c.json({ ok: true, ...approveAiProposal(db, id, roleOf(c) || 'admin') })
+  })
+  .post('/ai/proposals/:id/reject', (c) => {
+    if (roleOf(c) === 'viewer') throw bad('Read-only', 403)
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id)) throw bad('invalid proposal id', 400)
+    return c.json({ ok: true, ...rejectAiProposal(db, id, roleOf(c) || 'admin') })
   })

@@ -62,4 +62,17 @@ describe('Grisha 2.0 assistant runtime', () => {
     const lb = await list.json() as any
     expect(lb.threads.some((t: any) => t.id === b.threadId)).toBe(true)
   })
+  it('creates purchase invoice draft proposal and applies only after admin approval', async () => {
+    const supplierId = Number(db.prepare(`INSERT INTO suppliers(name, active, created_at, updated_at) VALUES('Поставщик',1,?,?)`).run(now, now).lastInsertRowid)
+    const itemId = Number(db.prepare(`INSERT INTO stock_items(name, kind, unit, active, created_at, updated_at) VALUES('Молоко','raw','l',1,?,?)`).run(now, now).lastInsertRowid)
+    const tool = getAiTool('documents.propose_purchase_invoice')!
+    const created = await tool.execute({ supplierId, number: 'INV-1', lines: [{ stockItemId: itemId, qty: 2, unitCostKop: 5000 }] }, { db, storeUuids: ['S1'], tokenId: null, source: 'assistant' }) as any
+    expect(created.status).toBe('pending')
+    expect(Number((db.prepare(`SELECT COUNT(*) n FROM purchase_invoices`).get() as any).n)).toBe(0)
+    const r = await app.request(`/api/admin/ai/proposals/${created.id}/approve`, { method: 'POST', headers: H, body: '{}' })
+    expect(r.status).toBe(200)
+    const inv = db.prepare(`SELECT status, total_kop FROM purchase_invoices`).get() as any
+    expect(inv).toMatchObject({ status: 'draft', total_kop: 10000 })
+  })
+
 })

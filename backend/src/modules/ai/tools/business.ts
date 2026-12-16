@@ -6,6 +6,7 @@ import { margin } from '../../admin/analyticsV2/margin'
 import { buildPeaks } from '../../admin/analyticsV2/peaks'
 import { buildTimesheet } from '../../staff/timesheet'
 import { createProposal } from '../../agent/proposals'
+import { createAiProposal } from '../proposals'
 import { registerAiTool, type AiToolContext } from './registry'
 
 function allowedStores(ctx: AiToolContext, requested?: unknown): string[] {
@@ -130,6 +131,27 @@ registerAiTool({
     return { proposalId: p.id, status: p.status, storeUuid, month, diff: p.diff, baseStateHash: p.baseStateHash, expiresAt: p.expiresAt }
   },
 })
+
+registerAiTool({
+  name: 'documents.propose_purchase_invoice', mode: 'propose', description: 'Создать предложение черновика накладной закупки из извлечённых строк (не проводится автоматически).',
+  inputSchema: { type: 'object', properties: { storeUuid: { type: 'string' }, supplierId: { type: 'number' }, number: { type: 'string' }, notes: { type: 'string' }, lines: { type: 'array', items: { type: 'object' } } }, required: ['supplierId', 'lines'] },
+  execute: (args, ctx) => {
+    const supplierId = Number(args.supplierId)
+    if (!Number.isInteger(supplierId)) throw bad('supplierId required', 400)
+    if (args.storeUuid) allowedStores(ctx, [String(args.storeUuid)])
+    if (!Array.isArray(args.lines) || !args.lines.length) throw bad('lines required', 400)
+    const lines = (args.lines as Array<Record<string, unknown>>).map((l) => ({
+      stockItemId: Number(l.stockItemId),
+      qty: Number(l.qty),
+      unitCostKop: Math.round(Number(l.unitCostKop ?? (l.unitCostRub != null ? Number(l.unitCostRub) * 100 : NaN))),
+      expiresAt: l.expiresAt != null ? Number(l.expiresAt) : null,
+      lotCode: l.lotCode != null ? String(l.lotCode) : null,
+    }))
+    const p = createAiProposal(ctx.db, { kind: 'purchase_invoice_draft', storeUuid: args.storeUuid ? String(args.storeUuid) : null, title: String(args.title ?? `Черновик накладной от поставщика #${supplierId}`), summary: `Позиций: ${lines.length}`, reason: args.notes != null ? String(args.notes) : null, payload: { storeUuid: args.storeUuid ? String(args.storeUuid) : null, supplierId, number: args.number != null ? String(args.number) : null, notes: args.notes != null ? String(args.notes) : null, lines }, createdBy: ctx.source })
+    return p
+  },
+})
+
 registerAiTool({
   name: 'documents.list', mode: 'read', description: 'Список документов закупок/накладных по статусам (черновики, проведённые).',
   inputSchema: { type: 'object', properties: { status: { type: 'string' }, limit: { type: 'number' } } },
