@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mic, Square, X, Copy, Send } from 'lucide-react'
+import { Mic, Square, X, Send, Volume2, VolumeX } from 'lucide-react'
 import { tokenStore } from '../api/client'
 import { detectLocalVoice, localVoicePreference, setLocalVoicePreference, transcribeLocally } from '../voice/localStt'
+import { speakText, speechAvailable, stopSpeaking } from '../voice/speech'
+
+type Msg = { role: 'user' | 'assistant'; text: string }
+type Proposal = { id: number; kind?: string; title?: string; status?: string }
 
 export default function VoiceAssistant() {
   const [recording, setRecording] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [text, setText] = useState('')
-  const [error, setError] = useState('')
+  const [status, setStatus] = useState<'idle' | 'recording' | 'recognizing' | 'thinking' | 'speaking'>('idle')
   const [open, setOpen] = useState(false)
+  const [messages, setMessages] = useState<Msg[]>([])
+  const [error, setError] = useState('')
+  const [pendingProposal, setPendingProposal] = useState<Proposal | null>(null)
+  const [muted, setMuted] = useState(false)
+  const [threadId, setThreadId] = useState<number | null>(null)
   const [mode, setMode] = useState<'auto' | 'local' | 'server'>(() => localVoicePreference())
   const cap = detectLocalVoice()
   const mediaRef = useRef<MediaRecorder | null>(null)
@@ -21,16 +29,63 @@ export default function VoiceAssistant() {
     streamRef.current = null
   }, [])
 
+  const postJson = useCallback(async (path: string, body: unknown) => {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(tokenStore.get() ? { 'X-Admin-Token': tokenStore.get() } : {}) },
+      body: JSON.stringify(body),
+    })
+    const j = await res.json().catch(() => null) as any
+    if (!res.ok) throw new Error(j?.message || j?.error || `Ошибка ${res.status}`)
+    return j
+  }, [])
+
+  const askAssistant = useCallback(async (text: string) => {
+    setStatus('thinking'); setError('')
+    const res = await postJson('/api/admin/ai/chat', { threadId, message: text })
+    setThreadId(res.threadId ?? threadId)
+    const answer = String(res.text ?? '')
+    setMessages((m) => [...m, { role: 'assistant', text: answer }])
+    const proposals: Proposal[] = Array.isArray(res.proposals) ? res.proposals : []
+    const proposal = proposals.find((p) => p && (p.status === undefined || p.status === 'pending')) || null
+    setPendingProposal(proposal)
+    const speech = proposal ? `${answer} Применить предложение? Скажите да или нет.` : answer
+    if (!muted && speechAvailable()) {
+      setStatus('speaking')
+      speakText(speech, { onEnd: () => setStatus('idle') })
+    } else {
+      setStatus('idle')
+    }
+  }, [muted, postJson, threadId])
+
+  const handleProposalAnswer = useCallback(async (text: string, p: Proposal) => {
+    const t = text.trim().toLowerCase()
+    if (/^(да|применить|подтвер|давай|ок|хорошо)\b/.test(t)) {
+      const res = await postJson(`/api/admin/ai/proposals/${p.id}/approve`, {})
+      const answer = `Готово, предложение #${p.id} применено.`
+      setMessages((m) => [...m, { role: 'assistant', text: answer }])
+      setPendingProposal(null)
+      if (!muted) speakText(answer, { onEnd: () => setStatus('idle') })
+      return true
+    }
+    if (/^(нет|отмена|отменить|не надо|не применять)\b/.test(t)) {
+      await postJson(`/api/admin/ai/proposals/${p.id}/reject`, {})
+      const answer = `Хорошо, предложение #${p.id} отклонено.`
+      setMessages((m) => [...m, { role: 'assistant', text: answer }])
+      setPendingProposal(null)
+      if (!muted) speakText(answer, { onEnd: () => setStatus('idle') })
+      return true
+    }
+    return false
+  }, [muted, postJson])
+
   const sendAudio = useCallback(async (blob: Blob, durationSec: number) => {
-    setBusy(true); setError('')
-    const tryLocal = mode !== 'server' && cap.supported
+    setBusy(true); setStatus('recognizing'); setError('')
     try {
       let transcript = ''
+      const tryLocal = mode !== 'server' && cap.supported
       if (tryLocal) {
-        try {
-          const r = await transcribeLocally(blob)
-          transcript = r.text
-        } catch (localErr) {
+        try { transcript = (await transcribeLocally(blob)).text } catch (localErr) {
           if (mode === 'local') throw localErr
         }
       }
@@ -43,25 +98,27 @@ export default function VoiceAssistant() {
           headers: tokenStore.get() ? { 'X-Admin-Token': tokenStore.get() } : {},
           body: fd,
         })
-        const j = await res.json().catch(() => null) as { text?: string; error?: string; message?: string } | null
+        const j = await res.json().catch(() => null) as any
         if (!res.ok) throw new Error(j?.message || j?.error || `Ошибка ${res.status}`)
-        transcript = j?.text || ''
+        transcript = String(j?.text ?? '').trim()
       }
-      setText(transcript)
+      if (!transcript) throw new Error('Речь не распознана')
+      setMessages((m) => [...m, { role: 'user', text: transcript }])
       setOpen(true)
-      window.dispatchEvent(new CustomEvent('grisha:voice-transcript', { detail: transcript }))
+      if (pendingProposal && await handleProposalAnswer(transcript, pendingProposal)) return
+      await askAssistant(transcript)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
-      setOpen(true)
+      setOpen(true); setStatus('idle')
     } finally {
       setBusy(false)
     }
-  }, [mode, cap.supported])
+  }, [askAssistant, cap.supported, handleProposalAnswer, mode, pendingProposal])
 
   const start = useCallback(async () => {
-    setError('')
+    stopSpeaking(); setError('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       streamRef.current = stream
       const rec = new MediaRecorder(stream)
       chunksRef.current = []
@@ -70,16 +127,16 @@ export default function VoiceAssistant() {
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'audio/webm' })
         stopStream()
         const dur = (Date.now() - startedRef.current) / 1000
-        if (dur > 60) { setError('Слишком длинная запись: максимум 60 секунд'); setOpen(true); return }
+        if (dur > 60) { setError('Слишком длинная запись: максимум 60 секунд'); setOpen(true); setStatus('idle'); return }
         void sendAudio(blob, dur)
       }
       mediaRef.current = rec
       startedRef.current = Date.now()
       rec.start()
-      setRecording(true)
+      setRecording(true); setStatus('recording'); setOpen(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Нет доступа к микрофону')
-      setOpen(true)
+      setOpen(true); setStatus('idle')
     }
   }, [sendAudio, stopStream])
 
@@ -99,44 +156,54 @@ export default function VoiceAssistant() {
     return () => window.removeEventListener('keydown', onKey)
   }, [recording, start, stop])
 
-  useEffect(() => () => { stopStream(); if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop() }, [stopStream])
+  useEffect(() => () => { stopStream(); stopSpeaking(); if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop() }, [stopStream])
+
+  const statusText = status === 'recording' ? 'Слушаю...' : status === 'recognizing' ? 'Распознаю...' : status === 'thinking' ? 'Думаю...' : status === 'speaking' ? 'Отвечаю...' : 'Нажми и говори'
 
   return (
     <div style={{ position: 'fixed', right: 18, bottom: 78, zIndex: 60, display: 'grid', gap: 8, justifyItems: 'end' }}>
       {open && (
-        <div style={{ width: 320, maxWidth: 'calc(100vw - 32px)', background: '#fff', border: '1px solid #e3e5ea', borderRadius: 14, padding: 12, boxShadow: '0 10px 30px rgba(0,0,0,.15)' }}>
+        <div style={{ width: 390, maxWidth: 'calc(100vw - 32px)', maxHeight: '70vh', overflow: 'auto', background: '#fff', border: '1px solid #e3e5ea', borderRadius: 14, padding: 12, boxShadow: '0 10px 30px rgba(0,0,0,.15)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-            <b style={{ fontSize: 13 }}>Голосовой ввод · GigaAM</b>
-            <button type="button" aria-label="Закрыть" onClick={() => setOpen(false)} style={{ background: 'none', border: 0, cursor: 'pointer' }}><X size={15} /></button>
+            <b style={{ fontSize: 13 }}>Гриша 2.0 · голосовой диалог</b>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button type="button" aria-label="Звук" onClick={() => { if (!muted) stopSpeaking(); setMuted((v) => !v) }} style={{ background: 'none', border: 0, cursor: 'pointer' }}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button>
+              <button type="button" aria-label="Закрыть" onClick={() => setOpen(false)} style={{ background: 'none', border: 0, cursor: 'pointer' }}><X size={15} /></button>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+          <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
             {(['auto','local','server'] as const).map((m) => (
               <button key={m} type="button" onClick={() => { setMode(m); setLocalVoicePreference(m) }} style={{ flex: 1, fontSize: 10, padding: '3px 5px', borderRadius: 6, border: '1px solid #e3e5ea', background: mode === m ? '#111827' : '#fff', color: mode === m ? '#fff' : '#374151', cursor: 'pointer' }}>{m === 'auto' ? 'Авто' : m === 'local' ? 'На устройстве' : 'Сервер'}</button>
             ))}
           </div>
-          <div style={{ fontSize: 10, color: cap.supported ? '#047857' : '#b45309', marginBottom: 6 }}>{cap.supported ? `Локальный STT: ${cap.device} · ${cap.model}` : 'Локальный STT недоступен, будет сервер'}</div>
+          <div style={{ fontSize: 10, color: cap.supported ? '#047857' : '#b45309', marginBottom: 6 }}>{cap.supported ? `Локальный STT: ${cap.device} · ${cap.model}` : 'Локальный STT недоступен'}</div>
           {error && <div style={{ color: '#b42318', fontSize: 12, marginBottom: 6 }}>{error}</div>}
-          {text && (
-            <>
-              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} style={{ width: '100%', border: '1px solid #e3e5ea', borderRadius: 8, padding: 8, fontSize: 13 }} />
-              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                <button type="button" onClick={() => void navigator.clipboard.writeText(text)} style={{ flex: 1, border: '1px solid #e3e5ea', background: '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}><Copy size={13} /> Копировать</button>
-                <button type="button" onClick={() => { window.location.hash = '#/assistant'; setOpen(false) }} style={{ flex: 1, border: 0, background: '#111827', color: '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}><Send size={13} /> В помощника</button>
+          <div style={{ display: 'grid', gap: 6, marginBottom: 8 }}>
+            {messages.slice(-8).map((m, i) => (
+              <div key={i} style={{ fontSize: 12, padding: '6px 8px', borderRadius: 8, background: m.role === 'user' ? '#f3f4f6' : '#eef6ff', alignSelf: m.role === 'user' ? 'end' : 'start' }}><b>{m.role === 'user' ? 'Вы' : 'Гриша'}:</b> {m.text}</div>
+            ))}
+          </div>
+          {pendingProposal && (
+            <div style={{ fontSize: 12, padding: 8, borderRadius: 8, border: '1px solid #f59e0b', background: '#fffbeb', marginBottom: 8 }}>
+              <div>Предложение #{pendingProposal.id} ждёт решения: скажите «да» или «нет».</div>
+              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                <button type="button" onClick={() => void handleProposalAnswer('да', pendingProposal)} style={{ flex: 1, border: 0, borderRadius: 6, padding: '5px 8px', background: '#047857', color: '#fff', cursor: 'pointer' }}>Применить</button>
+                <button type="button" onClick={() => void handleProposalAnswer('нет', pendingProposal)} style={{ flex: 1, border: 1, borderRadius: 6, padding: '5px 8px', background: '#fff', cursor: 'pointer' }}>Отклонить</button>
               </div>
-            </>
+            </div>
           )}
-          {!text && !error && <div style={{ fontSize: 12, color: '#6b7280' }}>{busy ? 'Распознаю...' : 'Текст появится здесь'}</div>}
+          <div style={{ fontSize: 11, color: '#6b7280' }}>Статус: {busy ? 'работаю...' : statusText} · хоткей Ctrl/Cmd+Shift+Space</div>
         </div>
       )}
       <button
         type="button"
-        aria-label={recording ? 'Остановить голосовой ввод' : 'Голосовой ввод'}
-        title="Голосовой ввод (Ctrl/Cmd+Shift+Space)"
+        aria-label={recording ? 'Остановить голосовой ввод' : 'Голосовой диалог'}
+        title="Голосовой диалог (Ctrl/Cmd+Shift+Space)"
         onClick={() => { if (recording) stop(); else void start() }}
         disabled={busy}
-        style={{ width: 52, height: 52, borderRadius: 999, border: 0, background: recording ? '#dc2626' : '#111827', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.25)' }}
+        style={{ width: 56, height: 56, borderRadius: 999, border: 0, background: recording ? '#dc2626' : '#111827', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.25)' }}
       >
-        {recording ? <Square size={18} /> : <Mic size={20} />}
+        {recording ? <Square size={19} /> : <Mic size={21} />}
       </button>
     </div>
   )

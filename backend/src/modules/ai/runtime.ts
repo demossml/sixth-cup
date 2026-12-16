@@ -67,7 +67,7 @@ export function fallbackAnswer(db: Database.Database, message: string, ctx: AiTo
   return null
 }
 
-export async function runAssistantTurn(db: Database.Database, input: { threadId?: number | null; message: string; storeUuids?: string[]; createdBy?: string; provider?: Provider }): Promise<{ threadId: number; text: string; tools: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> }> {
+export async function runAssistantTurn(db: Database.Database, input: { threadId?: number | null; message: string; storeUuids?: string[]; createdBy?: string; provider?: Provider }): Promise<{ threadId: number; text: string; tools: Array<{ name: string; mode: string; ok: boolean; error?: string | null }>; proposals: Array<{ id: number; kind?: string; title?: string; status?: string }> }> {
   const message = input.message.trim()
   if (!message) throw bad('message required', 400)
   if (message.length > 4000) throw bad('message too long', 400)
@@ -82,6 +82,7 @@ export async function runAssistantTurn(db: Database.Database, input: { threadId?
   const turn = startTurn(db, { threadId, model: resolveAiConfig().model, userId: input.createdBy ?? null, storeUuid: ctx.storeUuids.length === 1 ? ctx.storeUuids[0] : null })
   const budget = resolveBudget({ kind: 'chat', complexity: message.length > 500 ? 'medium' : 'simple' })
   const toolsUsed: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> = []
+  const proposals: Array<{ id: number; kind?: string; title?: string; status?: string }> = []
   let finalText = ''
   try {
     const cfg = resolveAiConfig()
@@ -114,6 +115,11 @@ export async function runAssistantTurn(db: Database.Database, input: { threadId?
               try { args = JSON.parse(tc.arguments || '{}') as Record<string, unknown> } catch { throw bad('invalid tool arguments JSON', 400) }
               validateToolArgs(tool, args)
               out = await tool.execute(args, ctx)
+              if (out && typeof out === 'object') {
+                const o = out as any
+                const pid = Number(o.proposalId ?? (o.kind && o.id != null ? o.id : NaN))
+                if (Number.isInteger(pid) && pid > 0 && (o.status === undefined || o.status === 'pending')) proposals.push({ id: pid, kind: o.kind, title: o.title, status: o.status })
+              }
               const scan = scanInjection(JSON.stringify(out), `tool:${tc.name}`)
               if (scan.blocked) { ok = false; err = scan.reason ?? 'injection_blocked'; out = { error: 'tool result blocked by security scan' } }
             } catch (e) {
@@ -141,5 +147,5 @@ export async function runAssistantTurn(db: Database.Database, input: { threadId?
   }
   db.prepare(`INSERT INTO ai_messages(thread_id, role, content, created_at) VALUES(?,?,?,?)`).run(threadId, 'assistant', redactSecrets(finalText), Date.now())
   db.prepare(`UPDATE ai_threads SET updated_at=? WHERE id=?`).run(Date.now(), threadId)
-  return { threadId, text: finalText, tools: toolsUsed }
+  return { threadId, text: finalText, tools: toolsUsed, proposals }
 }
