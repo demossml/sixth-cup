@@ -22,7 +22,12 @@ export function FilterBar({
   stores: { uuid: string; name: string }[]
   tab?: string
 }) {
-  const set = (p: Partial<Filters>) => onChange({ ...value, ...p })
+  const sameAllowed = (f: Filters) => f.preset === 'today' || f.preset === 'yesterday' || (f.preset === 'custom' && f.from === f.to)
+  const set = (p: Partial<Filters>) => {
+    const next = { ...value, ...p }
+    if (next.compare === 'same_weekday_avg4' && !sameAllowed(next)) next.compare = 'none'
+    onChange(next)
+  }
   const [open, setOpen] = useState(false)
   const [views, setViews] = useState<SavedView[]>([])
   const [name, setName] = useState('')
@@ -96,7 +101,7 @@ export function FilterBar({
           )}
           <Select aria-label="Сравнение" className="an2-field" value={value.compare} onChange={(e) => set({ compare: e.target.value as Filters['compare'] })}>
             {COMPARE.map(([k, l]) => (
-              <option key={k} value={k} disabled={k === 'same_weekday_avg4' && !['today', 'yesterday', 'custom'].includes(value.preset)}>{l}</option>
+              <option key={k} value={k} disabled={k === 'same_weekday_avg4' && !sameAllowed(value)}>{l}</option>
             ))}
           </Select>
           <Select aria-label="Точка" className="an2-field" value={value.stores[0] ?? ''} onChange={(e) => set({ stores: e.target.value ? [e.target.value] : [] })}>

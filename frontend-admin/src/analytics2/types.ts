@@ -212,7 +212,7 @@ export type CashOpRow = {
   fiscalDocumentNumber: string | null; baseDocId: string | null; payments?: { lineNo: number; method: string; amountKop: number; systemCode: string | null; systemName: string | null }[]
 }
 export type CashAlertsResp = { meta: Meta; rows: { code: string; level: 'bad' | 'warn' | 'info'; title: string; detail: string; storeUuid?: string; sessionId?: string | null; tab?: string }[] }
-export type CashLiveResp = Omit<CashSummaryResp, 'meta'> & {
+export type CashLiveResp = Omit<CashSummaryResp, 'meta'> & { openShifts?: CashShiftRow[];
   shift: {
     storeUuid: string; storeName: string; sessionId: string; sessionNumber: string | null; status: string;
     openedAt: number | null; openedByUuid: string | null; openedByName: string | null;

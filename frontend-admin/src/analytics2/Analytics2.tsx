@@ -14,6 +14,7 @@ import { BottomSheet } from '../ui/BottomSheet'
 import { ReceiptsPanel } from './ReceiptsPanel'
 import { axisLabel, hBarOption, heatmapOption, hourlyOption, menuMatrixOption, paretoOption, productCompareOption, revenueOption, staffingOption, withGoalLine } from './charts'
 import { useReport } from './useReport'
+import { useSyncStores } from '../api/useStores'
 import { DEFAULT_FILTERS, filtersFromSearch, filtersToQuery } from './types'
 import type {
   AlertsResp, CustomersResp, Filters, Goals, HeatResp, HourlyResp, MarginResp, MenuMatrixResp, Meta, ProductsResp, QualityResp,
@@ -48,8 +49,13 @@ export default function Analytics2() {
     if (window.location.hash !== next) window.history.replaceState(null, '', next)
   }, [q, tab])
 
-  const stores = useReport<StoresResp>(`${B}/stores?${filtersToQuery({ ...f, stores: [], compare: 'none' })}`)
-  const storeList = useMemo(() => (stores.data?.rows ?? []).map((r) => ({ uuid: r.uuid, name: r.name })), [stores.data])
+  const storesReport = useReport<StoresResp>(`${B}/stores?${filtersToQuery({ ...f, stores: [], compare: 'none' })}`)
+  const sync = useSyncStores()
+  const storeList = useMemo(() => sync.stores.map((s) => ({ uuid: s.uuid, name: s.name ?? s.uuid })), [sync.stores])
+  const initialHour = useMemo(() => {
+    const n = Number(new URLSearchParams(hashQuery()).get('hour'))
+    return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null
+  }, [])
 
   return (
     <div>
@@ -72,10 +78,10 @@ export default function Analytics2() {
         />
       </div>
       <div style={{ height: 12 }} />
-      {tab === 'overview' && <Pulse q={q} onGo={(next) => setTab(next)} />}
+      {tab === 'overview' && <Pulse q={q} initialHour={initialHour} onGo={(next) => setTab(next)} />}
       {tab === 'menu' && <><MenuTab q={q} /><div style={{ height: 12 }} /><MarginTab q={q} /></>}
       {tab === 'guests' && <CustomersTab q={q} />}
-      {tab === 'stores' && <StoresTab data={stores.data} error={stores.error} q={q} />}
+      {tab === 'stores' && <StoresTab data={storesReport.data} error={storesReport.error} q={q} />}
       {tab === 'cash' && <CashTab q={q} />}
       {tab === 'stock' && <StockTab q={q} />}
       {tab === 'quality' && <QualityTab q={q} />}
@@ -85,7 +91,7 @@ export default function Analytics2() {
 
 /* ───────── Пульс ───────── */
 
-function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
+function Pulse({ q, initialHour, onGo }: { q: string; initialHour?: number | null; onGo: (t: Tab) => void }) {
   const s = useReport<SummaryResp>(`${B}/summary?${q}`)
   const t = useReport<SeriesResp>(`${B}/timeseries?${q}`)
   const h = useReport<HeatResp>(`${B}/heatmap?${q.replace(/&?compare=[^&]*/, '')}`)
@@ -187,7 +193,7 @@ function Pulse({ q, onGo }: { q: string; onGo: (t: Tab) => void }) {
       >
         {hopt ? <EChart option={hopt} height={mobile ? 260 : 300} ariaLabel="Теплокарта выручки по дням и часам" /> : <Spinner />}
       </ChartFrame>
-      <HourlySection q={q} />
+      <HourlySection q={q} initialHour={initialHour} />
       <ReceiptsPanel q={q} />
       <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>
         Период {m.range.from} — {m.range.to} · часовой пояс {m.timezone} · обновлено {fmtDateTime(m.asOf)}
@@ -531,9 +537,9 @@ function QualityTab({ q }: { q: string }) {
 
 /* ───────── Часы и пики ───────── */
 
-function HourlySection({ q }: { q: string }) {
+function HourlySection({ q, initialHour }: { q: string; initialHour?: number | null }) {
   const [metric, setMetric] = useState<'revenue' | 'checks' | 'cups' | 'avg_check'>('revenue')
-  const [hourOpen, setHourOpen] = useState<number | null>(null)
+  const [hourOpen, setHourOpen] = useState<number | null>(initialHour ?? null)
   const h = useReport<HourlyResp>(`${B}/hourly?${q}&metric=${metric}`)
   const st = useReport<StaffingResp>(`${B}/staffing?${q}`)
   const ss = useReport<{ capacityPerHour: number; minStaffOpen: number }>(`${B}/staffing/settings`)
@@ -575,7 +581,7 @@ function HourlySection({ q }: { q: string }) {
         mobileHeight={220}
         table={<DataTable rows={d.hours} rowKey={(r) => String(r.hour)} columns={[
           { key: 'h', header: 'Час', render: (r) => `${r.hour}:00` },
-          { key: 'v', header: 'Значение', align: 'right', render: (r) => metric === 'revenue' || metric === 'avg_check' ? fmtKop(r.revenueKop) : metric === 'cups' ? fmtNum(r.cups) : fmtNum(r.checks) },
+          { key: 'v', header: 'Значение', align: 'right', render: (r) => metric === 'revenue' ? fmtKop(r.revenueKop) : metric === 'avg_check' ? fmtKop(r.avgCheckKop) : metric === 'cups' ? fmtNum(r.cups) : fmtNum(r.checks) },
           { key: 'ch', header: 'Чеки', align: 'right', hideOnPhone: true, render: (r) => fmtNum(r.checks) },
         ]} />}
       >

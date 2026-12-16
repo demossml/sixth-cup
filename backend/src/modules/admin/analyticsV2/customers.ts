@@ -72,7 +72,6 @@ export function customers(db: Database.Database, ctx: Ctx) {
   }
 
   const totalRevenue = inRange.reduce((s, c) => s + c.revenue, 0)
-  const avgCheck = sellNoCard.n > 0 ? Math.round(sellNoCard.rev / sellNoCard.n) : 0
   const list: CardRow[] = inRange.map((c) => {
     const first = firsts.get(c.cardId) ?? c.lastAt
     const recencyDays = Math.max(0, Math.floor((ctx.now - c.lastAt) / DAY))
@@ -85,7 +84,7 @@ export function customers(db: Database.Database, ctx: Ctx) {
       lastAt: c.lastAt,
       recencyDays,
       isNew: first >= r.fromMs,
-      segment: rfmSegment(recencyDays, c.visits, c.revenue, avgCheck),
+      segment: rfmSegment(recencyDays, c.visits, c.revenue, checks),
     }
   })
 

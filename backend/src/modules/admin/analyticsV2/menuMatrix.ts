@@ -11,8 +11,8 @@ function median(values: number[]): number {
 }
 
 export function menuMatrix(db: Database.Database, ctx: Ctx) {
-  const p = products(db, { ...ctx, limit: 500 })
-  const m = margin(db, { ...ctx, limit: 500 })
+  const p = products(db, { ...ctx, limit: 5000 })
+  const m = margin(db, { ...ctx, limit: 5000 })
   const marginByKey = new Map(m.rows.map((r) => [r.key, r]))
   const withCost = p.rows.filter((r) => marginByKey.get(r.key)?.cost != null)
   const qtyMedian = median(withCost.map((r) => r.qty))

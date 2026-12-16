@@ -169,11 +169,11 @@ export const adminAnalyticsV2 = new Hono()
     const ctx = ctxOf(c)
     const rawMetric = c.req.query('metric') ?? 'revenue'
     const sort = c.req.query('sort') === 'asc' ? 1 : -1
-    const p = products(db, { ...ctx, limit: ctx.limit })
-    const m = margin(db, { ...ctx, limit: ctx.limit })
+    const p = products(db, { ...ctx, limit: 5000 })
+    const m = margin(db, { ...ctx, limit: 5000 })
     const mm = new Map(m.rows.map((r) => [r.key, r]))
     const metric = rawMetric === 'margin' ? 'margin' : rawMetric === 'qty' ? 'qty' : rawMetric === 'share' ? 'share' : 'revenue'
-    const rows = p.rows.map((r) => {
+    const allRows = p.rows.map((r) => {
       const mr = mm.get(r.key)
       const costKop = mr?.cost ?? null
       const profitKop = costKop == null ? null : r.revenue - costKop
@@ -183,10 +183,16 @@ export const adminAnalyticsV2 = new Hono()
         prevRevenue: r.prevRevenue, deltaPct: r.delta?.pct ?? null,
       }
     }).sort((a, b) => {
-      const val = (x: typeof a) => metric === 'qty' ? x.qty : metric === 'margin' ? (x.marginPct ?? -Infinity) : metric === 'share' ? x.sharePct : x.revenueKop
+      if (metric === 'margin') {
+        const an = a.marginPct == null
+        const bn = b.marginPct == null
+        if (an !== bn) return an ? 1 : -1
+        return ((a.marginPct ?? 0) - (b.marginPct ?? 0)) * sort
+      }
+      const val = (x: typeof a) => metric === 'qty' ? x.qty : metric === 'share' ? x.sharePct : x.revenueKop
       return (val(a) - val(b)) * sort
     })
-    return c.json({ meta: meta(ctx), metric, rows, rowsWithoutCost: m.rowsWithoutCost })
+    return c.json({ meta: meta(ctx), metric, rows: allRows.slice(0, ctx.limit), rowsWithoutCost: m.rowsWithoutCost })
   })
   .get('/analytics/v2/products/compare', (c) => {
     const ctx = ctxOf(c)
@@ -226,7 +232,7 @@ export const adminAnalyticsV2 = new Hono()
   .get('/analytics/v2/stock/summary', (c) => {
     const ctx = ctxOf(c)
     const s = stockSummary(db, ctx)
-    return c.json({ meta: meta(ctx), ...(s ?? { stockValueKop: 0, lowCount: 0, negativeCount: 0, expiringCount: 0, writeoffFailed24h: 0, lowItems: [], negativeItems: [], expiring: [] }) })
+    return c.json({ meta: meta(ctx), ...(s ?? { stockValueKop: 0, lowCount: 0, negativeCount: 0, expiringCount: 0, writeoffFailed24h: 0, lowItems: [], negativeItems: [], expiring: [], margin: null }) })
   })
   .get('/analytics/v2/cash/live', (c) => {
     const q = c.req.query()
@@ -251,7 +257,8 @@ export const adminAnalyticsV2 = new Hono()
     const row = cashShifts(db, ctx).rows.find((x) => x.sessionId === sessionId)
     if (!row) throw bad('Shift not found', 404)
     const ops = cashOps(db, ctx, { sessionId, limit: 200 })
-    const alerts = cashAlerts(db, ctx).filter((a) => a.sessionId === sessionId || (a as { docId?: string }).docId != null)
+    const docIds = new Set(ops.rows.map((r) => r.docId))
+    const alerts = cashAlerts(db, ctx).filter((a) => a.sessionId === sessionId || (a.docId != null && docIds.has(a.docId)))
     return c.json({ meta: meta(ctx), shift: row, ops: ops.rows, alerts })
   })
   .get('/analytics/v2/cash/ops', (c) => {
@@ -260,7 +267,8 @@ export const adminAnalyticsV2 = new Hono()
     const lim = Number(q.limit)
     const res = cashOps(db, ctx, {
       type: q.type || undefined, employeeUuid: q.employeeUuid || undefined, sessionId: q.sessionId || undefined,
-      cursor: q.cursor || undefined, limit: Number.isFinite(lim) ? lim : undefined,
+      storeUuid: q.storeUuid || undefined,
+      cursor: q.cursor || undefined, limit: Number.isFinite(lim) ? lim : undefined, export: q.format === 'csv',
     })
     if (q.format === 'csv') return csvResponse('cash-ops.csv', ['date', 'type', 'store', 'session', 'employee', 'amount_rub', 'cash_rub', 'card_rub', 'other_rub', 'unknown_rub', 'category', 'receiver', 'note', 'doc_id'], res.rows.map((r) => [new Date(r.occurredAt).toISOString(), r.type, r.storeUuid, r.sessionNumber ?? r.sessionId ?? '', r.employeeName ?? '', (r.totalKop / 100).toFixed(2).replace('.', ','), (r.cashKop / 100).toFixed(2).replace('.', ','), (r.cardKop / 100).toFixed(2).replace('.', ','), (r.otherKop / 100).toFixed(2).replace('.', ','), (r.unknownKop / 100).toFixed(2).replace('.', ','), r.categoryName ?? '', r.receiver ?? '', r.note ?? '', r.docId]))
     return c.json({ meta: meta(ctx), ...res })
@@ -270,7 +278,7 @@ export const adminAnalyticsV2 = new Hono()
     const q = c.req.query()
     const cat = Number(q.categoryId)
     const lim = Number(q.limit)
-    const res = cashPayouts(db, ctx, { categoryId: Number.isFinite(cat) && q.categoryId ? cat : undefined, receiver: q.receiver || undefined, limit: Number.isFinite(lim) ? lim : undefined })
+    const res = cashPayouts(db, ctx, { categoryId: Number.isFinite(cat) && q.categoryId ? cat : undefined, receiver: q.receiver || undefined, limit: Number.isFinite(lim) ? lim : undefined, export: q.format === 'csv' })
     if (q.format === 'csv') return csvResponse('cash-payouts.csv', ['date', 'store', 'session', 'amount_rub', 'category', 'receiver', 'note', 'doc_id'], res.rows.map((r) => [new Date(r.occurredAt).toISOString(), r.storeUuid, r.sessionNumber ?? '', (Math.abs(r.totalKop) / 100).toFixed(2).replace('.', ','), r.categoryName ?? '', r.receiver ?? '', r.note ?? '', r.docId]))
     return c.json({ meta: meta(ctx), ...res })
   })

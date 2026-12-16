@@ -32,6 +32,7 @@ export default function Today() {
   const metricPath = metric === 'revenue' || !live.data ? null : `/analytics/v2/hourly?preset=today&compare=same_weekday_avg4&${q}&metric=${metric}`
   const hourlyMetric = useApi<HourlyResp>(metricPath)
   const d = live.data
+  const openShifts = d?.cash.openShifts ?? (d?.cash.shift ? [d.cash.shift] : [])
   const hourly = metric === 'revenue' && d ? { ...d.hourly, meta: d.hourly.meta ?? d.meta } : hourlyMetric.data
   const hourlyError = metric === 'revenue' ? '' : hourlyMetric.error
   const hourlyLoading = metric !== 'revenue' && hourlyMetric.loading
@@ -97,7 +98,7 @@ export default function Today() {
             <KpiTile label="Валовая прибыль" value={d.today.marginPct == null ? '—' : `${fmtKop(d.today.grossProfitKop)} ₽`} sub={d.today.marginPct == null ? 'себестоимость неполная' : `маржа ${fmtPct(d.today.marginPct)} · покрытие ${fmtPct(d.today.costCoveragePct)}`} tone={d.today.marginPct == null ? 'warn' : 'ok'} />
             <KpiTile label="Гости / карта" value={fmtPct(d.guests.identifiedPct)} sub={`${fmtNum(d.guests.newCards)} новых · ${fmtNum(d.guests.returningCards)} вернувшихся`} />
             <KpiTile label="Очередь / предзаказы" value={fmtNum((d.queue?.activePreorders ?? 0) + (d.queue?.activeKitchen ?? 0))} sub={`просрочено: ${fmtNum(d.queue?.overdue ?? 0)}`} tone={(d.queue?.overdue ?? 0) > 0 ? 'bad' : 'neutral'} />
-            <KpiTile label="Касса сейчас" value={d.cash.shift ? `Смена ${d.cash.shift.sessionNumber ?? '—'}` : 'Смена не открыта'} sub={`наличные ${fmtKop(d.cash.sales.cashKop)} ₽ · безнал ${fmtKop(d.cash.sales.cardKop + d.cash.sales.otherKop)} ₽`} tone={d.cash.alerts.length ? 'warn' : 'neutral'} />
+            <KpiTile label="Касса сейчас" value={openShifts.length > 1 ? `Открыто смен: ${openShifts.length}` : openShifts[0] ? `Смена ${openShifts[0].sessionNumber ?? '—'}` : 'Смена не открыта'} sub={`наличные ${fmtKop(d.cash.sales.cashKop)} ₽ · безнал ${fmtKop(d.cash.sales.cardKop + d.cash.sales.otherKop)} ₽`} tone={d.cash.alerts.length ? 'warn' : 'neutral'} />
           </div>
 
           <div className="today-alerts">
@@ -173,7 +174,7 @@ export default function Today() {
 
             <aside className="today-side">
               <Card>
-                <div className="card-head"><div><div className="card-title">Касса и дисциплина</div><div className="card-sub">{d.cash.shift ? `Смена ${d.cash.shift.sessionNumber ?? '—'} · ${d.cash.shift.openedByName ?? 'сотрудник не указан'}` : 'Смена не открыта'}</div></div><div className="right"><button type="button" className="card-link" onClick={() => openAnalytics('cash')}>Касса →</button></div></div>
+                <div className="card-head"><div><div className="card-title">Касса и дисциплина</div><div className="card-sub">{openShifts.length > 1 ? `Открыто смен: ${openShifts.length} · ${openShifts.map((x) => x.storeName).filter(Boolean).join(', ')}` : openShifts[0] ? `Смена ${openShifts[0].sessionNumber ?? '—'} · ${openShifts[0].openedByName ?? 'сотрудник не указан'}` : 'Смена не открыта'}</div></div><div className="right"><button type="button" className="card-link" onClick={() => openAnalytics('cash')}>Касса →</button></div></div>
                 <div className="today-list">
                   <div className="today-row"><span>Наличные</span><b>{fmtKop(d.cash.sales.cashKop)} ₽</b></div>
                   <div className="today-row"><span>Безнал / прочее</span><b>{fmtKop(d.cash.sales.cardKop + d.cash.sales.otherKop)} ₽</b></div>

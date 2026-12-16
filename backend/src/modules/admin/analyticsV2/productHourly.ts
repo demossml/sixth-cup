@@ -14,11 +14,11 @@ function productRows(db: Database.Database, ctx: Ctx, productKey: string, r: Ran
               COALESCE(SUM(sl.sum_kopecks),0) AS revenueKop,
               COUNT(DISTINCT sr.doc_id) AS checks
          FROM sales_lines sl JOIN sales_receipts sr ON sr.store_uuid=sl.store_uuid AND sr.doc_id=sl.doc_id
-        WHERE (CAST(sl.product_id AS TEXT)=? OR sl.evotor_product_uuid=?)
+        WHERE (CAST(sl.product_id AS TEXT)=? OR sl.evotor_product_uuid=? OR LOWER(COALESCE(sl.name_snapshot,''))=LOWER(?))
           AND sr.closed_at>=? AND sr.closed_at<? ${sc.sql}
         GROUP BY sr.local_hour`,
     )
-    .all(productKey, productKey, r.fromMs, r.toMs, ...sc.args) as Row[]
+    .all(productKey, productKey, productKey, r.fromMs, r.toMs, ...sc.args) as Row[]
   return new Map(rows.map((x) => [Number(x.hour) || 0, {
     hour: Number(x.hour) || 0, qty: Number(x.qty) || 0,
     revenueKop: Number(x.revenueKop) || 0, checks: Number(x.checks) || 0,
@@ -30,7 +30,7 @@ function productMeta(db: Database.Database, productKey: string): { id: string; n
     const row = db.prepare(`SELECT id, name FROM products WHERE id=?`).get(Number(productKey)) as { id: number; name: string } | undefined
     if (row) return { id: String(row.id), name: row.name }
   }
-  const row = db.prepare(`SELECT name FROM sales_lines WHERE evotor_product_uuid=? ORDER BY id DESC LIMIT 1`).get(productKey) as { name: string | null } | undefined
+  const row = db.prepare(`SELECT name_snapshot AS name FROM sales_lines WHERE evotor_product_uuid=? OR LOWER(COALESCE(name_snapshot,''))=LOWER(?) ORDER BY id DESC LIMIT 1`).get(productKey, productKey) as { name: string | null } | undefined
   return { id: productKey, name: row?.name ?? productKey }
 }
 

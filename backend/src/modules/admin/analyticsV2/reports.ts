@@ -155,6 +155,7 @@ export function products(db: Database.Database, ctx: Ctx) {
 }
 
 export function stores(db: Database.Database, ctx: Ctx) {
+  const sc = storeClause(ctx, 'r.store_uuid')
   const rows = db
     .prepare(
       `SELECT r.store_uuid uuid, COALESCE(s.name, r.store_uuid) name,
@@ -165,10 +166,10 @@ export function stores(db: Database.Database, ctx: Ctx) {
          FROM sales_receipts r
          LEFT JOIN evotor_stores e ON e.store_uuid=r.store_uuid
          LEFT JOIN stores s ON s.id=e.local_store_id
-        WHERE r.closed_at>=? AND r.closed_at<?
+        WHERE r.closed_at>=? AND r.closed_at<? ${sc.sql}
         GROUP BY r.store_uuid ORDER BY revenue DESC`,
     )
-    .all(ctx.range.fromMs, ctx.range.toMs) as { uuid: string; name: string; revenue: number; checks: number; sellRevenue: number; cups: number }[]
+    .all(ctx.range.fromMs, ctx.range.toMs, ...sc.args) as { uuid: string; name: string; revenue: number; checks: number; sellRevenue: number; cups: number }[]
   return { rows: rows.map((x) => ({ ...x, avgCheck: x.checks ? Math.round(x.sellRevenue / x.checks) : 0 })) }
 }
 
@@ -179,7 +180,7 @@ export function quality(db: Database.Database, ctx: Ctx) {
     .prepare(`SELECT COUNT(*) n, MIN(closed_at) first, MAX(closed_at) last FROM sales_receipts WHERE closed_at>=? AND closed_at<? ${sc.sql}`)
     .get(r.fromMs, r.toMs, ...sc.args) as { n: number; first: number | null; last: number | null }
   const docs = db
-    .prepare(`SELECT COUNT(*) n FROM evotor_docs WHERE type IN ('SELL','PAYBACK') AND close_date_ms>=? AND close_date_ms<? ${sc.sql}`)
+    .prepare(`SELECT COUNT(*) n FROM evotor_docs WHERE type IN ('SELL','PAYBACK','CORRECTION') AND close_date_ms>=? AND close_date_ms<? ${sc.sql}`)
     .get(r.fromMs, r.toMs, ...sc.args) as { n: number }
   const noLines = db
     .prepare(

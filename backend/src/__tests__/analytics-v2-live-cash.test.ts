@@ -47,7 +47,7 @@ describe('analytics v2 live/cash/hourly', () => {
     })
     ingestCashDocument(db, 'S1', {
       uuid: 'close1', type: 'CLOSE_SESSION', closeDate: iso(now - 30_000), sessionId: 's1', sessionNumber: '1',
-      body: { revenue: '300', total: '50' },
+      body: { revenue: '400', total: '50' },
     })
     const dup = ingestCashDocument(db, 'S1', sell('c1', 300, now - 50_000, [{ method: 'PAY_CASH', sum: 100 }, { method: 'PAY_CARD', sum: 200 }]))
     expect(dup.ok).toBe(true)
@@ -90,6 +90,9 @@ describe('analytics v2 live/cash/hourly', () => {
     expect(staffing.status).toBe(200)
     const stock = await get('stock/summary?preset=today&stores=S1')
     expect(stock.status).toBe(200)
+    expect(stock.body.stockValueKop).toBeDefined()
+    expect(Array.isArray(stock.body.lowItems)).toBe(true)
+    expect(stock.body.margin).toBeTruthy()
     const ranking = await get('products/ranking?preset=today&stores=S1&metric=revenue')
     expect(ranking.status).toBe(200)
     expect(ranking.body.rows.length).toBeGreaterThan(0)
@@ -115,6 +118,7 @@ describe('analytics v2 live/cash/hourly', () => {
     expect(capOk.status).toBe(200)
     const alerts = await get('cash/alerts?preset=today&stores=S1')
     expect(alerts.status).toBe(200)
+    expect(alerts.body.rows.some((x: any) => x.code === 'revenue_mismatch')).toBe(true)
     const backfill = await app.request('/api/admin/analytics/v2/cash/backfill', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ storeUuid: 'S1', from: '2026-12-01', to: '2026-12-02' }) })
     expect([503, 200, 502]).toContain(backfill.status)
   })

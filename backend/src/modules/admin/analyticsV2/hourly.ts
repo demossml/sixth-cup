@@ -33,30 +33,34 @@ function hourRange(open: string, close: string): number[] {
 
 /** Открытые часы: для одной точки — из stores.hours_json/open_time; для сводного — объединение/неизвестно. */
 export function openHoursFor(ctx: Ctx, db: Database.Database): { hours: number[]; source: 'store_hours' | 'observed' | 'unknown' } {
-  if (ctx.stores.length !== 1) return { hours: OPEN_HOURS_UNKNOWN, source: 'unknown' }
   try {
-    const row = db
+    const ph = ctx.stores.length ? `AND e.store_uuid IN (${ctx.stores.map(() => '?').join(',')})` : ''
+    const rows = db
       .prepare(
         `SELECT s.hours_json AS hoursJson, s.open_time AS openTime, s.close_time AS closeTime
-           FROM evotor_stores e JOIN stores s ON s.id=e.local_store_id WHERE e.store_uuid=?`,
+           FROM evotor_stores e JOIN stores s ON s.id=e.local_store_id WHERE 1=1 ${ph}`,
       )
-      .get(ctx.stores[0]) as { hoursJson: string | null; openTime: string | null; closeTime: string | null } | undefined
-    if (row?.hoursJson) {
-      const arr = JSON.parse(row.hoursJson)
-      if (Array.isArray(arr) && arr.length === 7) {
-        const set = new Set<number>()
-        for (const d of arr) {
-          const p = parseDayHours(d)
-          if (p) for (const h of hourRange(p.open, p.close)) set.add(h)
-        }
-        if (set.size) return { hours: [...set].sort((a, b) => a - b), source: 'store_hours' }
+      .all(...ctx.stores) as { hoursJson: string | null; openTime: string | null; closeTime: string | null }[]
+    const set = new Set<number>()
+    for (const row of rows) {
+      let parsed = false
+      if (row.hoursJson) {
+        try {
+          const arr = JSON.parse(row.hoursJson)
+          if (Array.isArray(arr) && arr.length === 7) {
+            for (const d of arr) {
+              const p = parseDayHours(d)
+              if (p) for (const h of hourRange(p.open, p.close)) set.add(h)
+            }
+            parsed = true
+          }
+        } catch { /* ignore broken hours */ }
       }
+      if (!parsed && row.openTime && row.closeTime) for (const h of hourRange(row.openTime, row.closeTime)) set.add(h)
     }
-    if (row?.openTime && row?.closeTime) {
-      return { hours: hourRange(row.openTime, row.closeTime), source: 'store_hours' }
-    }
+    if (set.size) return { hours: [...set].sort((a, b) => a - b), source: 'store_hours' }
   } catch { /* fall through */ }
-  return { hours: OPEN_HOURS_UNKNOWN, source: 'observed' }
+  return { hours: OPEN_HOURS_UNKNOWN, source: ctx.stores.length > 1 ? 'unknown' : 'observed' }
 }
 
 function byHour(db: Database.Database, ctx: Ctx, r: Range): Map<number, HourBucket> {
@@ -128,9 +132,10 @@ function scheduleByHour(db: Database.Database, ctx: Ctx, storeUuid: string | nul
     const days = Math.max(1, ctx.range.days)
     const params: unknown[] = [ctx.range.fromDay, ctx.range.toDay]
     let storeSql = ''
-    if (storeUuid) {
-      storeSql = ' AND sm.store_uuid = ?'
-      params.push(storeUuid)
+    if (ctx.stores.length) {
+      const ph = ctx.stores.map(() => '?').join(',')
+      storeSql = ` AND (sd.store_uuid IN (${ph}) OR (sd.store_uuid='' AND (sm.store_uuid IN (${ph}) OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid IN (${ph})))))`
+      params.push(...ctx.stores, ...ctx.stores, ...ctx.stores)
     }
     const rows = db
       .prepare(
@@ -194,6 +199,7 @@ export function hourlyDemand(db: Database.Database, ctx: Ctx, metric: HourMetric
   const staffing = {
     capacityPerHour: capacity,
     minStaffOpen: minStaff,
+    scope: ctx.stores.length > 1 ? 'aggregate' : 'store',
     scheduledByHour: sched.hours,
     recommendedByHour: hours.map((h) => {
       if (!openSet.has(h.hour)) return 0

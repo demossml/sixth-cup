@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, download } from '../../api/client'
 import { Button, Card, DataTable, Drawer, ErrorBox, Input, KpiTile, Select, Spinner, Tabs, useToast } from '../../ui/kit'
 import { fmtDateTime, fmtKop, fmtNum, fmtPct } from '../../lib/format'
@@ -33,6 +33,9 @@ export default function CashTab({ q }: { q: string }) {
   const [backfillResult, setBackfillResult] = useState<string>('')
   const [opType, setOpType] = useState('')
   const [opEmployee, setOpEmployee] = useState('')
+  const [extraOps, setExtraOps] = useState<CashOpRow[]>([])
+  const [moreNext, setMoreNext] = useState<string | null | undefined>(undefined)
+  const [opsBusy, setOpsBusy] = useState(false)
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
   const { push } = useToast()
@@ -47,6 +50,7 @@ export default function CashTab({ q }: { q: string }) {
   if (opType) opParams.set('type', opType)
   if (opEmployee.trim()) opParams.set('employeeUuid', opEmployee.trim())
   const ops = useReport<{ meta: Meta; rows: CashOpRow[]; next?: string | null }>(`${B}/cash/ops?${opParams.toString()}&limit=100`)
+  useEffect(() => { setExtraOps([]); setMoreNext(undefined) }, [q, opType, opEmployee])
   const alerts = useReport<CashAlertsResp>(`${B}/cash/alerts?${q}`)
   const detail = useReport<ShiftDetail>(sessionId ? `${B}/cash/shifts/${encodeURIComponent(sessionId)}?${q}` : null)
   const mixOpt = useMemo(() => (summary.data ? paymentMixOption(summary.data.series, mobile) : null), [summary.data, mobile])
@@ -75,12 +79,27 @@ export default function CashTab({ q }: { q: string }) {
     } finally { setNoteBusy(false) }
   }
 
+  const loadMoreOps = async () => {
+    const cursor = moreNext === undefined ? (ops.data?.next ?? null) : moreNext
+    if (!cursor || opsBusy) return
+    setOpsBusy(true)
+    try {
+      const r = await api<{ rows: CashOpRow[]; next?: string | null }>(`${B}/cash/ops?${opParams.toString()}&limit=100&cursor=${encodeURIComponent(cursor)}`)
+      setExtraOps((cur) => [...cur, ...(r.rows ?? [])])
+      setMoreNext(r.next ?? null)
+    } catch (e) {
+      push(e instanceof Error ? e.message : 'Ошибка загрузки операций', 'bad')
+    } finally { setOpsBusy(false) }
+  }
+
   const runBackfill = async () => {
     setBackfillBusy(true)
     setBackfillResult('')
     try {
-      const storeUuid = new URLSearchParams(q).get('stores')?.split(',')[0] ?? ''
-      if (!storeUuid) { push('Выберите одну точку для backfill', 'bad'); return }
+      const selected = (new URLSearchParams(q).get('stores') ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+      if (selected.length !== 1) { push('Выберите ровно одну точку для backfill', 'bad'); return }
+      const storeUuid = selected[0]
+      if (fromDay > toDay) { push('Дата начала больше даты окончания', 'bad'); return }
       const r = await api<{ seen: number; ingested: number; errors: number; runId: number }>(`${B}/cash/backfill`, { method: 'POST', body: { storeUuid, from: fromDay, to: toDay } })
       setBackfillResult(`Готово: просмотрено ${r.seen}, загружено ${r.ingested}, ошибок ${r.errors}, запуск #${r.runId}`)
       push('История кассы загружена')
@@ -196,7 +215,7 @@ export default function CashTab({ q }: { q: string }) {
             <Input aria-label="UUID сотрудника" placeholder="UUID сотрудника" value={opEmployee} onChange={(e) => setOpEmployee(e.target.value)} />
           </div>
           {ops.error ? <ErrorBox message={ops.error} onRetry={ops.reload} /> : !ops.data ? <Spinner /> : (
-            <DataTable rows={ops.data.rows} rowKey={(r) => `${r.storeUuid}:${r.docId}`} columns={[
+            <DataTable rows={[...ops.data.rows, ...extraOps]} rowKey={(r) => `${r.storeUuid}:${r.docId}`} columns={[
               { key: 'd', header: 'Дата', primary: true, render: (r) => fmtDateTime(r.occurredAt) },
               { key: 't', header: 'Тип', render: (r) => r.type },
               { key: 's', header: 'Смена', render: (r) => r.sessionNumber ?? '—' },
@@ -206,6 +225,7 @@ export default function CashTab({ q }: { q: string }) {
               { key: 'c', header: 'Категория', hideOnPhone: true, render: (r) => r.categoryName ?? '—' },
             ]} />
           )}
+          {(moreNext === undefined ? ops.data?.next : moreNext) && <div style={{ padding: 10 }}><Button variant="secondary" size="sm" loading={opsBusy} onClick={() => void loadMoreOps()}>Загрузить ещё</Button></div>}
         </Card>
       )}
       {sub === 'backfill' && (

@@ -34,11 +34,13 @@ function queueSummary(db: Database.Database, ctx: Ctx) {
   }
 }
 
-function healthSummary(db: Database.Database) {
+function healthSummary(db: Database.Database, ctx: Ctx) {
   try {
-    const failedDocs = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_docs WHERE status='FAILED'`).get() as { n: number }).n) || 0
-    const outboxPending = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING'`).get() as { n: number }).n) || 0
-    const stores = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_stores WHERE COALESCE(sync_enabled,0)=1`).get() as { n: number }).n) || 0
+    const dsc = storeClause(ctx, 'store_uuid')
+    const failedDocs = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_docs WHERE status='FAILED' ${dsc.sql}`).get(...dsc.args) as { n: number }).n) || 0
+    const osc = storeClause(ctx, 'store_uuid')
+    const outboxPending = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING' ${osc.sql}`).get(...osc.args) as { n: number }).n) || 0
+    const stores = Number((db.prepare(`SELECT COUNT(*) AS n FROM evotor_stores WHERE COALESCE(sync_enabled,0)=1 ${dsc.sql}`).get(...dsc.args) as { n: number }).n) || 0
     return { failedDocs, outboxPending, stores }
   } catch {
     return { failedDocs: 0, outboxPending: 0, stores: 0 }
@@ -60,7 +62,7 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
   const cash = cashLive(db, ctx)
   const lastOps = cashOps(db, ctx, { limit: 10 }).rows
   const cashAlerts = cash.alerts
-  const allAlerts = [...buildAlerts(db, ctx).rows, ...cashAlerts]
+  const allAlerts = [...buildAlerts(db, ctx).rows, ...cashAlerts].filter((a, i, arr) => !(a.code === 'returns_high' && arr.some((x) => x.code === 'refund_share')))
   const storeName = ctx.stores.length === 1
     ? (() => {
         try {
@@ -97,7 +99,7 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
     cash,
     stock: stockSummary(db, ctx),
     queue: queueSummary(db, ctx),
-    health: healthSummary(db),
+    health: healthSummary(db, ctx),
     guests: {
       receiptsWithCard: cust.totals.receiptsWithCard,
       receipts: cust.totals.receipts,

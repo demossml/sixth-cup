@@ -74,10 +74,16 @@ function cashTotals(db: Database.Database, ctx: CashRangeCtx, range?: { fromDay:
   const cashOutcome = Math.abs(Number(outcome.total) || 0)
   const payoutsRows = safeAll<{ category_id: number | null; category_name: string | null; n: number; amount: number }>(
     db,
-    `SELECT category_id, category_name, COUNT(*) n, COALESCE(SUM(-total_kop),0) amount
-       FROM cash_operations WHERE type='CASH_OUTCOME' AND local_day>=? AND local_day<=? ${storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').sql}
-      GROUP BY category_id, category_name ORDER BY amount DESC`,
-    from, to, ...storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').args,
+    `SELECT COALESCE(m.category_id, c.category_id) AS category_id,
+            COALESCE(m.category_name, c.category_name) AS category_name,
+            COUNT(*) n, COALESCE(SUM(-c.total_kop),0) amount
+       FROM cash_operations c
+       LEFT JOIN cash_manual_notes m ON m.id=(
+         SELECT id FROM cash_manual_notes WHERE store_uuid=c.store_uuid AND doc_id=c.doc_id ORDER BY id DESC LIMIT 1
+       )
+      WHERE c.type='CASH_OUTCOME' AND c.local_day>=? AND c.local_day<=? ${storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').sql}
+      GROUP BY 1, 2 ORDER BY amount DESC`,
+    from, to, ...storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').args,
   )
   return {
     sales: { cashKop: cashSales, cardKop: cardSales, otherKop: otherSales, unknownKop: unknownSales, totalKop: Number(sell.total) || 0, count: Number(sell.n) || 0 },
@@ -240,13 +246,6 @@ export function cashShifts(db: Database.Database, ctx: CashRangeCtx) {
 }
 
 export function cashLive(db: Database.Database, ctx: CashRangeCtx) {
-  const sc = storeClause({ stores: ctx.stores } as Ctx, 'store_uuid')
-  const shifts = safeAll<ShiftRow>(
-    db,
-    `SELECT * FROM cash_shifts WHERE 1=1 ${sc.sql} ORDER BY COALESCE(opened_at, closed_at, updated_at) DESC LIMIT 20`,
-    ...sc.args,
-  )
-  const active = shifts.find((s) => s.status === 'OPEN' || (s.opened_at != null && s.closed_at == null)) ?? null
   const summary = cashSummary(db, ctx)
   const payouts = safeAll<Record<string, unknown>>(
     db,
@@ -260,26 +259,24 @@ export function cashLive(db: Database.Database, ctx: CashRangeCtx) {
       ORDER BY occurred_at DESC LIMIT 10`,
     ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').args,
   ).map(mapOpRow)
-  const activeFull = active ? cashShifts(db, ctx).rows.find((r) => r.sessionId === active.session_id) : null
-  const shiftInfo = active
-    ? {
-        storeUuid: active.store_uuid, storeName: storeName(db, active.store_uuid), sessionId: active.session_id,
-        sessionNumber: active.session_number, deviceUuid: active.device_uuid, openedAt: active.opened_at,
-        openedByName: active.opened_by_name, openedByCode: active.opened_by_code,
-        closedAt: active.closed_at, closedByName: active.closed_by_name, status: active.status,
-        durationMin: active.opened_at ? Math.max(0, Math.round((ctx.now - active.opened_at) / 60_000)) : null,
-        revenueKop: activeFull?.revenueKop ?? null, cashCloseKop: activeFull?.cashCloseKop ?? null,
-        openingFloatKop: activeFull?.openingFloatKop ?? null,
-        expectedCashKop: activeFull?.expectedCashKop ?? null, discrepancyKop: activeFull?.discrepancyKop ?? null,
-      }
-    : null
-  return { shift: shiftInfo, ...summary, payouts, lastOps, alerts: cashAlerts(db, ctx) }
+  const toInfo = (r: ReturnType<typeof cashShifts>['rows'][number]) => ({
+    storeUuid: r.storeUuid, storeName: r.storeName, sessionId: r.sessionId, sessionNumber: r.sessionNumber,
+    deviceUuid: r.deviceUuid, openedAt: r.openedAt, openedByName: r.openedByName, openedByCode: r.openedByCode,
+    closedAt: r.closedAt, closedByName: r.closedByName, status: r.status,
+    durationMin: r.openedAt ? Math.max(0, Math.round((ctx.now - r.openedAt) / 60_000)) : null,
+    revenueKop: r.revenueKop, cashCloseKop: r.cashCloseKop, openingFloatKop: r.openingFloatKop,
+    expectedCashKop: r.expectedCashKop, discrepancyKop: r.discrepancyKop,
+  })
+  const openShifts = cashShifts(db, ctx).rows
+    .filter((r) => r.status === 'OPEN' || (r.openedAt != null && r.closedAt == null))
+    .map(toInfo)
+  return { shift: openShifts[0] ?? null, openShifts, ...summary, payouts, lastOps, alerts: cashAlerts(db, ctx) }
 }
 
 export function cashOps(
   db: Database.Database,
   ctx: CashRangeCtx,
-  q: { type?: string; employeeUuid?: string; sessionId?: string; limit?: number; cursor?: string; storeUuid?: string } = {},
+  q: { type?: string; employeeUuid?: string; sessionId?: string; limit?: number; cursor?: string; storeUuid?: string; categoryId?: number; receiver?: string; export?: boolean } = {},
 ) {
   const sc = storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid')
   const where: string[] = ['c.local_day>=?', 'c.local_day<=?']
@@ -289,21 +286,25 @@ export function cashOps(
   if (q.employeeUuid) { where.push('c.employee_uuid=?'); args.push(q.employeeUuid) }
   if (q.sessionId) { where.push('c.session_id=?'); args.push(q.sessionId) }
   if (q.storeUuid) { where.push('c.store_uuid=?'); args.push(q.storeUuid) }
+  if (q.categoryId != null) { where.push('COALESCE(m.category_id, c.category_id)=?'); args.push(q.categoryId) }
+  if (q.receiver?.trim()) { where.push("LOWER(COALESCE(m.receiver, c.receiver, '')) LIKE ?"); args.push(`%${q.receiver.trim().toLowerCase()}%`) }
   if (q.cursor) {
-    const [t, id] = q.cursor.split('|')
-    if (t && id && Number.isFinite(Number(t))) {
-      where.push('(c.occurred_at < ? OR (c.occurred_at = ? AND c.doc_id < ?))')
-      args.push(Number(t), Number(t), id)
+    const parts = q.cursor.split('|')
+    const [t, docId, st] = parts.length >= 3 ? [parts[0], parts[2], parts[1]] : [parts[0], parts[1], '']
+    if (t && docId && Number.isFinite(Number(t))) {
+      where.push('(c.occurred_at < ? OR (c.occurred_at = ? AND (c.doc_id < ? OR (c.doc_id = ? AND c.store_uuid < ?))))')
+      args.push(Number(t), Number(t), docId, docId, st)
     }
   }
-  const limit = Math.min(200, Math.max(1, q.limit ?? 50))
+  const maxLimit = q.export ? 5000 : 200
+  const limit = Math.min(maxLimit, Math.max(1, q.limit ?? 50))
   const sql = `SELECT c.*, m.receiver AS manual_receiver, m.category_id AS manual_category_id,
                       m.category_name AS manual_category_name, m.comment AS manual_comment
                  FROM cash_operations c
                  LEFT JOIN cash_manual_notes m ON m.id=(
                    SELECT id FROM cash_manual_notes WHERE store_uuid=c.store_uuid AND doc_id=c.doc_id ORDER BY id DESC LIMIT 1
                  )
-                WHERE ${where.join(' AND ')} ORDER BY c.occurred_at DESC, c.doc_id DESC LIMIT ?`
+                WHERE ${where.join(' AND ')} ORDER BY c.occurred_at DESC, c.doc_id DESC, c.store_uuid DESC LIMIT ?`
   const rows = safeAll<Record<string, unknown>>(db, sql, ...args, limit + 1)
   const more = rows.length > limit
   const page = rows.slice(0, limit).map((r) => ({
@@ -334,20 +335,12 @@ export function cashOps(
     for (const r of page) (r as { payments?: unknown }).payments = byKey.get(`${r.storeUuid}|${r.docId}`) ?? []
   }
   const last = page[page.length - 1]
-  return { rows: page, next: more && last ? `${last.occurredAt}|${last.docId}` : null }
+  return { rows: page, next: more && last ? `${last.occurredAt}|${last.storeUuid}|${last.docId}` : null }
 }
 
-export function cashPayouts(db: Database.Database, ctx: CashRangeCtx, q: { categoryId?: number; receiver?: string; limit?: number } = {}) {
-  const res = cashOps(db, ctx, { type: 'CASH_OUTCOME', limit: q.limit ?? 100 })
-  const receiver = q.receiver?.trim().toLowerCase()
-  return {
-    ...res,
-    rows: res.rows.filter((r) => {
-      if (q.categoryId != null && r.categoryId !== q.categoryId) return false
-      if (receiver && !(r.receiver ?? '').toLowerCase().includes(receiver)) return false
-      return true
-    }).map((r) => ({ ...r, amountKop: Math.abs(r.totalKop) })),
-  }
+export function cashPayouts(db: Database.Database, ctx: CashRangeCtx, q: { categoryId?: number; receiver?: string; limit?: number; export?: boolean } = {}) {
+  const res = cashOps(db, ctx, { type: 'CASH_OUTCOME', limit: q.limit ?? 100, categoryId: q.categoryId, receiver: q.receiver, export: q.export })
+  return { ...res, rows: res.rows.map((r) => ({ ...r, amountKop: Math.abs(r.totalKop) })) }
 }
 
 export function cashReturns(db: Database.Database, ctx: CashRangeCtx, q: { limit?: number } = {}) {
@@ -369,16 +362,22 @@ export function cashAlerts(db: Database.Database, ctx: CashRangeCtx) {
   }
   const noReceiver = safeAll<Record<string, unknown>>(
     db,
-    `SELECT * FROM cash_operations WHERE type='CASH_OUTCOME' AND local_day>=? AND local_day<=? AND (receiver IS NULL OR TRIM(receiver)='') ${storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').sql} LIMIT 10`,
-    ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').args,
+    `SELECT c.* FROM cash_operations c
+       LEFT JOIN cash_manual_notes m ON m.id=(SELECT id FROM cash_manual_notes WHERE store_uuid=c.store_uuid AND doc_id=c.doc_id ORDER BY id DESC LIMIT 1)
+      WHERE c.type='CASH_OUTCOME' AND c.local_day>=? AND c.local_day<=?
+        AND (COALESCE(m.receiver, c.receiver) IS NULL OR TRIM(COALESCE(m.receiver, c.receiver))='') ${storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').sql} LIMIT 10`,
+    ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').args,
   )
   for (const r of noReceiver) {
     rows.push({ code: 'payout_no_receiver', level: 'warn', title: 'Выплата без получателя', detail: `Документ ${String(r.doc_id).slice(0, 8)}: сумма ${Math.abs(Number(r.total_kop) || 0) / 100} ₽, получатель не указан.`, storeUuid: String(r.store_uuid), docId: String(r.doc_id), tab: 'cash' })
   }
   const noCat = safeAll<Record<string, unknown>>(
     db,
-    `SELECT * FROM cash_operations WHERE type='CASH_OUTCOME' AND local_day>=? AND local_day<=? AND (category_id IS NULL AND (category_name IS NULL OR TRIM(category_name)='')) ${storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').sql} LIMIT 10`,
-    ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'store_uuid').args,
+    `SELECT c.* FROM cash_operations c
+       LEFT JOIN cash_manual_notes m ON m.id=(SELECT id FROM cash_manual_notes WHERE store_uuid=c.store_uuid AND doc_id=c.doc_id ORDER BY id DESC LIMIT 1)
+      WHERE c.type='CASH_OUTCOME' AND c.local_day>=? AND c.local_day<=?
+        AND (COALESCE(m.category_id, c.category_id) IS NULL AND COALESCE(NULLIF(TRIM(m.category_name), ''), NULLIF(TRIM(c.category_name), '')) IS NULL) ${storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').sql} LIMIT 10`,
+    ctx.range.fromDay, ctx.range.toDay, ...storeClause({ stores: ctx.stores } as Ctx, 'c.store_uuid').args,
   )
   for (const r of noCat) {
     rows.push({ code: 'payout_no_category', level: 'warn', title: 'Выплата без категории', detail: `Документ ${String(r.doc_id).slice(0, 8)}: категория не указана.`, storeUuid: String(r.store_uuid), docId: String(r.doc_id), tab: 'cash' })
@@ -393,7 +392,7 @@ export function cashAlerts(db: Database.Database, ctx: CashRangeCtx) {
     `SELECT cs.store_uuid, cs.session_id, cs.revenue_kop,
             COALESCE((SELECT SUM(sr.net_kop) FROM sales_receipts sr WHERE sr.store_uuid=cs.store_uuid AND sr.session_id=cs.session_id),0) AS sales
        FROM cash_shifts cs WHERE cs.revenue_kop IS NOT NULL AND cs.closed_at>=? AND cs.closed_at<? ${storeClause({ stores: ctx.stores } as Ctx, 'cs.store_uuid').sql}
-      WHERE ABS(cs.revenue_kop - COALESCE((SELECT SUM(sr.net_kop) FROM sales_receipts sr WHERE sr.store_uuid=cs.store_uuid AND sr.session_id=cs.session_id),0)) > 1 LIMIT 10`,
+        AND ABS(cs.revenue_kop - COALESCE((SELECT SUM(sr.net_kop) FROM sales_receipts sr WHERE sr.store_uuid=cs.store_uuid AND sr.session_id=cs.session_id),0)) > 1 LIMIT 10`,
     ctx.range.fromMs, ctx.range.toMs, ...storeClause({ stores: ctx.stores } as Ctx, 'cs.store_uuid').args,
   )
   for (const m of mismatches) {
