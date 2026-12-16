@@ -34,7 +34,9 @@ async function createCard(name: string, lineCostKop: number) {
     lines: [{ stockItemId: item, qtyBrutto: 1 }],
   })
   expect(r.status).toBe(200)
-  return r.json.card.id as number
+  const id = r.json.card.id as number
+  db.prepare(`UPDATE tech_cards SET status='active' WHERE id=?`).run(id)
+  return id
 }
 
 const sell = (

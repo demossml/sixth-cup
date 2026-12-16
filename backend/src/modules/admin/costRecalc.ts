@@ -113,7 +113,7 @@ export function recalculateProductCosts(
   for (const p of products) {
     let { newKop, missingPrices } = costFromNorms(database, costs, Number(p.id))
     if (newKop == null && missingPrices === 0) {
-      const resolved = resolveProductUnitCost(db, { productId: Number(p.id) })
+      const resolved = resolveProductUnitCost(database as never, { productId: Number(p.id) })
       if (resolved.unitCostKop != null) newKop = resolved.unitCostKop
     }
     if (newKop == null) {

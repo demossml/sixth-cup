@@ -56,6 +56,8 @@ describe('product cost resolver and manual cost in margin', () => {
     expect(put.status).toBe(200)
     expect(put.body.source).toBe('manual')
     expect(put.body.unitCostKop).toBe(3650)
+    expect((db.prepare(`SELECT cost_price_kopecks AS c FROM products WHERE id=?`).get(manualId) as any)?.c).toBe(3650)
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM product_cost_audit WHERE product_id=?`).get(manualId) as any)?.n).toBe(1)
 
     r = await admin('GET', '/analytics/v2/margin?preset=7d')
     expect(r.status).toBe(200)

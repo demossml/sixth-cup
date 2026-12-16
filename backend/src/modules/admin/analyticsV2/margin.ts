@@ -1,21 +1,42 @@
 /**
  * Маржа по позициям: выручка из sales_lines × себестоимость из единого resolver.
  * Приоритет: техкарта -> накладные/склад -> ручная цена товара -> missing.
+ * Себестоимость считается на дату продажи (local_day), а не на конец периода.
  */
 import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
 import { resolveProductUnitCost, type ProductCostSource } from '../productCost'
 
-type RawRow = {
+type DayRow = {
   key: string
   name: string
   category: string
+  day: string | null
   qty: number
   revenue: number
   productId: number | null
 }
 
-type Row = RawRow & {
+type Agg = {
+  key: string
+  name: string
+  category: string
+  productId: number | null
+  qty: number
+  revenue: number
+  cogs: number
+  missing: boolean
+  sources: Set<ProductCostSource>
+  details?: Record<string, unknown>
+}
+
+type Row = {
+  key: string
+  productId: number | null
+  name: string
+  category: string
+  qty: number
+  revenue: number
   unitCost: number | null
   avgSalePrice: number
   cost: number | null
@@ -28,6 +49,13 @@ type Row = RawRow & {
   missing: boolean
 }
 
+function dayEndMs(day: string | null, fallback: number, now: number): number {
+  if (!day) return Math.min(now, fallback)
+  const t = Date.parse(`${day}T23:59:59.999Z`)
+  if (!Number.isFinite(t)) return Math.min(now, fallback)
+  return Math.min(now, Math.max(t, 0))
+}
+
 export function margin(db: Database.Database, ctx: Ctx) {
   const sc = storeClause(ctx, 'sl.store_uuid')
   const raw = db
@@ -35,6 +63,7 @@ export function margin(db: Database.Database, ctx: Ctx) {
       `SELECT COALESCE(CAST(sl.product_id AS TEXT), sl.evotor_product_uuid, sl.name_snapshot) key,
               COALESCE(MAX(p.name), MAX(sl.name_snapshot), '—') name,
               COALESCE(MAX(c.name), 'Без группы') category,
+              COALESCE(sl.local_day, date(sl.closed_at/1000, 'unixepoch')) day,
               SUM(sl.qty) qty, SUM(sl.sum_kopecks) revenue,
               COALESCE(MAX(sl.product_id),
                 MAX(COALESCE(
@@ -47,15 +76,17 @@ export function margin(db: Database.Database, ctx: Ctx) {
          LEFT JOIN products p ON p.id=sl.product_id
          LEFT JOIN categories c ON c.id=p.category_id
         WHERE sl.closed_at>=? AND sl.closed_at<? ${sc.sql}
-        GROUP BY key
+        GROUP BY key, day
         HAVING SUM(sl.qty) <> 0
-        ORDER BY revenue DESC`,
+        ORDER BY key, day`,
     )
-    .all(ctx.range.fromMs, ctx.range.toMs, ...sc.args) as RawRow[]
+    .all(ctx.range.fromMs, ctx.range.toMs, ...sc.args) as DayRow[]
 
   const storeUuid = ctx.stores.length === 1 ? ctx.stores[0] : ''
-  const at = Math.min(Date.now(), ctx.range.toMs)
-  const resolved = raw.map((r) => {
+  const now = Date.now()
+  const resolveCache = new Map<string, { pid: number | null; unit: number | null; source: ProductCostSource; details?: Record<string, unknown> }>()
+
+  const resolveFor = (r: DayRow) => {
     let pid = r.productId ?? (/^\d+$/.test(r.key) ? Number(r.key) : null)
     if (pid == null) {
       const byProduct = db.prepare(`SELECT id FROM products WHERE lower(trim(name))=lower(trim(?)) LIMIT 1`).get(r.name) as { id: number } | undefined
@@ -63,30 +94,69 @@ export function margin(db: Database.Database, ctx: Ctx) {
     }
     if (pid == null) {
       const byCard = db
-        .prepare(`SELECT product_id AS id FROM tech_cards WHERE lower(trim(name))=lower(trim(?)) AND product_id IS NOT NULL AND status<>'archived' LIMIT 1`)
+        .prepare(`SELECT product_id AS id FROM tech_cards WHERE lower(trim(name))=lower(trim(?)) AND product_id IS NOT NULL AND status='active' LIMIT 1`)
         .get(r.name) as { id: number | null } | undefined
       if (byCard?.id != null) pid = byCard.id
     }
-    const res = pid == null ? { unitCostKop: null, source: 'missing' as ProductCostSource } : resolveProductUnitCost(db, { productId: pid, storeUuid, at })
-    return { r, pid, res }
-  })
+    const at = dayEndMs(r.day, ctx.range.toMs, now)
+    const cacheKey = `${pid ?? 'none'}|${storeUuid}|${at}`
+    const cached = resolveCache.get(cacheKey)
+    if (cached) return cached
+    const res = pid == null
+      ? { unitCostKop: null, source: 'missing' as ProductCostSource }
+      : resolveProductUnitCost(db, { productId: pid, storeUuid, at })
+    const out = { unit: res.unitCostKop, source: res.source, details: res.details }
+    resolveCache.set(cacheKey, { pid, ...out })
+    return { pid, ...out }
+  }
 
-  const base = resolved.map(({ r, pid, res }) => {
-    const unit = res.unitCostKop
-    const cogs = unit == null ? null : Math.round(unit * r.qty)
+  const byKey = new Map<string, Agg>()
+  for (const r of raw) {
+    const res = resolveFor(r)
+    let agg = byKey.get(r.key)
+    if (!agg) {
+      agg = {
+        key: r.key, name: r.name, category: r.category, productId: res.pid,
+        qty: 0, revenue: 0, cogs: 0, missing: false, sources: new Set(),
+      }
+      byKey.set(r.key, agg)
+    }
+    agg.qty += Number(r.qty) || 0
+    agg.revenue += Number(r.revenue) || 0
+    agg.sources.add(res.source)
+    if (res.unit == null) {
+      agg.missing = true
+    } else {
+      agg.cogs += Math.round(res.unit * Number(r.qty))
+      if (!agg.details && res.details) agg.details = res.details
+    }
+  }
+
+  const base = [...byKey.values()].map((a) => {
+    const missing = a.missing
+    const cogs = missing ? null : a.cogs
+    const source: ProductCostSource = missing
+      ? 'missing'
+      : a.sources.size > 1
+        ? 'mixed'
+        : ([...a.sources][0] ?? 'missing')
     return {
-      ...r,
-      productId: pid,
-      unitCost: unit,
-      avgSalePrice: r.qty ? Math.round(r.revenue / r.qty) : 0,
+      key: a.key,
+      productId: a.productId,
+      name: a.name,
+      category: a.category,
+      qty: a.qty,
+      revenue: a.revenue,
+      unitCost: missing || a.qty === 0 ? null : Math.round(a.cogs / a.qty),
+      avgSalePrice: a.qty ? Math.round(a.revenue / a.qty) : 0,
       cost: cogs,
-      profit: cogs == null ? null : r.revenue - cogs,
-      marginPct: cogs == null || r.revenue === 0 ? null : Math.round(((r.revenue - cogs) / r.revenue) * 1000) / 10,
-      markupPct: cogs == null || cogs === 0 ? null : Math.round(((r.revenue - cogs) / cogs) * 1000) / 10,
-      costSource: res.source,
-      costDetails: res.details,
-      missing: cogs == null,
-    } satisfies Omit<Row, 'share'>
+      profit: cogs == null ? null : a.revenue - cogs,
+      marginPct: cogs == null || a.revenue === 0 ? null : Math.round(((a.revenue - cogs) / a.revenue) * 1000) / 10,
+      markupPct: cogs == null || cogs === 0 ? null : Math.round(((a.revenue - cogs) / cogs) * 1000) / 10,
+      costSource: source,
+      costDetails: a.details,
+      missing,
+    }
   })
 
   const totalRevenue = base.reduce((s, r) => s + r.revenue, 0)
@@ -94,6 +164,7 @@ export function margin(db: Database.Database, ctx: Ctx) {
   const unpricedRevenue = totalRevenue - pricedRevenue
   const totalCost = base.reduce((s, r) => s + (r.cost ?? 0), 0)
   const grossProfit = pricedRevenue - totalCost
+  const complete = base.every((r) => !r.missing)
   const list: Row[] = base.map((r) => ({
     ...r,
     share: totalRevenue > 0 ? Math.round((r.revenue / totalRevenue) * 1000) / 10 : 0,
@@ -108,9 +179,10 @@ export function margin(db: Database.Database, ctx: Ctx) {
       unpricedRevenue,
       cost: totalCost,
       grossProfit,
-      marginPct: pricedRevenue > 0 ? Math.round((grossProfit / pricedRevenue) * 1000) / 10 : null,
+      marginPct: complete ? (pricedRevenue > 0 ? Math.round((grossProfit / pricedRevenue) * 1000) / 10 : null) : null,
+      knownMarginPct: pricedRevenue > 0 ? Math.round((grossProfit / pricedRevenue) * 1000) / 10 : null,
       costCoveragePct: totalRevenue > 0 ? Math.round((pricedRevenue / totalRevenue) * 1000) / 10 : null,
-      complete: unknown.length === 0,
+      complete,
       rows: list.length,
       rowsWithoutCost: unknown.length,
     },

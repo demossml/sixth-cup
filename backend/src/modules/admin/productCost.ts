@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { productTechCardCostKop } from './costTechCards'
 import { itemCostKop } from './itemCost'
 
-export type ProductCostSource = 'tech_card' | 'invoice' | 'manual' | 'missing'
+export type ProductCostSource = 'tech_card' | 'invoice' | 'manual' | 'missing' | 'mixed'
 
 export type ResolvedProductCost = {
   unitCostKop: number | null
@@ -39,13 +39,29 @@ function linkedStockItem(db: Database.Database, productId: number, storeUuid: st
   }
 }
 
-function exactNamedStockItem(db: Database.Database, productId: number): { id: number; qty: number } | null {
+function exactNamedStockItem(
+  db: Database.Database,
+  productId: number,
+  storeUuid: string,
+  at: number,
+): { id: number; qty: number } | null {
   const name = productName(db, productId)
   if (!name) return null
   try {
+    const storeCond = storeUuid ? `AND (i.store_uuid=? OR i.store_uuid IS NULL OR i.store_uuid='')` : ''
+    const args: unknown[] = [name, at]
+    if (storeUuid) args.push(storeUuid)
     const rows = db
-      .prepare(`SELECT id FROM stock_items WHERE active=1 AND lower(trim(name))=lower(trim(?)) LIMIT 2`)
-      .all(name) as { id: number }[]
+      .prepare(
+        `SELECT si.id FROM stock_items si
+          WHERE si.active=1 AND lower(trim(si.name))=lower(trim(?))
+            AND EXISTS (
+              SELECT 1 FROM purchase_invoice_lines l JOIN purchase_invoices i ON i.id=l.invoice_id
+               WHERE l.stock_item_id=si.id AND i.status='posted' AND i.posted_at<=? ${storeCond}
+            )
+          LIMIT 2`,
+      )
+      .all(...args) as { id: number }[]
     if (rows.length !== 1) return null
     return { id: rows[0].id, qty: 1 }
   } catch {
@@ -81,7 +97,7 @@ export function resolveProductUnitCost(
   const at = Number(input.at ?? Date.now())
   const storeUuid = input.storeUuid ?? ''
 
-  const card = productTechCardCostKop(input.productId, at)
+  const card = productTechCardCostKop(input.productId, at, storeUuid)
   if (card) {
     return {
       unitCostKop: card.unitCostKop,
@@ -90,7 +106,7 @@ export function resolveProductUnitCost(
     }
   }
 
-  const link = linkedStockItem(db, input.productId, storeUuid) ?? exactNamedStockItem(db, input.productId)
+  const link = linkedStockItem(db, input.productId, storeUuid) ?? exactNamedStockItem(db, input.productId, storeUuid, at)
   if (link) {
     const cost = itemCostKop(db, link.id, { at, storeUuid })
     if (cost.costKop != null) {
@@ -118,21 +134,34 @@ export function saveProductManualCost(
   if (!Number.isFinite(costKop) || costKop < 0) throw new Error('invalid_cost')
   const storeUuid = input.storeUuid ?? ''
   const now = Date.now()
-  db.prepare(
-    `INSERT INTO product_cost_overrides(product_id, store_uuid, cost_kop, reason, updated_by, updated_at)
-     VALUES(?,?,?,?,?,?)
-     ON CONFLICT(product_id, store_uuid) DO UPDATE SET
-       cost_kop=excluded.cost_kop, reason=excluded.reason, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
-  ).run(input.productId, storeUuid, costKop, input.reason?.trim() || null, input.by, now)
+  const oldRow = db.prepare(`SELECT cost_kop AS costKop FROM product_cost_overrides WHERE product_id=? AND store_uuid=?`).get(input.productId, storeUuid) as { costKop: number } | undefined
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO product_cost_overrides(product_id, store_uuid, cost_kop, reason, updated_by, updated_at)
+       VALUES(?,?,?,?,?,?)
+       ON CONFLICT(product_id, store_uuid) DO UPDATE SET
+         cost_kop=excluded.cost_kop, reason=excluded.reason, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+    ).run(input.productId, storeUuid, costKop, input.reason?.trim() || null, input.by, now)
+    db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(costKop, now, input.productId)
+    db.prepare(`INSERT INTO product_cost_audit(product_id, store_uuid, action, old_cost_kop, new_cost_kop, reason, actor, created_at) VALUES(?,?,?,?,?,?,?,?)`).run(
+      input.productId, storeUuid, 'set', oldRow?.costKop ?? null, costKop, input.reason?.trim() || null, input.by, now,
+    )
+  })()
   return resolveProductUnitCost(db, { productId: input.productId, storeUuid, at: now })
 }
 
 export function deleteProductManualCost(
   db: Database.Database,
-  input: { productId: number; storeUuid?: string },
+  input: { productId: number; storeUuid?: string; by?: string },
 ): boolean {
-  const res = db
-    .prepare(`DELETE FROM product_cost_overrides WHERE product_id=? AND store_uuid=?`)
-    .run(input.productId, input.storeUuid ?? '')
+  const storeUuid = input.storeUuid ?? ''
+  const oldRow = db.prepare(`SELECT cost_kop AS costKop FROM product_cost_overrides WHERE product_id=? AND store_uuid=?`).get(input.productId, storeUuid) as { costKop: number } | undefined
+  const res = db.prepare(`DELETE FROM product_cost_overrides WHERE product_id=? AND store_uuid=?`).run(input.productId, storeUuid)
+  if (res.changes > 0) {
+    const now = Date.now()
+    db.prepare(`INSERT INTO product_cost_audit(product_id, store_uuid, action, old_cost_kop, new_cost_kop, reason, actor, created_at) VALUES(?,?,?,?,?,?,?,?)`).run(
+      input.productId, storeUuid, 'delete', oldRow?.costKop ?? null, null, null, input.by ?? 'admin', now,
+    )
+  }
   return res.changes > 0
 }

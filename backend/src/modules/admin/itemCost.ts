@@ -17,11 +17,11 @@ import type { PricePoint, PurchasePoint, UnitCost } from './costCalc'
 const DAY_MS = 24 * 3600_000
 
 /** Дата последней ПОЛНОЙ проведённой инвентаризации (тот же критерий, что в costTechCards). */
-export function lastFullInventoryAt(db: Database.Database): number | null {
+export function lastFullInventoryAt(db: Database.Database, storeUuid = ''): number | null {
   try {
     const row = db
-      .prepare(`SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full'`)
-      .get() as { at: number | null } | undefined
+      .prepare(`SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full' ${storeUuid ? `AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')` : ''}`)
+      .get(...(storeUuid ? [storeUuid] : [])) as { at: number | null } | undefined
     return row?.at ?? null
   } catch {
     return null
@@ -39,7 +39,7 @@ export function itemCostKop(
 ): UnitCost {
   const at = Number(opts.at ?? Date.now())
   const windowDays = Number(opts.windowDays ?? 90)
-  const since = priceWindowStart(at, lastFullInventoryAt(db), windowDays)
+  const since = priceWindowStart(at, lastFullInventoryAt(db, opts.storeUuid ?? ''), windowDays)
 
   let purchases: PurchasePoint[] = []
   try {

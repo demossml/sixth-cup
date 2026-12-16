@@ -197,12 +197,12 @@ function itemById(id: number): ItemRow | undefined {
     .get(id) as ItemRow | undefined
 }
 
-export function lastInventoryAt(): number | null {
+export function lastInventoryAt(storeUuid = ''): number | null {
   const row = db
     .prepare(
-      `SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full'`,
+      `SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full' ${storeUuid ? `AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')` : ''}`,
     )
-    .get() as { at: number | null } | undefined
+    .get(...(storeUuid ? [storeUuid] : [])) as { at: number | null } | undefined
   return row?.at ?? null
 }
 
@@ -226,17 +226,18 @@ function productOf(id: number | null | undefined): { id: number; name: string; p
  * Средневзвешенная цена всех активных позиций: одно окно на весь справочник.
  * Возвращает карту «позиция → копейки за её базовую единицу».
  */
-export function unitCostMap(at = now(), windowDays = 90): Map<number, { costKop: number | null; source: string }> {
-  const since = priceWindowStart(at, lastInventoryAt(), windowDays)
+export function unitCostMap(at = now(), windowDays = 90, storeUuid = ''): Map<number, { costKop: number | null; source: string }> {
+  const since = priceWindowStart(at, lastInventoryAt(storeUuid), windowDays)
 
   const purchases = db
     .prepare(
       `SELECT l.stock_item_id AS itemId, i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
          FROM purchase_invoice_lines l
          JOIN purchase_invoices i ON i.id = l.invoice_id
-        WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ?`,
+        WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ?
+          ${storeUuid ? `AND (i.store_uuid=? OR i.store_uuid IS NULL OR i.store_uuid='')` : ''}`,
     )
-    .all(since, at) as { itemId: number; at: number; qty: number; unitCostKop: number }[]
+    .all(since, at, ...(storeUuid ? [storeUuid] : [])) as { itemId: number; at: number; qty: number; unitCostKop: number }[]
 
   const history = db
     .prepare(`SELECT stock_item_id AS itemId, at, cost_kop AS costKop, source FROM stock_item_cost_history`)
@@ -377,14 +378,15 @@ function totalCostOf(
   costs: Map<number, { costKop: number | null; source: string }>,
   memo: Map<number, number | null>,
   seen: Set<number>,
+  at = now(),
 ): number | null {
   if (memo.has(cardId)) return memo.get(cardId)!
   if (seen.has(cardId)) return null // цикл: цены нет, отдельная проверка цикла покажет ошибку
   const card = cardRow(cardId)
   if (!card) return null
   seen.add(cardId)
-  const version = activeVersion(cardId)
-  const total = version ? computeTotals(linesOf(version.id), costs, memo, seen) : { costKop: null }
+  const version = activeVersion(cardId, at)
+  const total = version ? computeTotals(linesOf(version.id), costs, memo, seen, at) : { costKop: null }
   seen.delete(cardId)
   memo.set(cardId, total.costKop)
   return total.costKop
@@ -395,6 +397,7 @@ function computeTotals(
   costs: Map<number, { costKop: number | null; source: string }>,
   memo: Map<number, number | null>,
   seen: Set<number>,
+  at = now(),
 ): { costKop: number | null; optionalKop: number | null; missing: boolean; inputs: LineInput[] } {
   const inputs: LineInput[] = lines.map((l) => {
     if (l.childCardId) {
@@ -409,7 +412,7 @@ function computeTotals(
         child: child
           ? {
               // Стоимость ВСЕЙ карты-заготовки: строка «150 мл» возьмёт долю 150/900.
-              costKop: totalCostOf(l.childCardId, costs, memo, seen),
+              costKop: totalCostOf(l.childCardId, costs, memo, seen, at),
               outputQty: child.outputQty,
               outputUnit: child.outputUnit,
               portionMode: child.portionMode,
@@ -2714,17 +2717,18 @@ function cardCostKop(cardId: number, costs: Map<number, { costKop: number | null
 export function productTechCardCostKop(
   productId: number,
   at = now(),
+  storeUuid = '',
 ): { unitCostKop: number; cardId: number; versionId: number } | null {
   const cards = db
-    .prepare(`SELECT id FROM tech_cards WHERE product_id=? AND status<>'archived' ORDER BY id`)
+    .prepare(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' ORDER BY id`)
     .all(productId) as { id: number }[]
   if (!cards.length) return null
-  const costs = unitCostMap(at)
+  const costs = unitCostMap(at, 90, storeUuid)
   for (const row of cards) {
     const card = cardRow(row.id)
     const version = activeVersion(row.id, at)
     if (!card || !version) continue
-    const totals = computeTotals(linesOf(version.id), costs, new Map(), new Set([row.id]))
+    const totals = computeTotals(linesOf(version.id), costs, new Map(), new Set([row.id]), at)
     const unit = costPerUnitKop(totals.costKop, card.outputQty)
     if (unit == null || unit < 0) continue
     return { unitCostKop: Math.round(unit), cardId: row.id, versionId: version.id }
@@ -3043,6 +3047,6 @@ adminCostTechCards
     requireWrite(c)
     const productId = Number(c.req.param('productId'))
     if (!Number.isInteger(productId) || productId <= 0) throw bad('invalid productId', 400)
-    const removed = deleteProductManualCost(db, { productId, storeUuid: c.req.query('storeUuid') ?? '' })
+    const removed = deleteProductManualCost(db, { productId, storeUuid: c.req.query('storeUuid') ?? '', by: roleOf(c) })
     return c.json({ ok: true, removed })
   })

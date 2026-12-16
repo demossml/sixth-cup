@@ -54,14 +54,14 @@ export type MarginRow = {
   key: string; productId?: number | null; name: string; category: string; qty: number; revenue: number
   unitCost?: number | null; avgSalePrice?: number
   cost: number | null; profit: number | null; marginPct: number | null; markupPct: number | null; share: number
-  costSource?: 'tech_card' | 'invoice' | 'manual' | 'missing'
+  costSource?: 'tech_card' | 'invoice' | 'manual' | 'missing' | 'mixed'
   missing?: boolean
 }
 export type MarginResp = {
   meta: Meta
   totals: {
     revenue: number; pricedRevenue: number; unpricedRevenue?: number; cost: number; grossProfit: number
-    marginPct: number | null; costCoveragePct: number | null; complete?: boolean; rows: number; rowsWithoutCost: number
+    marginPct: number | null; knownMarginPct?: number | null; costCoveragePct: number | null; complete?: boolean; rows: number; rowsWithoutCost: number
   }
   rows: MarginRow[]
   rowsWithoutCost: MarginRow[]

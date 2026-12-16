@@ -357,7 +357,7 @@ function MarginTab({ q }: { q: string }) {
   if (!m.data) return <Spinner />
   const { totals } = m.data
   const complete = totals.complete !== false
-  const sourceLabel = (s?: string) => s === 'tech_card' ? 'техкарта' : s === 'invoice' ? 'накладная' : s === 'manual' ? 'ручная' : 'нет данных'
+  const sourceLabel = (s?: string) => s === 'tech_card' ? 'техкарта' : s === 'invoice' ? 'накладная' : s === 'manual' ? 'ручная' : s === 'mixed' ? 'смешанная' : 'нет данных'
   return (
     <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
       <div className="an2-kpi">
@@ -425,7 +425,7 @@ function MarginTab({ q }: { q: string }) {
           { key: 'profit', header: 'Валовая маржа, ₽', align: 'right', render: (r) => (r.profit == null ? '—' : fmtKop(r.profit)) },
           { key: 'margin', header: 'Маржа', align: 'right', render: (r) => fmtPct(r.marginPct) },
           { key: 'src', header: 'Источник', render: (r) => sourceLabel(r.costSource) },
-          { key: 'act', header: '', render: (r) => r.productId != null ? <Button size="sm" variant="secondary" onClick={() => setEdit({ productId: r.productId!, name: r.name, value: r.unitCost != null ? String(r.unitCost / 100) : '' })}>{r.missing ? 'Указать' : 'Изменить'}</Button> : <span style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>нет привязки</span> },
+          { key: 'act', header: '', render: (r) => r.productId == null ? <span style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>нет привязки</span> : (r.missing || r.costSource === 'manual') ? <Button size="sm" variant="secondary" onClick={() => setEdit({ productId: r.productId!, name: r.name, value: r.unitCost != null ? String(r.unitCost / 100) : '' })}>{r.missing ? 'Указать' : 'Изменить'}</Button> : null },
         ]}
       />
       {allRows.length === 0 && <Card><div className="muted">За выбранный период продаж нет.</div></Card>}
