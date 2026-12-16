@@ -16,6 +16,7 @@ export function startTurn(db: Database.Database, input: { threadId: number | nul
 export function finishTurn(db: Database.Database, id: number, input: { status?: string; error?: string | null; inputTokens?: number | null; outputTokens?: number | null; cacheHitTokens?: number | null; cacheMissTokens?: number | null; userId?: string | null; storeUuid?: string | null } = {}): void {
   try {
     db.prepare(`UPDATE ai_turns SET status=?, error_text=?, input_tokens=?, output_tokens=?, cache_hit_tokens=?, cache_miss_tokens=?, finished_at=? WHERE id=?`).run(input.status ?? 'ok', input.error ?? null, input.inputTokens ?? null, input.outputTokens ?? null, input.cacheHitTokens ?? null, input.cacheMissTokens ?? null, Date.now(), id)
+    langfuseSend('trace-create', { id: String(id), name: 'grisha.turn', timestamp: new Date().toISOString(), metadata: { status: input.status ?? 'ok', inputTokens: input.inputTokens ?? 0, outputTokens: input.outputTokens ?? 0 } })
     const day = new Date().toISOString().slice(0, 10)
     if (input.userId != null) {
       const cost = 0
@@ -32,4 +33,20 @@ export function recordToolRun(db: Database.Database, input: { turnId: number | n
     db.prepare(`INSERT INTO ai_tool_runs(turn_id, tool_name, mode, args_json, result_json, ok, error_text, duration_ms, created_at, correlation_id, user_id, token_id, store_uuid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(input.turnId, input.toolName, input.mode, clip(input.args), clip(input.result), input.ok ? 1 : 0, input.error ? redactSecrets(input.error) : null, input.durationMs, Date.now(), input.correlationId ?? null, input.user ?? null, input.tokenId ?? null, input.storeUuid ?? null)
   } catch { /* ignore */ }
+  langfuseSend('span-create', { id: `${input.correlationId ?? 'mcp'}-${Date.now()}`, traceId: input.correlationId ?? 'mcp', name: `tool.${input.toolName}`, startTime: new Date(Date.now() - input.durationMs).toISOString(), endTime: new Date().toISOString(), metadata: { ok: input.ok, durationMs: input.durationMs } })
+}
+
+function langfuseEnabled(): boolean {
+  return !!(process.env.LANGFUSE_HOST && process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY)
+}
+function langfuseSend(type: string, body: Record<string, unknown>): void {
+  if (!langfuseEnabled()) return
+  try {
+    const host = String(process.env.LANGFUSE_HOST).replace(/\/$/, '')
+    const auth = Buffer.from(`${process.env.LANGFUSE_PUBLIC_KEY}:${process.env.LANGFUSE_SECRET_KEY}`).toString('base64')
+    const event = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, type, timestamp: new Date().toISOString(), body }
+    void fetch(`${host}/api/public/ingestion`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` }, body: JSON.stringify({ batch: [event] }),
+    }).catch(() => undefined)
+  } catch { /* observability exporter must never break request */ }
 }

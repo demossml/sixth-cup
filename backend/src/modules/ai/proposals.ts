@@ -34,7 +34,7 @@ export function listAiProposals(db: Database.Database, status?: string | null) {
   const rows = db.prepare(`SELECT id, kind, store_uuid AS storeUuid, title, summary, reason, payload_json AS payloadJson, status, created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt, decided_by AS decidedBy, decided_at AS decidedAt, applied_at AS appliedAt, error_text AS errorText FROM ai_proposals ${status ? 'WHERE status=?' : ''} ORDER BY id DESC LIMIT 100`).all(...(status ? [status] : [])) as Array<Record<string, unknown>>
   return rows.map((r) => ({ ...r, payload: JSON.parse(String(r.payloadJson || '{}')) }))
 }
-function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, actor: string): { invoiceId: number } {
+function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, actor: string): { invoiceId: number; undo?: unknown } {
   if (!p || typeof p.supplierId !== 'number') throw bad('supplierId required', 400)
   const supplier = db.prepare(`SELECT id FROM suppliers WHERE id=?`).get(p.supplierId)
   if (!supplier) throw bad('supplier not found', 404)
@@ -55,7 +55,7 @@ function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, acto
     for (const l of p.lines) ins.run(invoiceId, l.stockItemId, l.qty, l.unitCostKop, l.expiresAt ?? null, l.lotCode ?? null)
     return invoiceId
   })()
-  return { invoiceId: inv }
+  return { invoiceId: inv, undo: { kind: 'delete_purchase_invoice', invoiceId: inv } }
 }
 function applyMemoryNote(db: Database.Database, p: { content: string; kind?: string; storeUuid?: string | null }, _actor: string): { memoryId: number } {
   if (!p || typeof p.content !== 'string' || !p.content.trim()) throw bad('content required', 400)
@@ -118,14 +118,27 @@ export function undoAiProposal(db: Database.Database, id: number, by: string): {
   if (row.status !== 'approved' || !row.undo_json) throw bad('proposal cannot be undone', 409)
   let undo: any
   try { undo = JSON.parse(row.undo_json) } catch { throw bad('invalid undo payload', 400) }
-  if (undo?.kind !== 'product_restore' || !Number.isInteger(undo.productId) || !undo.before) throw bad('undo kind not supported', 400)
-  const b = undo.before
   const now = Date.now()
-  db.transaction(() => {
-    db.prepare(`UPDATE products SET name=?, price=?, available=?, category_id=?, updated_at=? WHERE id=?`).run(String(b.name), Number(b.price), b.available ? 1 : 0, b.categoryId == null ? null : Number(b.categoryId), now, Number(undo.productId))
-    db.prepare(`UPDATE ai_proposals SET status='undone', decided_by=?, decided_at=?, updated_at=? WHERE id=?`).run(by, now, now, id)
-  })()
-  return { id, status: 'undone', result: { productId: undo.productId } }
+  if (undo?.kind === 'product_restore' && Number.isInteger(undo.productId) && undo.before) {
+    const b = undo.before
+    db.transaction(() => {
+      db.prepare(`UPDATE products SET name=?, price=?, available=?, category_id=?, updated_at=? WHERE id=?`).run(String(b.name), Number(b.price), b.available ? 1 : 0, b.categoryId == null ? null : Number(b.categoryId), now, Number(undo.productId))
+      db.prepare(`UPDATE ai_proposals SET status='undone', decided_by=?, decided_at=?, updated_at=? WHERE id=?`).run(by, now, now, id)
+    })()
+    return { id, status: 'undone', result: { productId: undo.productId } }
+  }
+  if (undo?.kind === 'delete_purchase_invoice' && Number.isInteger(undo.invoiceId)) {
+    const inv = db.prepare(`SELECT id, status, paid_kop FROM purchase_invoices WHERE id=?`).get(undo.invoiceId) as { id: number; status: string; paid_kop: number } | undefined
+    if (!inv) throw bad('invoice not found', 404)
+    if (inv.status !== 'draft' || Number(inv.paid_kop) > 0) throw bad('only unpaid draft invoice can be undone', 409)
+    db.transaction(() => {
+      db.prepare(`DELETE FROM purchase_invoice_lines WHERE invoice_id=?`).run(undo.invoiceId)
+      db.prepare(`DELETE FROM purchase_invoices WHERE id=?`).run(undo.invoiceId)
+      db.prepare(`UPDATE ai_proposals SET status='undone', decided_by=?, decided_at=?, updated_at=? WHERE id=?`).run(by, now, now, id)
+    })()
+    return { id, status: 'undone', result: { invoiceId: undo.invoiceId } }
+  }
+  throw bad('undo kind not supported', 400)
 }
 export function rejectAiProposal(db: Database.Database, id: number, by: string, note?: string | null): { id: number; status: string } {
   const row = db.prepare(`SELECT status FROM ai_proposals WHERE id=?`).get(id) as { status: string } | undefined

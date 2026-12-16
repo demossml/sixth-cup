@@ -1,0 +1,23 @@
+name: Grisha 2.0 AI eval
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'backend/src/modules/ai/**'
+      - 'evals/**'
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install backend deps
+        run: npm ci --workspace backend
+      - name: Backend AI tests
+        run: npm test --workspace backend -- src/__tests__/ai-assistant-v2.test.ts
+      - name: Promptfoo eval (optional)
+        if: ${{ env.ADMIN_TOKEN != '' }}
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: npx --yes promptfoo@latest eval -c evals/promptfooconfig.yaml
