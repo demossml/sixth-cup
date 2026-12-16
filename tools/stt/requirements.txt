@@ -1,9 +1,13 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
-torch==2.8.0
-torchaudio==2.8.0
-transformers==4.57.1
+numpy
+transformers<5
+onnx
+onnxruntime
 hydra-core
 omegaconf
 sentencepiece
+tqdm
+torch==2.8.0
+torchaudio==2.8.0

@@ -227,6 +227,30 @@ registerAiTool({
   },
 })
 
+
+registerAiTool({
+  name: 'memory.search', mode: 'read', description: 'Поиск сохранённых заметок/правил помощника по тексту.',
+  inputSchema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const q = typeof args.query === 'string' ? args.query.trim() : ''
+    const limit = Math.max(1, Math.min(50, Number(args.limit) || 10))
+    const storeFilter = ctx.storeUuids.length ? `AND (m.store_uuid IN (${ctx.storeUuids.map(() => '?').join(',')}) OR m.store_uuid IS NULL)` : ''
+    const argsSql = ctx.storeUuids.length ? [...ctx.storeUuids] : []
+    if (!q) return ctx.db.prepare(`SELECT m.id, m.store_uuid storeUuid, m.kind, m.content, m.created_at createdAt FROM ai_memories m WHERE 1=1 ${storeFilter} ORDER BY m.id DESC LIMIT ?`).all(...argsSql, limit)
+    return ctx.db.prepare(`SELECT m.id, m.store_uuid storeUuid, m.kind, m.content, m.created_at createdAt FROM ai_memories m WHERE lower(m.content) LIKE ? ${storeFilter} ORDER BY m.id DESC LIMIT ?`).all(`%${q.toLowerCase()}%`, ...argsSql, limit)
+  },
+})
+registerAiTool({
+  name: 'memory.save', mode: 'propose', description: 'Предложить сохранить заметку/правило помощника (создаёт proposal, не пишет напрямую).',
+  inputSchema: { type: 'object', properties: { content: { type: 'string' }, kind: { type: 'string' }, storeUuid: { type: 'string' } }, required: ['content'] },
+  execute: (args, ctx) => {
+    const content = String(args.content ?? '').trim()
+    if (!content) throw bad('content required', 400)
+    if (args.storeUuid) allowedStores(ctx, [String(args.storeUuid)])
+    return createAiProposal(ctx.db, { kind: 'memory_note', storeUuid: args.storeUuid ? String(args.storeUuid) : null, title: 'Заметка Гриши', summary: content.slice(0, 500), payload: { content: content.slice(0, 4000), kind: String(args.kind ?? 'note').slice(0, 40), storeUuid: args.storeUuid ? String(args.storeUuid) : null }, createdBy: ctx.source })
+  },
+})
+
 export const GLOSSARY = {
   revenue: 'Выручка = сумма net_kop чеков SELL минус PAYBACK, по времени закрытия чека.',
   grossProfit: 'Валовая прибыль = выручка минус себестоимость проданных товаров; постоянные расходы не входят.',

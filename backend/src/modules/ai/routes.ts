@@ -8,6 +8,7 @@ import { approveAiProposal, listAiProposals, rejectAiProposal } from './proposal
 import { checkRateLimit } from './rateLimit'
 import { transcribeAudio } from './stt'
 import { scanInjection } from './security'
+import { extractDocumentText } from './documents'
 
 function roleOf(c: { get: (k: string) => unknown }): string { return String(c.get('adminRole' as never) ?? '') }
 export const adminAiV2 = new Hono()
@@ -41,6 +42,20 @@ export const adminAiV2 = new Hono()
   })
 
   .get('/ai/proposals', (c) => c.json({ proposals: listAiProposals(db, c.req.query('status') ?? null) }))
+  .post('/ai/documents/extract', async (c) => {
+    if (roleOf(c) === 'viewer') throw bad('Read-only', 403)
+    const rl = checkRateLimit(`ai-docs:${roleOf(c) || 'admin'}`, 20, 60_000)
+    if (!rl.allowed) { c.header('Retry-After', String(rl.retryAfterSec)); throw bad('rate_limited', 429) }
+    const form = await c.req.formData().catch(() => null)
+    const file = form?.get('file')
+    if (!file || typeof file === 'string') throw bad('file required', 400)
+    const blob = file as Blob
+    if (blob.size > 20 * 1024 * 1024) throw bad('file_too_large', 400)
+    const name = (file as File).name || 'document.pdf'
+    const r = await extractDocumentText(blob, name)
+    if (scanInjection(r.text, 'document').blocked) throw bad('injection_blocked', 400)
+    return c.json({ ok: true, ...r, text: r.text.slice(0, 200000) })
+  })
   .post('/ai/voice/transcribe', async (c) => {
     if (roleOf(c) === 'viewer') throw bad('Read-only', 403)
     const rl = checkRateLimit(`ai-voice:${roleOf(c) || 'admin'}`, 20, 60_000)

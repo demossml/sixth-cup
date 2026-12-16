@@ -12,8 +12,8 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
 
-MODEL_ID = os.environ.get("GIGAAM_MODEL_ID", "ai-sage/GigaAM-v3")
-REVISION = os.environ.get("GIGAAM_REVISION", "e2e_rnnt")
+MODEL_ID = os.environ.get("GIGAAM_MODEL_ID", "ai-sage/GigaAM-v4")
+REVISION = os.environ.get("GIGAAM_REVISION", "rnnt")
 MAX_BYTES = 10 * 1024 * 1024
 MAX_SECONDS = 60
 
@@ -49,9 +49,13 @@ async def transcribe(audio: UploadFile = File(...), durationSec: float = Form(0)
             tmp.write(data)
             tmp_path = tmp.name
         model = get_model()
-        text = model.transcribe(tmp_path)
-        if not isinstance(text, str):
-            text = str(text)
+        result = model.transcribe(tmp_path)
+        if isinstance(result, str):
+            text = result
+        elif isinstance(result, dict):
+            text = ((result.get("e2e") or {}).get("text") if isinstance(result.get("e2e"), dict) else None) or ((result.get("raw") or {}).get("text") if isinstance(result.get("raw"), dict) else None) or str(result)
+        else:
+            text = str(result)
         return JSONResponse({
             "text": text.strip(),
             "provider": "gigaam",

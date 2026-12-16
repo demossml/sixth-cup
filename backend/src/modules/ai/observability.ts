@@ -8,14 +8,22 @@ export function newCorrelationId(): string {
 export function localHash(v: unknown): string {
   return createHash('sha256').update(JSON.stringify(v ?? null)).digest('hex').slice(0, 32)
 }
-export function startTurn(db: Database.Database, input: { threadId: number | null; model?: string | null }): { id: number; correlationId: string } {
+export function startTurn(db: Database.Database, input: { threadId: number | null; model?: string | null; userId?: string | null; storeUuid?: string | null }): { id: number; correlationId: string } {
   const correlationId = newCorrelationId()
-  const info = db.prepare(`INSERT INTO ai_turns(thread_id, correlation_id, model, status, created_at) VALUES(?,?,?, 'running', ?)`).run(input.threadId, correlationId, input.model ?? null, Date.now())
+  const info = db.prepare(`INSERT INTO ai_turns(thread_id, correlation_id, model, status, created_at, user_id, store_uuid) VALUES(?,?,?, 'running', ?, ?, ?)`).run(input.threadId, correlationId, input.model ?? null, Date.now(), input.userId ?? null, input.storeUuid ?? null)
   return { id: Number(info.lastInsertRowid), correlationId }
 }
-export function finishTurn(db: Database.Database, id: number, input: { status?: string; error?: string | null; inputTokens?: number | null; outputTokens?: number | null } = {}): void {
+export function finishTurn(db: Database.Database, id: number, input: { status?: string; error?: string | null; inputTokens?: number | null; outputTokens?: number | null; cacheHitTokens?: number | null; cacheMissTokens?: number | null; userId?: string | null; storeUuid?: string | null } = {}): void {
   try {
-    db.prepare(`UPDATE ai_turns SET status=?, error_text=?, input_tokens=?, output_tokens=?, finished_at=? WHERE id=?`).run(input.status ?? 'ok', input.error ?? null, input.inputTokens ?? null, input.outputTokens ?? null, Date.now(), id)
+    db.prepare(`UPDATE ai_turns SET status=?, error_text=?, input_tokens=?, output_tokens=?, cache_hit_tokens=?, cache_miss_tokens=?, finished_at=? WHERE id=?`).run(input.status ?? 'ok', input.error ?? null, input.inputTokens ?? null, input.outputTokens ?? null, input.cacheHitTokens ?? null, input.cacheMissTokens ?? null, Date.now(), id)
+    const day = new Date().toISOString().slice(0, 10)
+    if (input.userId != null) {
+      const cost = 0
+      db.prepare(`INSERT INTO ai_usage_daily(scope_kind, scope_id, day, input_tokens, output_tokens, cost_kop, requests) VALUES('user',?,?,?,?,?,1) ON CONFLICT(scope_kind, scope_id, day) DO UPDATE SET input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens, cost_kop=cost_kop+excluded.cost_kop, requests=requests+1`).run(input.userId, day, input.inputTokens ?? 0, input.outputTokens ?? 0, cost)
+    }
+    if (input.storeUuid != null) {
+      db.prepare(`INSERT INTO ai_usage_daily(scope_kind, scope_id, day, input_tokens, output_tokens, cost_kop, requests) VALUES('store',?,?,?,?,?,1) ON CONFLICT(scope_kind, scope_id, day) DO UPDATE SET input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens, cost_kop=cost_kop+excluded.cost_kop, requests=requests+1`).run(input.storeUuid, day, input.inputTokens ?? 0, input.outputTokens ?? 0, 0)
+    }
   } catch { /* trace must not break answer */ }
 }
 export function recordToolRun(db: Database.Database, input: { turnId: number | null; correlationId?: string | null; user?: string | null; tokenId?: number | null; storeUuid?: string | null; toolName: string; mode: 'read' | 'propose'; args: unknown; result: unknown; ok: boolean; error?: string | null; durationMs: number }): void {

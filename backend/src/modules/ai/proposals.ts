@@ -57,6 +57,12 @@ function applyPurchaseDraft(db: Database.Database, p: PurchaseDraftPayload, acto
   })()
   return { invoiceId: inv }
 }
+function applyMemoryNote(db: Database.Database, p: { content: string; kind?: string; storeUuid?: string | null }, _actor: string): { memoryId: number } {
+  if (!p || typeof p.content !== 'string' || !p.content.trim()) throw bad('content required', 400)
+  const now = Date.now()
+  const info = db.prepare(`INSERT INTO ai_memories(store_uuid, owner_id, kind, content, source, created_at, updated_at) VALUES(?,?,?,?,?,?,?)`).run(p.storeUuid ?? null, _actor, (p.kind || 'note').slice(0, 40), p.content.trim().slice(0, 4000), 'proposal', now, now)
+  return { memoryId: Number(info.lastInsertRowid) }
+}
 function applyProductUpdate(db: Database.Database, p: { productId: number; patch: Record<string, unknown> }, _actor: string): { productId: number } {
   if (!Number.isInteger(p.productId) || p.productId <= 0) throw bad('productId required', 400)
   const prod = db.prepare(`SELECT id FROM products WHERE id=?`).get(p.productId)
@@ -93,6 +99,7 @@ export function approveAiProposal(db: Database.Database, id: number, by: string)
       let res: unknown = null
       if (row.kind === 'purchase_invoice_draft') res = applyPurchaseDraft(db, JSON.parse(row.payload_json || '{}') as PurchaseDraftPayload, by)
       else if (row.kind === 'product_update') res = applyProductUpdate(db, JSON.parse(row.payload_json || '{}') as { productId: number; patch: Record<string, unknown> }, by)
+      else if (row.kind === 'memory_note') res = applyMemoryNote(db, JSON.parse(row.payload_json || '{}') as { content: string; kind?: string; storeUuid?: string | null }, by)
       else throw bad(`unknown proposal kind: ${row.kind}`, 400)
       db.prepare(`UPDATE ai_proposals SET status='approved', decided_by=?, decided_at=?, applied_at=?, updated_at=? WHERE id=?`).run(by, now, now, now, id)
       return res
