@@ -21,6 +21,7 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { log } from '../../lib/logBuffer'
 import { unitCostMap } from './costTechCards'
+import { resolveProductUnitCost } from './productCost'
 
 /** Запись разрешена только явным флагом окружения: без него эндпоинт работает как dry-run. */
 export function costPriceApplyEnabled(): boolean {
@@ -110,7 +111,11 @@ export function recalculateProductCosts(
   let skippedNoNorms = 0
 
   for (const p of products) {
-    const { newKop, missingPrices } = costFromNorms(database, costs, Number(p.id))
+    let { newKop, missingPrices } = costFromNorms(database, costs, Number(p.id))
+    if (newKop == null && missingPrices === 0) {
+      const resolved = resolveProductUnitCost(db, { productId: Number(p.id) })
+      if (resolved.unitCostKop != null) newKop = resolved.unitCostKop
+    }
     if (newKop == null) {
       skippedNoNorms += 1
       continue

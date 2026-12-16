@@ -314,13 +314,50 @@ function MenuTab({ q }: { q: string }) {
 function MarginTab({ q }: { q: string }) {
   const m = useReport<MarginResp>(`${B}/margin?${q}&limit=200`)
   const bp = useBreakpoint()
+  const { push } = useToast()
+  const storeUuid = useMemo(() => {
+    const list = (new URLSearchParams(q).get('stores') ?? '').split(',').filter(Boolean)
+    return list.length === 1 ? list[0] : ''
+  }, [q])
+  const [edit, setEdit] = useState<{ productId: number; name: string; value: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const allRows = useMemo(() => (m.data ? [...m.data.rows, ...m.data.rowsWithoutCost] : []), [m.data])
   const opt = useMemo(
     () => (m.data ? hBarOption(m.data.rows.map((r) => ({ name: r.name, value: r.profit ?? 0 })), { money: true, label: 'Прибыль', mobile: bp === 'mobile' }) : null),
     [m.data, bp],
   )
+  const saveManual = async () => {
+    if (!edit) return
+    const raw = edit.value.trim().replace(',', '.')
+    const cost = Number(raw)
+    if (!raw || !Number.isFinite(cost) || cost < 0) { push('Введите себестоимость за единицу в рублях (например 36.50)', 'bad'); return }
+    setBusy(true)
+    try {
+      await api(`/cost/products/${edit.productId}/manual-cost`, { method: 'PUT', body: { costRub: cost, storeUuid, reason: 'Ручной ввод из отчёта Маржа' } })
+      push('Себестоимость сохранена')
+      setEdit(null)
+      m.reload()
+    } catch (e) {
+      push(e instanceof Error ? e.message : 'Не удалось сохранить себестоимость', 'bad')
+    } finally { setBusy(false) }
+  }
+  const resetManual = async () => {
+    if (!edit) return
+    setBusy(true)
+    try {
+      await api(`/cost/products/${edit.productId}/manual-cost?storeUuid=${encodeURIComponent(storeUuid)}`, { method: 'DELETE' })
+      push('Ручная себестоимость удалена')
+      setEdit(null)
+      m.reload()
+    } catch (e) {
+      push(e instanceof Error ? e.message : 'Не удалось сбросить себестоимость', 'bad')
+    } finally { setBusy(false) }
+  }
   if (m.error) return <ErrorBox message={m.error} onRetry={m.reload} />
   if (!m.data) return <Spinner />
-  const { totals, rows, rowsWithoutCost } = m.data
+  const { totals } = m.data
+  const complete = totals.complete !== false
+  const sourceLabel = (s?: string) => s === 'tech_card' ? 'техкарта' : s === 'invoice' ? 'накладная' : s === 'manual' ? 'ручная' : 'нет данных'
   return (
     <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
       <div className="an2-kpi">
@@ -332,68 +369,72 @@ function MarginTab({ q }: { q: string }) {
         <Card>
           <div style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>Себестоимость</div>
           <div style={{ fontSize: 24, fontWeight: 600 }}>{fmtKop(totals.cost)} ₽</div>
-          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>по техкартам склада</div>
+          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>техкарта / накладные / ручная</div>
         </Card>
         <Card>
-          <div style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>Валовая прибыль</div>
+          <div style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>Валовая прибыль {complete ? '' : '(неполная)'}</div>
           <div style={{ fontSize: 24, fontWeight: 600 }}>{fmtKop(totals.grossProfit)} ₽</div>
           <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>выручка − себестоимость</div>
         </Card>
         <Card>
           <div style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>Маржинальность</div>
           <div style={{ fontSize: 24, fontWeight: 600 }}>{fmtPct(totals.marginPct)}</div>
-          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>без постоянных расходов</div>
+          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>{complete ? 'по всем позициям' : 'по позициям с себестоимостью'}</div>
         </Card>
       </div>
-      {totals.costCoveragePct != null && totals.costCoveragePct < 90 && (
+      {!complete && (
         <Banner tone="warn">
-          Себестоимость известна только для {totals.costCoveragePct}% выручки: {totals.rowsWithoutCost} позиций без техкарты.
-          Маржа по ним не считается, чтобы не показывать ложные 100%.
+          Валовая прибыль неполная: себестоимость известна для {todalsSafe(totals.costCoveragePct)} выручки, без себестоимости — {fmtNum(totals.rowsWithoutCost)} позиций на {fmtKop(totals.unpricedRevenue ?? totals.revenue - totals.pricedRevenue)} ₽.
+          Нажмите «Указать» в строке, чтобы ввести себестоимость за единицу вручную.
         </Banner>
       )}
-      <ChartFrame title="Прибыль по позициям" ariaLabel="Прибыль по позициям" height={360} mobileHeight={260} csv={{ filename: 'margin.csv', headers: ['Позиция', 'Прибыль ₽', 'Маржа %'], rows: rows.map((r) => [r.name, (r.profit ?? 0) / 100, r.marginPct ?? '']) }}>
+      {edit && (
+        <Card>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>Себестоимость за единицу: {edit.name}</div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Input aria-label="Себестоимость за единицу" type="number" min="0" step="0.01" value={edit.value} onChange={(e) => setEdit({ ...edit, value: e.target.value })} placeholder="Например 36.50" style={{ maxWidth: 180 }} />
+            <Button size="sm" loading={busy} onClick={() => void saveManual()}>Сохранить</Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setEdit(null)}>Отмена</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void resetManual()}>Сбросить ручную</Button>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)', marginTop: 6 }}>Цена за одну единицу товара в рублях. После сохранения маржа и итоги пересчитаются.</div>
+        </Card>
+      )}
+      <ChartFrame title="Прибыль по позициям" ariaLabel="Прибыль по позициям" height={360} mobileHeight={260} csv={{ filename: 'margin.csv', headers: ['Позиция', 'Прибыль ₽', 'Маржа %'], rows: m.data.rows.map((r) => [r.name, (r.profit ?? 0) / 100, r.marginPct ?? '']) }}>
         {opt && <EChart option={opt} height={360} ariaLabel="Прибыль по позициям" />}
       </ChartFrame>
       <div>
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => downloadCsv(csvName('margin'), ['Позиция', 'Группа', 'Шт', 'Выручка ₽', 'Себестоимость ₽', 'Прибыль ₽', 'Маржа %', 'Наценка %'], rows.map((r) => [r.name, r.category, r.qty, r.revenue / 100, (r.cost ?? 0) / 100, (r.profit ?? 0) / 100, r.marginPct ?? '', r.markupPct ?? '']))}
+          onClick={() => downloadCsv(csvName('margin'), ['Позиция', 'Группа', 'Шт', 'Себестоимость за ед. ₽', 'Продажа ₽', 'Себестоимость ₽', 'Валовая маржа ₽', 'Маржа %', 'Источник'], allRows.map((r) => [r.name, r.category, r.qty, (r.unitCost ?? 0) / 100, r.revenue / 100, (r.cost ?? 0) / 100, (r.profit ?? 0) / 100, r.marginPct ?? '', sourceLabel(r.costSource)]))}
         >
           Скачать CSV
         </Button>
       </div>
       <DataTable
-        rows={rows}
+        rows={allRows}
         rowKey={(r) => r.key}
+        rowClassName={(r) => r.missing ? 'ts-pay-missing' : undefined}
         columns={[
-          { key: 'n', header: 'Позиция', primary: true, render: (r) => r.name },
+          { key: 'n', header: 'Наименование', primary: true, render: (r) => <div><div>{r.name}</div>{r.missing && <div style={{ fontSize: 10, color: '#9a6700' }}>нет себестоимости</div>}</div> },
           { key: 'q', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
-          { key: 'rev', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
+          { key: 'unit', header: 'Себест./ед., ₽', align: 'right', render: (r) => (r.unitCost == null ? '—' : fmtKop(r.unitCost)) },
+          { key: 'rev', header: 'Продажа, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
           { key: 'cost', header: 'Себест., ₽', align: 'right', hideOnPhone: true, render: (r) => (r.cost == null ? '—' : fmtKop(r.cost)) },
-          { key: 'profit', header: 'Прибыль, ₽', align: 'right', render: (r) => (r.profit == null ? '—' : fmtKop(r.profit)) },
+          { key: 'profit', header: 'Валовая маржа, ₽', align: 'right', render: (r) => (r.profit == null ? '—' : fmtKop(r.profit)) },
           { key: 'margin', header: 'Маржа', align: 'right', render: (r) => fmtPct(r.marginPct) },
+          { key: 'src', header: 'Источник', render: (r) => sourceLabel(r.costSource) },
+          { key: 'act', header: '', render: (r) => r.productId != null ? <Button size="sm" variant="secondary" onClick={() => setEdit({ productId: r.productId!, name: r.name, value: r.unitCost != null ? String(r.unitCost / 100) : '' })}>{r.missing ? 'Указать' : 'Изменить'}</Button> : <span style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>нет привязки</span> },
         ]}
       />
-      {rowsWithoutCost.length > 0 && (
-        <Card>
-          <b>Без техкарты — маржа не считается</b>
-          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)', margin: '4px 0 10px' }}>
-            Добавьте техкарту в разделе «Себестоимость», и эти позиции попадут в маржу автоматически.
-          </div>
-          <DataTable
-            rows={rowsWithoutCost}
-            rowKey={(r) => r.key}
-            columns={[
-              { key: 'n', header: 'Позиция', primary: true, render: (r) => r.name },
-              { key: 'q', header: 'Шт', align: 'right', render: (r) => fmtNum(r.qty) },
-              { key: 'rev', header: 'Выручка, ₽', align: 'right', render: (r) => fmtKop(r.revenue) },
-            ]}
-          />
-        </Card>
-      )}
+      {allRows.length === 0 && <Card><div className="muted">За выбранный период продаж нет.</div></Card>}
     </div>
   )
+}
+
+function todalsSafe(v: number | null | undefined): string {
+  return v == null ? '—' : `${v}%`
 }
 
 /* ───────── Гости ───────── */

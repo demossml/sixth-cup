@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { stockItemLinks } from './stock'
+import { deleteProductManualCost, saveProductManualCost } from './productCost'
 import {
   parseTechcardBuffer,
   parseTechcardText,
@@ -233,9 +234,9 @@ export function unitCostMap(at = now(), windowDays = 90): Map<number, { costKop:
       `SELECT l.stock_item_id AS itemId, i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
          FROM purchase_invoice_lines l
          JOIN purchase_invoices i ON i.id = l.invoice_id
-        WHERE i.status = 'posted' AND i.posted_at >= ?`,
+        WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ?`,
     )
-    .all(since) as { itemId: number; at: number; qty: number; unitCostKop: number }[]
+    .all(since, at) as { itemId: number; at: number; qty: number; unitCostKop: number }[]
 
   const history = db
     .prepare(`SELECT stock_item_id AS itemId, at, cost_kop AS costKop, source FROM stock_item_cost_history`)
@@ -272,7 +273,7 @@ export function unitCostMap(at = now(), windowDays = 90): Map<number, { costKop:
       it.id,
       weightedCostKop(byItem.get(it.id) ?? [], {
         since,
-        history: (histByItem.get(it.id) ?? []).filter((p) => p.source !== 'manual'),
+        history: (histByItem.get(it.id) ?? []).filter((p) => p.source !== 'manual' && p.at <= at),
         manualKop:
           it.priceMode === 'manual'
             ? it.packagePriceKop != null && it.packageQty != null && it.packageQty > 0
@@ -2710,6 +2711,27 @@ function cardCostKop(cardId: number, costs: Map<number, { costKop: number | null
  * Себестоимость единицы по картам для отчётов (маржа в аналитике): один проход по unitCostMap,
  * без записи в БД. Ключи — id товара Эвотора и нормализованное имя карты.
  */
+export function productTechCardCostKop(
+  productId: number,
+  at = now(),
+): { unitCostKop: number; cardId: number; versionId: number } | null {
+  const cards = db
+    .prepare(`SELECT id FROM tech_cards WHERE product_id=? AND status<>'archived' ORDER BY id`)
+    .all(productId) as { id: number }[]
+  if (!cards.length) return null
+  const costs = unitCostMap(at)
+  for (const row of cards) {
+    const card = cardRow(row.id)
+    const version = activeVersion(row.id, at)
+    if (!card || !version) continue
+    const totals = computeTotals(linesOf(version.id), costs, new Map(), new Set([row.id]))
+    const unit = costPerUnitKop(totals.costKop, card.outputQty)
+    if (unit == null || unit < 0) continue
+    return { unitCostKop: Math.round(unit), cardId: row.id, versionId: version.id }
+  }
+  return null
+}
+
 export function cardUnitCosts(): { byProduct: Map<number, number>; byName: Map<string, number> } {
   const costs = unitCostMap()
   const cards = db.prepare(`SELECT id, name, product_id AS productId FROM tech_cards`).all() as {
@@ -2721,7 +2743,7 @@ export function cardUnitCosts(): { byProduct: Map<number, number>; byName: Map<s
   const byName = new Map<string, number>()
   for (const card of cards) {
     const cost = cardCostKop(card.id, costs)
-    if (cost == null || !(cost > 0)) continue
+    if (cost == null) continue
     if (card.productId != null) byProduct.set(card.productId, cost)
     const key = card.name.trim().toLowerCase()
     if (key) byName.set(key, cost)
@@ -2986,4 +3008,41 @@ adminCostTechCards
           ? 'За период нет чеков по позициям меню — анализ появится после первых продаж.'
           : 'Категории: порог популярности — 70 % от среднего объёма продаж; маржа — прибыль на порцию.',
     })
+  })
+adminCostTechCards
+  .put(
+    '/cost/products/:productId/manual-cost',
+    zValidator(
+      'json',
+      z.object({
+        costRub: z.number().finite().nonnegative().max(1_000_000_000),
+        storeUuid: z.string().max(80).optional(),
+        reason: z.string().max(300).nullable().optional(),
+      }),
+    ),
+    (c) => {
+      requireWrite(c)
+      const productId = Number(c.req.param('productId'))
+      if (!Number.isInteger(productId) || productId <= 0) throw bad('invalid productId', 400)
+      const p = c.req.valid('json')
+      try {
+        const res = saveProductManualCost(db, {
+          productId,
+          costKop: Math.round(p.costRub * 100),
+          storeUuid: p.storeUuid ?? '',
+          reason: p.reason ?? null,
+          by: roleOf(c),
+        })
+        return c.json({ ok: true, ...res })
+      } catch (e) {
+        throw bad(e instanceof Error ? e.message : 'manual_cost_error', 400)
+      }
+    },
+  )
+  .delete('/cost/products/:productId/manual-cost', (c) => {
+    requireWrite(c)
+    const productId = Number(c.req.param('productId'))
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('invalid productId', 400)
+    const removed = deleteProductManualCost(db, { productId, storeUuid: c.req.query('storeUuid') ?? '' })
+    return c.json({ ok: true, removed })
   })

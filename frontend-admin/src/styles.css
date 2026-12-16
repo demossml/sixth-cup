@@ -7,3 +7,4 @@ html, body, #root {
   background: #FFFFFF;
   color: var(--c-fg-ink);
 }
+.ts-pay-missing { background: #fff8e6 !important; }

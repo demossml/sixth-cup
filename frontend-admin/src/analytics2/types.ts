@@ -51,14 +51,17 @@ export function filtersToQuery(f: Filters, extra: Record<string, string | number
 }
 
 export type MarginRow = {
-  key: string; name: string; category: string; qty: number; revenue: number
+  key: string; productId?: number | null; name: string; category: string; qty: number; revenue: number
+  unitCost?: number | null; avgSalePrice?: number
   cost: number | null; profit: number | null; marginPct: number | null; markupPct: number | null; share: number
+  costSource?: 'tech_card' | 'invoice' | 'manual' | 'missing'
+  missing?: boolean
 }
 export type MarginResp = {
   meta: Meta
   totals: {
-    revenue: number; pricedRevenue: number; cost: number; grossProfit: number
-    marginPct: number | null; costCoveragePct: number | null; rows: number; rowsWithoutCost: number
+    revenue: number; pricedRevenue: number; unpricedRevenue?: number; cost: number; grossProfit: number
+    marginPct: number | null; costCoveragePct: number | null; complete?: boolean; rows: number; rowsWithoutCost: number
   }
   rows: MarginRow[]
   rowsWithoutCost: MarginRow[]
@@ -168,7 +171,7 @@ export type LiveResp = {
     revenueKop: number; compareRevenueKop: number | null; compareLabel: string | null;
     checks: number; prevChecks: number | null; avgCheckKop: number; items: number; cups: number;
     discountKop: number; refundsKop: number; grossProfitKop: number; marginPct: number | null;
-    costCoveragePct: number | null; costRowsWithoutCost: number
+    costCoveragePct: number | null; costRowsWithoutCost: number; marginComplete?: boolean; marginUnpricedRevenueKop?: number
   }
   goal: { dayRevenueKop: number | null; progressPct: number | null }
   hourly: HourlyResp

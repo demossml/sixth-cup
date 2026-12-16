@@ -88,6 +88,8 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
       marginPct: m.totals.marginPct,
       costCoveragePct: m.totals.costCoveragePct,
       costRowsWithoutCost: m.totals.rowsWithoutCost,
+      marginComplete: m.totals.complete,
+      marginUnpricedRevenueKop: m.totals.unpricedRevenue,
     },
     goal: {
       dayRevenueKop: goals.dayRevenueKop,

@@ -35,7 +35,7 @@ export function lastFullInventoryAt(db: Database.Database): number | null {
 export function itemCostKop(
   db: Database.Database,
   stockItemId: number,
-  opts: { at?: number; windowDays?: number } = {},
+  opts: { at?: number; windowDays?: number; storeUuid?: string } = {},
 ): UnitCost {
   const at = Number(opts.at ?? Date.now())
   const windowDays = Number(opts.windowDays ?? 90)
@@ -49,9 +49,10 @@ export function itemCostKop(
           `SELECT i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
              FROM purchase_invoice_lines l
              JOIN purchase_invoices i ON i.id = l.invoice_id
-            WHERE i.status = 'posted' AND i.posted_at >= ? AND l.stock_item_id = ?`,
+            WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ? AND l.stock_item_id = ?
+              ${opts.storeUuid ? `AND (i.store_uuid=? OR i.store_uuid IS NULL OR i.store_uuid='')` : ''}`,
         )
-        .all(since, stockItemId) as PurchasePoint[]
+        .all(since, at, stockItemId, ...(opts.storeUuid ? [opts.storeUuid] : [])) as PurchasePoint[]
     ).map((p) => ({ at: Number(p.at), qty: Number(p.qty), unitCostKop: Number(p.unitCostKop) }))
   } catch {
     purchases = []
@@ -65,12 +66,16 @@ export function itemCostKop(
       db
         .prepare('SELECT at, cost_kop AS costKop, source FROM stock_item_cost_history WHERE stock_item_id = ?')
         .all(stockItemId) as PricePoint[]
-    ).filter((p) => p.source !== 'manual')
+    ).filter((p) => p.source !== 'manual' && Number(p.at) <= at)
     const item = db
-      .prepare('SELECT manual_cost_kop AS manualCostKop, price_mode AS priceMode FROM stock_items WHERE id = ?')
-      .get(stockItemId) as { manualCostKop: number | null; priceMode: 'auto' | 'manual' } | undefined
-    manualKop = item?.manualCostKop == null ? null : Number(item.manualCostKop)
+      .prepare('SELECT manual_cost_kop AS manualCostKop, package_qty AS packageQty, package_price_kop AS packagePriceKop, price_mode AS priceMode FROM stock_items WHERE id = ?')
+      .get(stockItemId) as { manualCostKop: number | null; packageQty: number | null; packagePriceKop: number | null; priceMode: 'auto' | 'manual' } | undefined
     priceMode = item?.priceMode === 'manual' ? 'manual' : 'auto'
+    manualKop = priceMode === 'manual'
+      ? item?.packagePriceKop != null && item?.packageQty != null && item.packageQty > 0
+        ? Number(item.packagePriceKop) / Number(item.packageQty)
+        : item?.manualCostKop == null ? null : Number(item.manualCostKop)
+      : null
   } catch {
     /* старые базы без истории цен — считаем по накладным */
   }
