@@ -137,7 +137,7 @@ export default function DayPanel({
                     <span className="ts-chip-badge ts-badge-plan">План</span>
                     <b>{planName}</b>
                     <span style={{ color: '#667085', fontSize: 12 }}>{entry.plan?.start ?? ''}-{entry.plan?.end ?? ''} · {hoursText(entry.planMinutes)}</span>
-                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#b7791f' }}>факта нет</span>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: '#b7791f' }}>{entry.openShift ? 'смена открыта' : 'факта нет'}</span>
                   </button>
                 )
               }
@@ -182,8 +182,8 @@ export default function DayPanel({
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Field label="Начало"><Input type="time" value={start} onChange={(e) => { setShiftMode('custom'); setStart(e.target.value) }} disabled={locked} /></Field>
-                <Field label="Конец"><Input type="time" value={end} onChange={(e) => { setShiftMode('custom'); setEnd(e.target.value) }} disabled={locked} /></Field>
+                <Field label="Начало"><Input type="time" value={start} onChange={(e) => { setShiftMode('custom'); setStart(e.target.value) }} disabled={locked || shiftMode === 'full'} /></Field>
+                <Field label="Конец"><Input type="time" value={end} onChange={(e) => { setShiftMode('custom'); setEnd(e.target.value) }} disabled={locked || shiftMode === 'full'} /></Field>
               </div>
               <div style={{ fontSize: 11, color: '#667085' }}>Смена: {hoursText((() => { const a = /^(\d{2}):(\d{2})$/.exec(start); const b = /^(\d{2}):(\d{2})$/.exec(end); if (!a || !b) return 0; return Math.max(0, Number(b[1]) * 60 + Number(b[2]) - Number(a[1]) * 60 - Number(a[2])) })())}</div>
               <Button disabled={locked || !staffId || adding} loading={adding} onClick={() => void add()}>+ Добавить сотрудника</Button>

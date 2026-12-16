@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Employee, TSResp } from './types'
-import { DAY_NAMES, MATCH_LABEL, STATUTS_SHORT, employeeFirstName } from './types'
+import { DAY_NAMES, MATCH_LABEL, STATUS_LABEL, STATUTS_SHORT, employeeFirstName } from './types'
 import { dowMon, monthGrid } from './calendarOps'
 import { resolveDayEntries, hoursText, type DayEntry } from './dayEntries'
 
@@ -88,7 +88,7 @@ function EntryChip({ entry, day, onSelectCell, onApproveReplacement }: {
           <b className="ts-chip-name">{emp ? employeeFirstName(emp) : '—'}</b>
           {work && <span className="ts-chip-hours">{hoursText(entry.planMinutes)}</span>}
         </span>
-        <span className="ts-chip-sub">План · {compactTime(entry.plan)} · факта нет</span>
+        <span className="ts-chip-sub">План · {work ? compactTime(entry.plan) : (STATUS_LABEL[entry.plan?.status ?? ''] ?? entry.plan?.status ?? '—')} · {entry.openShift ? 'смена открыта' : 'факта нет'}</span>
       </button>
     )
   }

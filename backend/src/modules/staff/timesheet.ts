@@ -384,11 +384,12 @@ export function buildTimesheet(
     plannedRows = db.prepare(`
       SELECT sd.id, sd.staff_id AS staffId, sd.day, sd.status, sd.start_hm AS start, sd.end_hm AS end,
              sd.label, sd.source, sd.updated_at AS updatedAt, sd.version,
+             sd.schedule_mode AS mode, sd.schedule_tag AS tag,
              sm.name, sm.role, sm.evotor_employee_uuid AS evotorEmployeeUuid
       FROM staff_schedule_days sd
       JOIN staff_members sm ON sm.id=sd.staff_id
       WHERE sd.day>=? AND sd.day<=?
-        AND (sd.store_uuid=? OR sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?) OR (sd.store_uuid IS NULL AND (sm.store_uuid IS NULL OR sm.store_uuid='')))
+        AND (sd.store_uuid=? OR (sd.store_uuid='' AND (sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?))))
         ${input.staffId ? 'AND sd.staff_id=?' : ''}
       ORDER BY sd.day, sm.name, sd.id
     `).all(...(input.staffId ? [b.start, b.end, storeUuid, storeUuid, storeUuid, input.staffId] : [b.start, b.end, storeUuid, storeUuid, storeUuid])) as Row[]
@@ -399,6 +400,7 @@ export function buildTimesheet(
     start: (r.start as string | null) ?? null, end: (r.end as string | null) ?? null,
     label: (r.label as string | null) ?? null, source: (r.source as string | null) ?? 'admin',
     version: Number(r.version) || 1, updatedAt: r.updatedAt != null ? Number(r.updatedAt) : null,
+    mode: (r.mode as string | null) ?? null, tag: (r.tag as string | null) ?? null,
   }))
   type PlanCell = typeof planned[number]
   const planMap = new Map<string, PlanCell>()
@@ -628,7 +630,7 @@ export function upsertTimesheet(
   const upsert = db.prepare(`
     INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label, store_uuid, updated_by, updated_at, source, version, template_id, template_version, schedule_mode, schedule_tag)
     VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)
-    ON CONFLICT(staff_id, day) DO UPDATE SET
+    ON CONFLICT(store_uuid, staff_id, day) DO UPDATE SET
       status=excluded.status,
       start_hm=excluded.start_hm,
       end_hm=excluded.end_hm,
@@ -644,11 +646,11 @@ export function upsertTimesheet(
       version=staff_schedule_days.version + 1
   `)
   const now = Date.now()
-  const prevStmt = db.prepare(`SELECT status, start_hm AS start, end_hm AS end, label FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  const prevStmt = db.prepare(`SELECT status, start_hm AS start, end_hm AS end, label FROM staff_schedule_days WHERE store_uuid=? AND staff_id=? AND day=?`)
   const auditTx = db.transaction(() => {
     for (const u of normalized) {
       const isWork = u.status === 'work'
-      const before = prevStmt.get(u.staffId, u.day) as Record<string, unknown> | undefined
+      const before = prevStmt.get(input.storeUuid, u.staffId, u.day) as Record<string, unknown> | undefined
       const source = u.source || 'manual'
       upsert.run(u.staffId, u.day, u.status, isWork ? u.start ?? null : null, isWork ? u.end ?? null : null, u.label ?? null, input.storeUuid, input.updatedBy, now, source, u.templateId ?? null, u.templateVersion ?? null, u.mode ?? null, u.tag ?? null)
       auditTimesheet(db, { storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${u.staffId}|${u.day}`, action: 'schedule.update', before, after: { status: u.status, start: isWork ? u.start ?? null : null, end: isWork ? u.end ?? null : null, label: u.label ?? null }, actor: input.updatedBy, at: now })
@@ -669,7 +671,7 @@ export function addDayEmployee(
   if (a >= b) throw bad('start must be before end', 400)
   assertWritable(db, input.storeUuid, input.day)
   if (approvedForDaySync(db, input.storeUuid, input.day)) throw bad('period_locked', 423)
-  const existing = db.prepare(`SELECT id, status, start_hm AS start, end_hm AS end FROM staff_schedule_days WHERE staff_id=? AND day=?`).get(staff.id, input.day) as
+  const existing = db.prepare(`SELECT id, status, start_hm AS start, end_hm AS end FROM staff_schedule_days WHERE store_uuid=? AND staff_id=? AND day=?`).get(input.storeUuid, staff.id, input.day) as
     { id: number; status: string; start: string | null; end: string | null } | undefined
   if (existing) {
     return { ok: false as const, error: 'staff_day_exists' as const, status: 409, existing }
@@ -725,17 +727,17 @@ export function copyMonth(db: Database.Database, input: { storeUuid: string; fro
   const rows = db.prepare(`
     SELECT sd.staff_id AS staffId, sd.day, sd.status, sd.start_hm AS start, sd.end_hm AS end, sd.label, sd.schedule_mode AS mode, sd.schedule_tag AS tag, sm.evotor_employee_uuid AS evotorUuid
     FROM staff_schedule_days sd JOIN staff_members sm ON sm.id=sd.staff_id
-    WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sm.store_uuid=? OR EXISTS(SELECT 1 FROM staff_store_links l WHERE l.staff_id=sm.id AND l.store_uuid=?))
-  `).all(from.start, from.end, input.storeUuid, input.storeUuid, input.storeUuid) as Row[]
+    WHERE sd.day>=? AND sd.day<=? AND sd.store_uuid=?
+  `).all(from.start, from.end, input.storeUuid) as Row[]
   const updates: { staffId: number; day: string; status: string; start?: string | null; end?: string | null; label?: string | null }[] = []
-  const existingStmt = db.prepare(`SELECT 1 FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  const existingStmt = db.prepare(`SELECT 1 FROM staff_schedule_days WHERE store_uuid=? AND staff_id=? AND day=?`)
   let skippedLocked = 0, skippedExisting = 0
   for (const r of rows) {
     const dayNum = Number(String(r.day).slice(8, 10))
     if (dayNum > to.days) continue
     const day = `${input.toMonth}-${pad(dayNum)}`
     if (findLockingPeriod(db, input.storeUuid, day)) { skippedLocked++; continue }
-    if (input.overwrite === false && existingStmt.get(Number(r.staffId), day)) { skippedExisting++; continue }
+    if (input.overwrite === false && existingStmt.get(input.storeUuid, Number(r.staffId), day)) { skippedExisting++; continue }
     updates.push({
       staffId: Number(r.staffId), day, status: String(r.status),
       start: (r.start as string | null) ?? null, end: (r.end as string | null) ?? null, label: (r.label as string | null) ?? null,
@@ -950,9 +952,9 @@ export function getTemplateStatus(db: Database.Database, storeUuid: string, mont
   try {
     const rows = db.prepare(`
       SELECT sd.source FROM staff_schedule_days sd
-      WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR sd.staff_id IN (
+      WHERE sd.day>=? AND sd.day<=? AND (sd.store_uuid=? OR (sd.store_uuid='' AND sd.staff_id IN (
         SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)
-      ))
+      )))
     `).all(b.start, b.end, storeUuid, storeUuid, storeUuid) as Array<{ source: string | null }>
     for (const r of rows) {
       if (r.source === 'manual' || r.source === 'manual_day') manualDays++
@@ -1000,9 +1002,9 @@ export function overrideDay(
   }
   const existing = db.prepare(`
     SELECT sd.staff_id AS staffId FROM staff_schedule_days sd
-    WHERE sd.day=? AND (sd.store_uuid=? OR sd.staff_id IN (
+    WHERE sd.day=? AND (sd.store_uuid=? OR (sd.store_uuid='' AND sd.staff_id IN (
       SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?)
-    ))
+    )))
   `).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as Array<{ staffId: number }>
   if (!existing.length) return { ok: true, day: input.day, mode: input.mode, count: 0, employees: 0, skippedNoExisting: true }
   const updates = existing.map((e) => ({ staffId: Number(e.staffId), day: input.day, status, start, end, label: input.reason?.trim() ? `День: ${input.reason.trim()}` : null, source: 'manual_day' }))
@@ -1079,21 +1081,21 @@ export function deletePlan(
 ) {
   if (!input.storeUuid || !validMonth(input.month)) throw bad('storeUuid/month required', 400)
   const b = monthBounds(input.month)
-  const storeScope = `(sd.store_uuid=? OR (sd.store_uuid IS NULL AND sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?))))`
-  let rows: Array<{ staff_id: number; day: string; status: string; start_hm: string | null; end_hm: string | null; label: string | null; source: string | null }> = []
+  const storeScope = `(sd.store_uuid=? OR (sd.store_uuid='' AND sd.staff_id IN (SELECT id FROM staff_members WHERE store_uuid=? OR id IN (SELECT staff_id FROM staff_store_links WHERE store_uuid=?))))`
+  let rows: Array<{ id: number; staff_id: number; day: string; status: string; start_hm: string | null; end_hm: string | null; label: string | null; source: string | null }> = []
   if (input.scope === 'cell') {
     if (!input.staffId || !input.day || !validDay(input.day)) throw bad('staffId/day required', 400)
     activeStoreStaff(db, input.storeUuid, input.staffId)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day=? AND ${storeScope}`).all(input.staffId, input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.id, sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day=? AND ${storeScope}`).all(input.staffId, input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else if (input.scope === 'day') {
     if (!input.day || !validDay(input.day)) throw bad('day required', 400)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day=? AND ${storeScope}`).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.id, sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day=? AND ${storeScope}`).all(input.day, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else if (input.scope === 'employee_month') {
     if (!input.staffId) throw bad('staffId required', 400)
     activeStoreStaff(db, input.storeUuid, input.staffId)
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day>=? AND sd.day<=? AND ${storeScope}`).all(input.staffId, b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.id, sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.staff_id=? AND sd.day>=? AND sd.day<=? AND ${storeScope}`).all(input.staffId, b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
   } else {
-    rows = db.prepare(`SELECT sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND ${storeScope}`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
+    rows = db.prepare(`SELECT sd.id, sd.staff_id, sd.day, sd.status, sd.start_hm, sd.end_hm, sd.label, sd.source FROM staff_schedule_days sd WHERE sd.day>=? AND sd.day<=? AND ${storeScope}`).all(b.start, b.end, input.storeUuid, input.storeUuid, input.storeUuid) as any
   }
   if (!rows.length) return { ok: true, deleted: 0, lockedDays: [], requiresReason: false }
   const locked = new Map<string, string>()
@@ -1106,10 +1108,10 @@ export function deletePlan(
   const reason = (input.reason || '').trim()
   if (locked.size > 0 && reason.length < 3) throw bad('deletion_requires_reason', 400)
   const now = Date.now()
-  const del = db.prepare(`DELETE FROM staff_schedule_days WHERE staff_id=? AND day=?`)
+  const del = db.prepare(`DELETE FROM staff_schedule_days WHERE id=?`)
   const tx = db.transaction(() => {
     for (const r of rows) {
-      del.run(r.staff_id, r.day)
+      del.run(r.id)
       auditTimesheet(db, {
         storeUuid: input.storeUuid, entityType: 'schedule', entityId: `${r.staff_id}|${r.day}`,
         action: locked.has(String(r.day)) ? 'schedule.delete_locked' : 'schedule.delete',
@@ -1303,7 +1305,7 @@ export function approveReplacement(
     factName = fact.name
   }
   if (!factUuid) throw bad('factEmployeeUuid or factStaffId required', 400)
-  const planRow = db.prepare(`SELECT id FROM staff_schedule_days WHERE staff_id=? AND day=?`).get(plan.id, input.day)
+  const planRow = db.prepare(`SELECT id FROM staff_schedule_days WHERE store_uuid=? AND staff_id=? AND day=?`).get(input.storeUuid, plan.id, input.day)
   if (!planRow) throw bad('plan_not_found', 404)
   const planIdentity = employeeIdentity(plan.id, plan.uuid)
   if (factUuid === planIdentity) throw bad('replacement_not_needed', 400)

@@ -59,4 +59,16 @@ describe('resolveDayEntries', () => {
     expect(entries[0].kind).toBe('replacement')
     expect(entries[0].sameNameHint).toBe(true)
   })
+
+  it('does not show plan = fact when shift is still open', () => {
+    const ts = base({
+      planned: [planA],
+      actual: [act('emp-a', A.name, { minutes: 0 })],
+      reconciliation: [{ staffId: 1, evotorEmployeeUuid: 'emp-a', employeeName: A.name, day, planStatus: 'work', plannedMinutes: 540, plannedStart: '09:00', plannedEnd: '18:00', rawMinutes: 0, actualMinutes: 0, overrideMinutes: 0, match: 'open_shift', warnings: [] }] as any,
+    })
+    const entries = resolveDayEntries(ts, day)
+    expect(entries[0].kind).toBe('plan_only')
+    expect(entries[0].openShift).toBe(true)
+    expect(entries[0].factMinutes).toBe(0)
+  })
 })

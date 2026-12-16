@@ -16,6 +16,7 @@ export type DayEntry = {
   approvalStatus?: 'pending' | 'approved'
   sameNameHint?: boolean
   unknown?: boolean
+  openShift?: boolean
 }
 
 function actualKey(a: Actual): string {
@@ -80,6 +81,11 @@ export function resolveDayEntries(ts: TSResp, day: string): DayEntry[] {
     const planEmp = ts.employees.find((e) => e.id === p.staffId)
     const facts = planEmp ? actualsForCell(ts, planEmp.id, day) : []
     for (const f of facts) claimed.add(actualKey(f))
+    const rec = ts.reconciliation.find((r) => r.staffId === p.staffId && r.day === day)
+    if (rec?.match === 'open_shift') {
+      out.push({ key: `plan:${p.staffId}:${day}`, kind: 'plan_only', plan: p, planEmp, facts, planMinutes: planMinutesOf(p), factMinutes: 0, openShift: true })
+      continue
+    }
     if (!facts.length) {
       out.push({ key: `plan:${p.staffId}:${day}`, kind: 'plan_only', plan: p, planEmp, facts: [], planMinutes: planMinutesOf(p), factMinutes: 0 })
       continue

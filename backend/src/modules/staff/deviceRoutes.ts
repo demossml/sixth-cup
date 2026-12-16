@@ -56,9 +56,9 @@ export const staffDeviceRoutes = new Hono()
       try {
         const rows = db.prepare(`
           SELECT day, status, start_hm AS start, end_hm AS end, label
-          FROM staff_schedule_days WHERE staff_id=? AND day LIKE ?
+          FROM staff_schedule_days WHERE store_uuid=? AND staff_id=? AND day LIKE ?
           ORDER BY day
-        `).all(staff.id, `${month}-%`) as { day: string; status: string; start: string | null; end: string | null; label: string | null }[]
+        `).all(storeUuid, staff.id, `${month}-%`) as { day: string; status: string; start: string | null; end: string | null; label: string | null }[]
         days = rows.map((r) => ({
           day: Number(r.day.slice(8, 10)),
           status: r.status,

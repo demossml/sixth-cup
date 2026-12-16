@@ -91,16 +91,18 @@ export const staffAdminRoutes = new Hono()
     })),
     (c) => {
       const p = c.req.valid('json')
-      if (!db.prepare(`SELECT id FROM staff_members WHERE id=?`).get(p.staffId)) throw bad('Staff not found', 404)
+      const staff = db.prepare(`SELECT id, store_uuid AS storeUuid FROM staff_members WHERE id=?`).get(p.staffId) as { id: number; storeUuid: string | null } | undefined
+      if (!staff) throw bad('Staff not found', 404)
+      const storeUuid = staff.storeUuid || ''
       const upsert = db.prepare(`
-        INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label)
-        VALUES(?,?,?,?,?,?)
-        ON CONFLICT(staff_id, day) DO UPDATE SET
+        INSERT INTO staff_schedule_days(staff_id, day, status, start_hm, end_hm, label, store_uuid)
+        VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(store_uuid, staff_id, day) DO UPDATE SET
           status=excluded.status, start_hm=excluded.start_hm, end_hm=excluded.end_hm, label=excluded.label
       `)
       db.transaction(() => {
         for (const d of p.days) {
-          upsert.run(p.staffId, d.day, d.status, d.start ?? null, d.end ?? null, d.label ?? null)
+          upsert.run(p.staffId, d.day, d.status, d.start ?? null, d.end ?? null, d.label ?? null, storeUuid)
         }
       })()
       return c.json({ ok: true, count: p.days.length })

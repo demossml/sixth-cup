@@ -78,4 +78,20 @@ describe('timesheet replacement approvals', () => {
     expect(rows.find((p) => p.staffId === A)).toMatchObject({ start: '09:00', end: '18:00' })
     expect(rows.find((p) => p.staffId === B)).toMatchObject({ start: '12:00', end: '16:00' })
   })
+
+  it('keeps same employee plan separate per store', async () => {
+    const STORE2 = '8f1c1a52-bbbb-4c4c-9c9c-000000000002'
+    db.prepare(`INSERT OR IGNORE INTO stores(id, name, address, timezone) VALUES(2, 'Точка 2', 'адрес 2', 'Europe/Moscow')`).run()
+    db.prepare(`INSERT OR IGNORE INTO evotor_stores(store_uuid, name, address, local_store_id, updated_at) VALUES(?,?,?,?,?)`).run(STORE2, 'Точка 2', 'адрес 2', 2, now)
+    db.prepare(`INSERT OR IGNORE INTO staff_store_links(staff_id, store_uuid, evotor_employee_uuid, created_at) VALUES(?,?,?,?)`).run(A, STORE2, 'emp-a', now)
+    const d = '2026-12-11'
+    const r1 = await call('POST', '/timesheet/day/employees', { storeUuid: STORE, day: d, staffId: A, start: '09:00', end: '18:00', mode: 'full' })
+    expect(r1.status).toBe(200)
+    const r2 = await call('POST', '/timesheet/day/employees', { storeUuid: STORE2, day: d, staffId: A, start: '10:00', end: '14:00', mode: 'peak' })
+    expect(r2.status).toBe(200)
+    const t1 = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
+    const t2 = await call('GET', `/timesheet?storeUuid=${STORE2}&month=2026-12`)
+    expect(t1.body.planned.find((x: any) => x.staffId === A && x.day === d)?.start).toBe('09:00')
+    expect(t2.body.planned.find((x: any) => x.staffId === A && x.day === d)?.start).toBe('10:00')
+  })
 })

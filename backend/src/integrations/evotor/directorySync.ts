@@ -73,10 +73,19 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+function cleanNamePart(value: unknown): string | null {
+  const s = text(value)
+  if (!s) return null
+  // Evotor sometimes returns a numeric card/phone-like value in lastName.
+  // Never turn it into a prefix of the employee's display name.
+  if (/^[\d\s()+._-]+$/.test(s)) return null
+  return s.replace(/^\d+\s+/, '').trim() || null
+}
 function employeeParts(o: Row): { firstName: string | null; lastName: string | null; fullName: string } {
-  const firstName = text(o.name) ?? text(o.firstName) ?? text(o.first_name)
-  const lastName = text(o.last_name) ?? text(o.lastName)
-  const patronymic = text(o.patronymic_name) ?? text(o.patronymicName)
+  const rawFirst = text(o.name) ?? text(o.firstName) ?? text(o.first_name)
+  const firstName = rawFirst && /^[\d\s()+._-]+$/.test(rawFirst) ? rawFirst.trim() : cleanNamePart(rawFirst)
+  const lastName = cleanNamePart(text(o.last_name) ?? text(o.lastName))
+  const patronymic = cleanNamePart(text(o.patronymic_name) ?? text(o.patronymicName))
   const composed = [lastName, patronymic, firstName].map(text).filter(Boolean).join(' ')
   const fullName = text(o.fullName) ?? text(o.full_name)
   return {
