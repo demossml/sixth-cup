@@ -251,6 +251,21 @@ registerAiTool({
   },
 })
 
+
+registerAiTool({
+  name: 'techcards.list', mode: 'read', description: 'Список техкарт: id, название, тип, статус, выход, привязка к товару, технология.',
+  inputSchema: { type: 'object', properties: { limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 50))
+    return ctx.db.prepare(`SELECT t.id, t.name, t.kind, t.status, t.product_id productId, t.output_qty outputQty, t.output_unit outputUnit, substr(COALESCE(t.method_text,''),1,500) methodText FROM tech_cards t ORDER BY t.name LIMIT ?`).all(limit)
+  },
+})
+registerAiTool({
+  name: 'menu.categories', mode: 'read', description: 'Категории меню/каталога: id, название, сортировка.',
+  inputSchema: { type: 'object', properties: {} },
+  execute: (_args, ctx) => ctx.db.prepare(`SELECT id, name, sort_order sortOrder FROM categories ORDER BY sort_order, name LIMIT 200`).all(),
+})
+
 export const GLOSSARY = {
   revenue: 'Выручка = сумма net_kop чеков SELL минус PAYBACK, по времени закрытия чека.',
   grossProfit: 'Валовая прибыль = выручка минус себестоимость проданных товаров; постоянные расходы не входят.',

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api/client'
+import { api, tokenStore } from '../api/client'
 import { useApi } from '../api/useApi'
 import { Badge, Button, Card, PageHeader, EmptyState, ErrorBox, Field, Input, Select, Skeleton, useToast } from '../ui/kit'
 import type { Tone } from '../ui/kit'
@@ -40,6 +40,8 @@ export default function Assistant() {
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string; tools?: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> }>>([])
   const [chatInput, setChatInput] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
+  const [docBusy, setDocBusy] = useState(false)
+  const [docText, setDocText] = useState('')
   useEffect(() => {
     const onVoice = (e: Event) => { const t = String((e as CustomEvent).detail ?? ''); if (t) { setChatInput(t); setChatThread(null) } }
     window.addEventListener('grisha:voice-transcript', onVoice)
@@ -75,6 +77,16 @@ export default function Assistant() {
     }
   }
 
+  const extractDoc = async (file: File) => {
+    setDocBusy(true); setDocText('')
+    try {
+      const fd = new FormData(); fd.append('file', file)
+      const res = await fetch('/api/admin/ai/documents/extract', { method: 'POST', headers: tokenStore.get() ? { 'X-Admin-Token': tokenStore.get() } : {}, body: fd })
+      const j = await res.json().catch(() => null) as { text?: string; error?: string; message?: string } | null
+      if (!res.ok) throw new Error(j?.message || j?.error || `Ошибка ${res.status}`)
+      setDocText(j?.text || '')
+    } catch (e) { toast.push(e instanceof Error ? e.message : String(e), 'bad') } finally { setDocBusy(false) }
+  }
   const sendChat = async () => {
     const msg = chatInput.trim()
     if (!msg || chatBusy) return
@@ -285,6 +297,12 @@ export default function Assistant() {
         )}
       </Card>
 
+      <Card>
+        <div className="text-[14px] font-semibold mb-2">Документ → текст (Docling / OCR)</div>
+        <input type="file" accept=".pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg" disabled={docBusy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void extractDoc(f); e.currentTarget.value = '' }} />
+        {docBusy && <div className="text-xs text-ink-secondary mt-2">Извлекаю документ...</div>}
+        {docText && <><textarea className="w-full border rounded-lg p-2 text-xs mt-2" rows={6} value={docText} onChange={(e) => setDocText(e.target.value)} /><Button size="sm" variant="secondary" className="mt-2" onClick={() => { setChatInput(docText.slice(0, 8000)); setDocText(''); toast.push('Текст документа вставлен в чат') }}>Вставить в чат</Button></>}
+      </Card>
       <Card>
         <textarea
           className="min-h-[240px] w-full rounded-lg border border-line p-3 text-sm"

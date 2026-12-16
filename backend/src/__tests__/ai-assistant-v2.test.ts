@@ -12,7 +12,7 @@ process.env.NODE_ENV = 'development'
 const { app } = await import('../app')
 const { db } = await import('../db')
 const { scanInjection, redactSecrets } = await import('../modules/ai/security')
-const { getAiTool } = await import('../modules/ai/tools/registry')
+const { getAiTool, validateToolArgs } = await import('../modules/ai/tools/registry')
 await import('../modules/ai/tools/business')
 
 const H = { 'X-Admin-Token': 'test-admin', 'Content-Type': 'application/json' }
@@ -58,6 +58,22 @@ describe('Grisha 2.0 assistant runtime', () => {
     expect(r.status).toBe(200)
     const inv = db.prepare(`SELECT status, total_kop FROM purchase_invoices`).get() as any
     expect(inv).toMatchObject({ status: 'draft', total_kop: 10000 })
+  })
+
+  it('rejects invalid tool arguments and MCP is disabled', async () => {
+    const tool = getAiTool('timesheet.get')!
+    expect(() => validateToolArgs(tool, {} as any)).toThrow()
+    expect(() => validateToolArgs(tool, { storeUuid: 'S1', month: '2026-12' })).not.toThrow()
+    const mcp = await app.request('/mcp', { method: 'POST', body: '{}' })
+    expect(mcp.status).toBe(404)
+  })
+  it('creates and approves memory proposal', async () => {
+    const created = await getAiTool('memory.save')!.execute({ content: 'Бариста любит капучино 300 мл' }, { db, storeUuids: ['S1'], tokenId: null, source: 'assistant' }) as any
+    expect(created.status).toBe('pending')
+    const r = await app.request(`/api/admin/ai/proposals/${created.id}/approve`, { method: 'POST', headers: H, body: '{}' })
+    expect(r.status).toBe(200)
+    const rows = await getAiTool('memory.search')!.execute({ query: 'капучино' }, { db, storeUuids: ['S1'], tokenId: null, source: 'assistant' }) as any[]
+    expect(rows.some((x) => x.content.includes('капучино'))).toBe(true)
   })
 
 })

@@ -42,6 +42,8 @@ export const adminAiV2 = new Hono()
   })
 
   .get('/ai/proposals', (c) => c.json({ proposals: listAiProposals(db, c.req.query('status') ?? null) }))
+  .get('/ai/notifications', (c) => c.json({ notifications: db.prepare(`SELECT id, kind, title, body, store_uuid AS storeUuid, read_at AS readAt, created_at AS createdAt FROM ai_notifications WHERE read_at IS NULL ORDER BY id DESC LIMIT 50`).all() }))
+  .post('/ai/notifications/:id/read', (c) => { const id = Number(c.req.param('id')); if (!Number.isInteger(id)) throw bad('invalid id', 400); db.prepare(`UPDATE ai_notifications SET read_at=? WHERE id=?`).run(Date.now(), id); return c.json({ ok: true }) })
   .post('/ai/documents/extract', async (c) => {
     if (roleOf(c) === 'viewer') throw bad('Read-only', 403)
     const rl = checkRateLimit(`ai-docs:${roleOf(c) || 'admin'}`, 20, 60_000)

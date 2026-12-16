@@ -12,6 +12,7 @@ import { ProductPushService } from './integrations/evotor/sync/ProductPushServic
 import { anyTokenConfigured } from './integrations/evotor/tokenStore'
 import { ensureEvotorDirectoryFresh } from './integrations/evotor/directorySync'
 import { installProcessErrorHooks, log, shortId } from './lib/logBuffer'
+import { startAiBackgroundJobs } from './modules/ai/background'
 
 installProcessErrorHooks()
 
@@ -104,6 +105,7 @@ if (evotorConfig.enabled || anyTokenConfigured(db)) {
   void ensureEvotorDirectoryFresh(db, { force: true }).catch((e) => console.error('[evotor] directory sync failed', String(e)))
   // После обновления парсера автоматически перечитываем старые продажи/кассу.
   void repairStaleSales(db).catch((e) => console.error('[evotor] sales repair failed', String(e)))
+startAiBackgroundJobs(db)
 try { backfillLocalMinute(db) } catch (e) { console.error('[evotor] local_minute backfill failed', String(e)) }
   void tick()
   setInterval(() => void tick(), Math.max(15, evotorConfig.pollIntervalSec) * 1000)
