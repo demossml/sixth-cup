@@ -36,6 +36,10 @@ export default function Assistant() {
   const [product, setProduct] = useState('')
   const [question, setQuestion] = useState('')
   const [period, setPeriod] = useState('24h')
+  const [chatThread, setChatThread] = useState<number | null>(null)
+  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string; tools?: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> }>>([])
+  const [chatInput, setChatInput] = useState('')
+  const [chatBusy, setChatBusy] = useState(false)
   const feed = useApi<Feed>('/ai/feed')
   // Статус модели: раньше здесь всегда висело «включите AI_API_KEY иначе mock»
   // даже при живом DeepSeek — владелец не понимал, отвечает модель или заглушка.
@@ -63,6 +67,24 @@ export default function Assistant() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const sendChat = async () => {
+    const msg = chatInput.trim()
+    if (!msg || chatBusy) return
+    setChatBusy(true)
+    setChatInput('')
+    setChatMessages((prev) => [...prev, { role: 'user', content: msg }])
+    try {
+      const r = await api<{ threadId: number; text: string; tools: Array<{ name: string; mode: string; ok: boolean; error?: string | null }> }>('/ai/chat', {
+        method: 'POST',
+        body: { threadId: chatThread, message: msg },
+      })
+      setChatThread(r.threadId)
+      setChatMessages((prev) => [...prev, { role: 'assistant', content: r.text, tools: r.tools }])
+    } catch (e) {
+      setChatMessages((prev) => [...prev, { role: 'assistant', content: e instanceof Error ? e.message : 'Ошибка помощника' }])
+    } finally { setChatBusy(false) }
   }
 
   const hideCard = async (key: string) => {
@@ -144,6 +166,29 @@ export default function Assistant() {
           <Button loading={busy} onClick={() => run('content')}>Текст новинки</Button>
         </div>
       </div>
+      <Card className="mb-4">
+        <div className="mb-2 flex items-center justify-between">
+          <div>
+            <div className="text-[14px] font-semibold">Гриша 2.0 · чат по данным 6.7</div>
+            <div className="text-[12px] text-ink-secondary">Спрашивайте о продажах, марже, пиках, складе, табеле. Изменения — только через предложения.</div>
+          </div>
+          {chatThread && <Badge tone="neutral">диалог #{chatThread}</Badge>}
+        </div>
+        <div className="mb-3 grid max-h-[360px] gap-2 overflow-y-auto">
+          {chatMessages.length === 0 && <div className="rounded-lg border border-line p-3 text-[12px] text-ink-secondary">Например: «Почему упала выручка за 7 дней?», «Где товары без себестоимости?», «Покажи пики продаж по дням недели», «Проверь табель за декабрь».</div>}
+          {chatMessages.map((m, i) => (
+            <div key={i} className={m.role === 'user' ? 'ml-auto max-w-[85%] rounded-xl bg-brand/10 p-3 text-[13px]' : 'mr-auto max-w-[92%] rounded-xl border border-line p-3 text-[13px]'}>
+              <div className="mb-1 text-[11px] font-semibold text-ink-secondary">{m.role === 'user' ? 'Вы' : 'Гриша 2.0'}</div>
+              <div className="whitespace-pre-wrap">{m.content}</div>
+              {!!m.tools?.length && <div className="mt-2 flex flex-wrap gap-1">{m.tools.map((t, j) => <Badge key={j} tone={t.ok ? 'ok' : 'bad'}>{t.name}{t.ok ? '' : ` · ${t.error ?? 'ошибка'}`}</Badge>)}</div>}
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendChat() } }} placeholder="Спросите Гришу 2.0 по данным кофейни…" />
+          <Button loading={chatBusy} onClick={() => void sendChat()}>Отправить</Button>
+        </div>
+      </Card>
       <Card className="mb-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_160px_auto] sm:items-end">
           <Field label="Свободный вопрос">

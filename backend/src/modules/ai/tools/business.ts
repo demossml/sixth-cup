@@ -1,0 +1,150 @@
+import { db } from '../../../db'
+import { bad } from '../../../lib/errors'
+import { buildCtx } from '../../admin/analyticsV2/query'
+import { summary, quality } from '../../admin/analyticsV2/reports'
+import { margin } from '../../admin/analyticsV2/margin'
+import { buildPeaks } from '../../admin/analyticsV2/peaks'
+import { buildTimesheet } from '../../staff/timesheet'
+import { createProposal } from '../../agent/proposals'
+import { registerAiTool, type AiToolContext } from './registry'
+
+function allowedStores(ctx: AiToolContext, requested?: unknown): string[] {
+  const req = Array.isArray(requested) ? requested.map(String) : typeof requested === 'string' && requested ? requested.split(',') : []
+  if (!ctx.storeUuids.length) return req
+  if (!req.length) return ctx.storeUuids
+  const denied = req.filter((s) => !ctx.storeUuids.includes(s))
+  if (denied.length) throw bad('store is not allowed for this token', 403)
+  return req
+}
+function rawQuery(args: Record<string, unknown>, ctx: AiToolContext): Record<string, string> {
+  const stores = allowedStores(ctx, args.stores)
+  const raw: Record<string, string> = {
+    preset: typeof args.preset === 'string' ? args.preset : '7d',
+    compare: 'none',
+  }
+  if (typeof args.from === 'string' && args.from) raw.from = args.from
+  if (typeof args.to === 'string' && args.to) raw.to = args.to
+  if (stores.length) raw.stores = stores.join(',')
+  return raw
+}
+function ctxFor(args: Record<string, unknown>, ctx: AiToolContext, preset = '7d') {
+  return buildCtx(ctx.db, rawQuery({ preset, ...args }, ctx))
+}
+
+registerAiTool({
+  name: 'stores.list', mode: 'read', description: 'Список точек 6.7 Coffee (uuid, name, address).',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  execute: (_args, ctx) => {
+    const rows = ctx.db.prepare(`SELECT e.store_uuid uuid, COALESCE(s.name, e.name, e.store_uuid) name, COALESCE(s.address, e.address, '') address, s.timezone FROM evotor_stores e LEFT JOIN stores s ON s.id=e.local_store_id ORDER BY name`).all() as Array<Record<string, unknown>>
+    return ctx.storeUuids.length ? rows.filter((r) => ctx.storeUuids.includes(String(r.uuid))) : rows
+  },
+})
+registerAiTool({
+  name: 'analytics.summary', mode: 'read', description: 'Ключевые показатели за период: выручка, чеки, средний чек, чашки, скидки, возвраты.',
+  inputSchema: { type: 'object', properties: { preset: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, stores: { type: 'array', items: { type: 'string' } } } },
+  execute: (args, ctx) => { const c = ctxFor(args, ctx); return { period: { from: c.range.fromDay, to: c.range.toDay }, ...summary(ctx.db, c) } },
+})
+registerAiTool({
+  name: 'analytics.quality', mode: 'read', description: 'Качество данных аналитики: покрытие документов, чеки без строк, карты.',
+  inputSchema: { type: 'object', properties: { preset: { type: 'string' } } },
+  execute: (args, ctx) => quality(ctx.db, ctxFor(args, ctx)),
+})
+registerAiTool({
+  name: 'analytics.peaks', mode: 'read', description: 'Пики продаж по дням недели и часам: средние, открытые дни, лучшие слоты, окна спада.',
+  inputSchema: { type: 'object', properties: { preset: { type: 'string' }, grain: { type: 'string' }, mode: { type: 'string' }, stores: { type: 'array', items: { type: 'string' } } } },
+  execute: (args, ctx) => {
+    const c = ctxFor(args, ctx)
+    const p = buildPeaks(ctx.db, c, { grain: args.grain === '30m' ? '30m' : 'hour', mode: args.mode === 'sum' ? 'sum' : 'avg' })
+    return { period: { from: c.range.fromDay, to: c.range.toDay }, grain: p.grain, mode: p.mode, periodTotals: p.periodTotals, occurrences: p.occurrences, occurrencesBasis: p.occurrencesBasis, smallSample: p.smallSample, weekdays: p.weekdays.map((w) => ({ dow: w.dow, label: w.label, occurrences: w.occurrences, avgRevenue: w.avgRevenue, avgCheck: w.avgCheck, peakSlots: w.peakSlots, lowWindows: w.lowWindows, recommendedBreaks: w.recommendedBreaks, shortageSlots: w.shortageSlots })) }
+  },
+})
+registerAiTool({
+  name: 'analytics.margin', mode: 'read', description: 'Маржа и валовая прибыль по товарам, себестоимость, позиции без себестоимости.',
+  inputSchema: { type: 'object', properties: { preset: { type: 'string' }, stores: { type: 'array', items: { type: 'string' } } } },
+  execute: (args, ctx) => {
+    const m = margin(ctx.db, ctxFor(args, ctx))
+    return { totals: m.totals, rows: m.rows.slice(0, 30), rowsWithoutCost: m.rowsWithoutCost.slice(0, 30) }
+  },
+})
+registerAiTool({
+  name: 'catalog.products', mode: 'read', description: 'Товары каталога 6.7 Coffee: id, название, цена, категория, доступность.',
+  inputSchema: { type: 'object', properties: { search: { type: 'string' }, limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const search = typeof args.search === 'string' ? args.search.trim() : ''
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 50))
+    const rows = search
+      ? ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE lower(p.name) LIKE ? ORDER BY p.name LIMIT ?`).all(`%${search.toLowerCase()}%`, limit)
+      : ctx.db.prepare(`SELECT p.id, p.name, p.price, p.available, c.name category FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.name LIMIT ?`).all(limit)
+    return rows
+  },
+})
+registerAiTool({
+  name: 'cost.missing', mode: 'read', description: 'Товары без себестоимости и техкарты без привязки к товару.',
+  inputSchema: { type: 'object', properties: { preset: { type: 'string' } } },
+  execute: (args, ctx) => {
+    const m = margin(ctx.db, ctxFor({ preset: args.preset ?? '30d' }, ctx))
+    const noProduct = ctx.db.prepare(`SELECT id, name, status FROM tech_cards WHERE product_id IS NULL AND kind <> 'semi' ORDER BY name LIMIT 50`).all()
+    return { rowsWithoutCost: m.rowsWithoutCost.slice(0, 50), techCardsWithoutProduct: noProduct }
+  },
+})
+registerAiTool({
+  name: 'stock.balances', mode: 'read', description: 'Остатки складских позиций по партиям.',
+  inputSchema: { type: 'object', properties: { limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 50))
+    return ctx.db.prepare(`SELECT si.id, si.name, si.unit, ROUND(COALESCE(SUM(b.qty_left),0),3) qty, si.manual_cost_kop FROM stock_items si LEFT JOIN stock_batches b ON b.stock_item_id=si.id WHERE si.active=1 GROUP BY si.id ORDER BY si.name LIMIT ?`).all(limit)
+  },
+})
+registerAiTool({
+  name: 'purchases.invoices', mode: 'read', description: 'Накладные закупки: номер, поставщик, статус, сумма, дата.',
+  inputSchema: { type: 'object', properties: { status: { type: 'string' }, limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 30))
+    const status = typeof args.status === 'string' ? args.status : ''
+    const sql = `SELECT i.id, i.number, COALESCE(s.name,'—') supplier, i.status, i.total_kop, i.posted_at FROM purchase_invoices i LEFT JOIN suppliers s ON s.id=i.supplier_id ${status ? 'WHERE i.status=?' : ''} ORDER BY i.created_at DESC LIMIT ?`
+    return status ? ctx.db.prepare(sql).all(status, limit) : ctx.db.prepare(sql).all(limit)
+  },
+})
+registerAiTool({
+  name: 'timesheet.get', mode: 'read', description: 'Табель точки за месяц: план, факт, корректировки, сотрудники.',
+  inputSchema: { type: 'object', properties: { storeUuid: { type: 'string' }, month: { type: 'string' }, staffId: { type: 'number' } }, required: ['storeUuid', 'month'] },
+  execute: (args, ctx) => {
+    const storeUuid = String(args.storeUuid ?? '')
+    const month = String(args.month ?? '')
+    if (!storeUuid || !/^\d{4}-\d{2}$/.test(month)) throw bad('storeUuid and month YYYY-MM required', 400)
+    allowedStores(ctx, [storeUuid])
+    const ts = buildTimesheet(ctx.db, { storeUuid, month, staffId: args.staffId != null ? Number(args.staffId) : null })
+    return { month, planned: ts.planned, actual: ts.actual, reconciliation: ts.reconciliation, employees: ts.employees.map((e: any) => ({ id: e.id, name: e.name, evotorEmployeeUuid: e.evotorEmployeeUuid })) }
+  },
+})
+registerAiTool({
+  name: 'timesheet.propose_change', mode: 'propose', description: 'Создать предложение изменения табеля (не применяет сразу).',
+  inputSchema: { type: 'object', properties: { storeUuid: { type: 'string' }, month: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, reason: { type: 'string' }, changes: { type: 'array', items: { type: 'object' } } }, required: ['storeUuid', 'month', 'changes'] },
+  execute: (args, ctx) => {
+    const storeUuid = String(args.storeUuid ?? '')
+    const month = String(args.month ?? '')
+    if (!storeUuid || !/^\d{4}-\d{2}$/.test(month)) throw bad('storeUuid and month YYYY-MM required', 400)
+    if (!Array.isArray(args.changes) || !args.changes.length) throw bad('changes required', 400)
+    allowedStores(ctx, [storeUuid])
+    const p = createProposal(ctx.db, { tokenId: ctx.tokenId ?? 0, storeUuid, month, title: String(args.title ?? 'Предложение помощника').slice(0, 200), summary: args.summary != null ? String(args.summary).slice(0, 500) : null, reason: args.reason != null ? String(args.reason).slice(0, 500) : null, changes: args.changes as any })
+    return { proposalId: p.id, status: p.status, storeUuid, month, diff: p.diff, baseStateHash: p.baseStateHash, expiresAt: p.expiresAt }
+  },
+})
+registerAiTool({
+  name: 'documents.list', mode: 'read', description: 'Список документов закупок/накладных по статусам (черновики, проведённые).',
+  inputSchema: { type: 'object', properties: { status: { type: 'string' }, limit: { type: 'number' } } },
+  execute: (args, ctx) => {
+    const limit = Math.max(1, Math.min(100, Number(args.limit) || 30))
+    return ctx.db.prepare(`SELECT status, COUNT(*) n, COALESCE(SUM(total_kop),0) total_kop FROM purchase_invoices ${typeof args.status === 'string' && args.status ? 'WHERE status=?' : ''} GROUP BY status ORDER BY status LIMIT ?`).all(...(typeof args.status === 'string' && args.status ? [args.status, limit] : [limit]))
+  },
+})
+
+export const GLOSSARY = {
+  revenue: 'Выручка = сумма net_kop чеков SELL минус PAYBACK, по времени закрытия чека.',
+  grossProfit: 'Валовая прибыль = выручка минус себестоимость проданных товаров; постоянные расходы не входят.',
+  costPriority: 'Себестоимость: техкарта -> накладные/склад -> ручная цена товара -> missing.',
+  missing: 'missing нельзя заменять нулём: позиция подсвечивается, нужен ручной ввод.',
+}
+export function aiToolContext(ctx: { db?: typeof db; storeUuids?: string[]; tokenId?: number | null; source?: 'assistant' | 'mcp' }): AiToolContext {
+  return { db: ctx.db ?? db, storeUuids: ctx.storeUuids ?? [], tokenId: ctx.tokenId ?? null, source: ctx.source ?? 'assistant' }
+}

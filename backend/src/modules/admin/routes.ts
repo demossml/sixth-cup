@@ -126,6 +126,7 @@ import { ProductPushService } from '../../integrations/evotor/sync/ProductPushSe
 import { adminAnalytics } from './analytics'
 import { adminAnalyticsV2 } from './analyticsV2/routes'
 import { adminAi } from './ai'
+import { adminAiV2 } from '../ai/routes'
 import { adminStock } from './stock'
 import { adminCost } from './cost'
 import { adminCostTechCards } from './costTechCards'
@@ -3422,6 +3423,7 @@ adminRoutes.route('/', adminCostRecalc) // P12: пакетный пересчё�
 adminRoutes.route('/', adminAnalytics)
 adminRoutes.route('/', adminAnalyticsV2) // аналитика v2: /analytics/v2/* (только чтение)
 adminRoutes.route('/', adminAi)
+adminRoutes.route('/', adminAiV2) // Grisha 2.0: threads/chat/tool traces
 adminRoutes.route('/', adminConsole)
 adminRoutes.route('/', adminStudio) // before adminStock: /inventory/overview must win over /inventory/:id
 adminRoutes.route('/', adminStock)

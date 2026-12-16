@@ -24,7 +24,7 @@ export function createAgentToken(db: Database.Database, input: {
   const name = input.name.trim()
   if (!name) throw bad('name required', 400)
   const scopes = [...new Set(input.scopes.map((s) => s.trim()).filter(Boolean))]
-  const allowed = new Set(['timesheet:read','timesheet:propose','timesheet:proposals:read','payroll:read','stores:read'])
+  const allowed = new Set(['timesheet:read','timesheet:propose','timesheet:proposals:read','payroll:read','stores:read','mcp:read','mcp:propose'])
   if (!scopes.length || scopes.some((s) => !allowed.has(s))) throw bad('invalid scopes', 400)
   const storeUuids = [...new Set(input.storeUuids.map((s) => s.trim()).filter(Boolean))]
   if (!storeUuids.length) throw bad('storeUuids required', 400)
