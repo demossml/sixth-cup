@@ -192,6 +192,7 @@ export function computePayroll(
     status: statusRow?.status ?? 'draft',
     revision: statusRow?.revision ?? 0,
     approvedBy: statusRow?.approvedBy ?? null, approvedAt: statusRow?.approvedAt ?? null,
+    computedAt: input.now ?? Date.now(),
     rows: rowsWithDeductions,
     totals: {
       plannedMinutes: totalPlanned, rawActualMinutes: totalRaw, effectiveMinutes: totalEffective,

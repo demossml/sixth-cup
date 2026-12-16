@@ -2,7 +2,11 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, download } from '../api/client'
 import { useApi } from '../api/useApi'
-import { Badge, Button, Card, ErrorBox, Input, KpiTile, Select, Spinner, useToast } from '../ui/kit'
+import { Badge, Button, Card, Drawer, ErrorBox, Input, KpiTile, Select, Spinner, useToast } from '../ui/kit'
+import { fmtDateTime } from '../lib/format'
+import RateSettingsPanel from './RateSettingsPanel'
+import DeductionsPanel from './DeductionsPanel'
+import type { RateEmployee } from './RateChangeDialog'
 import { useBreakpoint } from '../analytics2/useBreakpoint'
 import PeriodCloseDialog from './PeriodCloseDialog'
 import ReopenDialog from './ReopenDialog'
@@ -14,7 +18,7 @@ export type PayrollPeriod = '1' | '2' | 'all'
 type RateSegment = { from: string; to: string; hourlyRateKop: number }
 type PayrollDay = { day: string; plannedMinutes: number; rawMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null; match: string; warnings: string[] }
 type PayrollDeduction = { id: number; kind: string; amountKop: number; reason: string; basisDoc?: string | null; businessDate: string; targetPeriodKey: string; warnings?: string[] }
-type PayrollRow = {
+export type PayrollRow = {
   staffId: number; employeeName: string; role: string; plannedMinutes: number; rawActualMinutes: number;
   overrideMinutes: number; effectiveMinutes: number; hourlyRateKop: number | null; amountKop: number | null;
   grossAmountKop?: number | null; deductionsKop?: number; netAmountKop?: number | null;
@@ -22,7 +26,7 @@ type PayrollRow = {
 }
 type PayrollResp = {
   storeUuid: string; month: string; period: string; periodKey: string; periodStart: string; periodEnd: string;
-  status: string; revision?: number; fromSnapshot?: boolean; approvedAt: number | null;
+  status: string; revision?: number; fromSnapshot?: boolean; approvedAt: number | null; computedAt?: number;
   rows: PayrollRow[]; totals: { plannedMinutes: number; rawActualMinutes: number; effectiveMinutes: number; amountKop: number | null; grossAmountKop?: number | null; deductionsKop?: number; netAmountKop?: number | null }
 }
 const STATUS_LABEL: Record<string, string> = { draft: 'Черновик', reopened: 'Открыт для правок', closed: 'Закрыт', posted: 'Проведён', approved: 'Закрыт' }
@@ -31,7 +35,30 @@ const hours = (m: number) => (m / 60).toLocaleString('ru-RU', { maximumFractionD
 const rub = (kop: number | null | undefined) => kop == null ? '—' : `${(kop / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`
 const rateText = (kop: number | null | undefined) => kop == null ? '—' : `${(kop / 100).toLocaleString('ru-RU')} ₽/ч`
 const kindOf = (period: PayrollPeriod): 'half_1' | 'half_2' | 'month' => period === '1' ? 'half_1' : period === '2' ? 'half_2' : 'month'
-const periodKeyOf = (month: string, period: PayrollPeriod) => period === '1' ? `${month}-1` : period === '2' ? `${month}-2` : month
+export const periodKeyOf = (month: string, period: PayrollPeriod) => period === '1' ? `${month}-1` : period === '2' ? `${month}-2` : month
+export type PayrollRowFilter = 'all' | 'amount' | 'warn'
+export type PayrollSortBy = 'name' | 'gross' | 'hours' | 'net'
+const MONTHS_RU = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
+export function periodLabel(month: string, period: PayrollPeriod): string {
+  const [y, m] = month.split('-')
+  const name = MONTHS_RU[Number(m) - 1] ?? m
+  if (period === '1') return `1–15 ${name} ${y}`
+  if (period === '2') return `16–конец ${name} ${y}`
+  return `${name} ${y}`
+}
+export function filterAndSortPayrollRows(rows: PayrollRow[], query: string, rowFilter: PayrollRowFilter, sortBy: PayrollSortBy): PayrollRow[] {
+  const q = query.trim().toLowerCase()
+  const filtered = rows.filter((r) => {
+    if (q && !r.employeeName.toLowerCase().includes(q)) return false
+    if (rowFilter === 'amount' && !((r.grossAmountKop ?? r.amountKop ?? 0) > 0)) return false
+    if (rowFilter === 'warn' && !(r.warnings?.length > 0)) return false
+    return true
+  })
+  const val = (r: PayrollRow) => sortBy === 'gross' ? (r.grossAmountKop ?? r.amountKop ?? 0) : sortBy === 'hours' ? r.effectiveMinutes : sortBy === 'net' ? (r.netAmountKop ?? -1) : 0
+  return [...filtered].sort((a, b) => sortBy === 'name' ? a.employeeName.localeCompare(b.employeeName, 'ru') : val(b) - val(a))
+}
+type PaySettings = { storeUuid: string; defaultHourlyRateKop: number | null; today: string; employees: RateEmployee[] }
+function escapeHtml(s: string): string { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string)) }
 
 function RowDetails({ row }: { row: PayrollRow }) {
   return (
@@ -86,15 +113,18 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
   const [historyId, setHistoryId] = useState<number | null>(null)
   const [confirmCloseMonth, setConfirmCloseMonth] = useState(false)
   const [query, setQuery] = useState('')
-  const [rowFilter, setRowFilter] = useState<'all' | 'amount' | 'warn'>('all')
-  const [sortBy, setSortBy] = useState<'name' | 'gross' | 'hours' | 'net'>('name')
+  const [rowFilter, setRowFilter] = useState<PayrollRowFilter>('all')
+  const [sortBy, setSortBy] = useState<PayrollSortBy>('name')
+  const [settingsPanel, setSettingsPanel] = useState<'rates' | 'deductions' | null>(null)
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
+  const settingsApi = useApi<PaySettings>(storeUuid && settingsPanel ? `/pay-settings?storeUuid=${encodeURIComponent(storeUuid)}` : null)
   useEffect(() => { setExpanded(new Set()) }, [period, month, storeUuid])
 
   const me = meApi.data
   const canClose = me ? (me.canClose ?? (me.role === 'owner' || me.role === 'manager')) : true
   const canPost = me ? (me.canPost ?? (me.role === 'owner' || me.role === 'manager')) : true
   const canReopen = me ? (me.canReopen ?? (me.role === 'owner' || me.role === 'manager')) : true
+  const canWrite = me ? (me.canTimesheetWrite !== false && me.canWrite !== false) : true
   const pRow = useMemo(() => (periodsApi.data?.periods ?? []).find((p) => p.periodKey === periodKeyOf(month, period)), [periodsApi.data, month, period])
   const h1 = (periodsApi.data?.periods ?? []).find((p) => p.periodKey === `${month}-1`)
   const h2 = (periodsApi.data?.periods ?? []).find((p) => p.periodKey === `${month}-2`)
@@ -102,7 +132,7 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
   const locked = ['closed', 'posted'].includes(status)
   const rollupReady = period === 'all' && Boolean(h1 && h2 && ['closed', 'posted'].includes(h1.status) && ['closed', 'posted'].includes(h2.status) && !['closed', 'posted'].includes(status))
   const canReopenThis = Boolean(pRow && canReopen && (status === 'posted' ? (me?.canReopenPosted ?? me?.role === 'owner') : true))
-  const reloadAll = () => { payroll.reload(); periodsApi.reload() }
+  const reloadAll = () => { payroll.reload(); periodsApi.reload(); if (settingsPanel) settingsApi.reload() }
 
   const closeMonthUnchanged = async () => {
     if (!storeUuid) return
@@ -122,17 +152,16 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
     else push('XLSX/Т-13 доступны после закрытия периода')
   }
 
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const filtered = (payroll.data?.rows ?? []).filter((r) => {
-      if (q && !r.employeeName.toLowerCase().includes(q)) return false
-      if (rowFilter === 'amount' && !(r.effectiveMinutes > 0)) return false
-      if (rowFilter === 'warn' && !(r.warnings?.length > 0)) return false
-      return true
-    })
-    const val = (r: PayrollRow) => sortBy === 'gross' ? (r.grossAmountKop ?? r.amountKop ?? 0) : sortBy === 'hours' ? r.effectiveMinutes : sortBy === 'net' ? (r.netAmountKop ?? -1) : 0
-    return [...filtered].sort((a, b) => sortBy === 'name' ? a.employeeName.localeCompare(b.employeeName, 'ru') : val(b) - val(a))
-  }, [payroll.data, query, rowFilter, sortBy])
+  const printPayroll = () => {
+    if (!payroll.data) return
+    const d = payroll.data
+    const rowsHtml = rows.map((r) => `<tr><td>${escapeHtml(r.employeeName)}</td><td style="text-align:right">${hours(r.effectiveMinutes)}</td><td style="text-align:right">${escapeHtml(rateText(r.hourlyRateKop))}</td><td style="text-align:right">${escapeHtml(rub(r.grossAmountKop ?? r.amountKop))}</td><td style="text-align:right">${escapeHtml(rub(r.deductionsKop ?? 0))}</td><td style="text-align:right"><b>${escapeHtml(rub(r.netAmountKop ?? r.amountKop))}</b></td></tr>`).join('')
+    const w = window.open('', '_blank', 'width=900,height=700')
+    if (!w) return
+    w.document.write(`<html><head><meta charset="utf-8"><title>Зарплата ${escapeHtml(periodLabel(month, period))}</title><style>body{font-family:system-ui,Arial,sans-serif;padding:24px;color:#111}h1{font-size:20px;margin:0 0 4px}p{color:#555;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:12px}th,td{padding:8px 6px;border-bottom:1px solid #ddd;text-align:left}th{background:#f5f6f8;color:#555}td:not(:first-child),th:not(:first-child){text-align:right}</style></head><body><h1>${escapeHtml(storeUuid)} · Зарплата</h1><p>${escapeHtml(periodLabel(month, period))} · ${escapeHtml(d.periodStart)} – ${escapeHtml(d.periodEnd)}</p><table><thead><tr><th>Сотрудник</th><th>Часы</th><th>Ставка</th><th>Начислено</th><th>Удержано</th><th>К выплате</th></tr></thead><tbody>${rowsHtml}</tbody></table><p style="margin-top:16px">Итого: начислено ${escapeHtml(rub(data.totals.grossAmountKop ?? data.totals.amountKop))}, удержано ${escapeHtml(rub(data.totals.deductionsKop ?? 0))}, к выплате ${escapeHtml(rub(data.totals.netAmountKop ?? data.totals.amountKop))}</p></body></html>`)
+    w.document.close(); w.focus(); w.print()
+  }
+  const rows = useMemo(() => filterAndSortPayrollRows(payroll.data?.rows ?? [], query, rowFilter, sortBy), [payroll.data, query, rowFilter, sortBy])
   const toggle = (id: number) => setExpanded((cur) => { const n = new Set(cur); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   if (!storeUuid) return <Card><div className="muted">Выберите точку</div></Card>
@@ -155,11 +184,15 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
         </div>
         <Badge tone={STATUS_TONE[status] ?? 'neutral'}>{STATUS_LABEL[status] ?? status}{pRow?.revision ? ` · рев. ${pRow.revision}` : ''}</Badge>
         {data.fromSnapshot && <Badge tone="neutral">снимок</Badge>}
-        <span style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>{data.periodStart} – {data.periodEnd}</span>
+        <span style={{ fontSize: 12, color: 'var(--c-fg-secondary)' }}>{periodLabel(month, period)} · {data.periodStart} – {data.periodEnd}</span>
+        {(data.computedAt || data.approvedAt) && <span style={{ fontSize: 11, color: 'var(--c-fg-secondary)' }}>Обновлено: {fmtDateTime(data.computedAt ?? data.approvedAt)}</span>}
         <div className="grow" />
-        <Button size="sm" variant="secondary" onClick={() => nav('/timesheet/settings')}>Ставки и удержания</Button>
+        {canWrite && <Button size="sm" variant="secondary" onClick={() => setSettingsPanel('rates')}>Ставки</Button>}
+        {canWrite && <Button size="sm" variant="secondary" onClick={() => setSettingsPanel('deductions')}>Удержания</Button>}
         <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('csv')}>CSV</Button>
         <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('xlsx')}>XLSX</Button>
+        <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={() => exportFile('t13')}>Т-13</Button>
+        <Button size="sm" variant="secondary" disabled={!storeUuid} onClick={printPayroll}>Печать</Button>
         {!locked && canClose && rollupReady && <Button size="sm" loading={busy === 'close-month'} onClick={() => setConfirmCloseMonth(true)}>Закрыть месяц без изменений</Button>}
         {!locked && canClose && !rollupReady && <Button size="sm" loading={busy === 'close'} onClick={() => setCloseOpen(true)}>Закрыть период…</Button>}
         {status === 'closed' && canPost && <Button size="sm" loading={busy === 'post'} onClick={() => void post()}>Провести</Button>}
@@ -175,7 +208,7 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
         <KpiTile label="Сотрудники / сигналы" value={`${paidCount} / ${warnCount}`} sub={warnCount ? 'есть предупреждения' : 'расчёт полный'} tone={warnCount ? 'warn' : 'neutral'} />
       </div>
 
-      {warnCount > 0 && <div style={{ fontSize: 12, color: '#9a6700' }}>Предупреждений: {warnCount}. Проверьте ставки, открытые смены и удержания в строках сотрудников.</div>}
+      {warnCount > 0 && <div style={{ fontSize: 12, color: '#9a6700', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>Предупреждений: {warnCount}. Проверьте ставки, открытые смены и удержания в строках сотрудников.{canWrite && <Button size="sm" variant="secondary" onClick={() => setSettingsPanel('rates')}>Задать ставки</Button>}</div>}
 
       <div className="an2-filters" style={{ gap: 8 }}>
         <Input aria-label="Поиск сотрудника" placeholder="Поиск сотрудника" value={query} onChange={(e) => setQuery(e.target.value)} style={{ maxWidth: 240 }} />
@@ -244,6 +277,17 @@ export default function TimesheetPayrollTab({ storeUuid, month, period, onPeriod
         </Card>
       )}
 
+      <Drawer open={settingsPanel != null} onClose={() => setSettingsPanel(null)} title={settingsPanel === 'deductions' ? 'Удержания' : 'Ставки сотрудников'} wide>
+        {settingsPanel && settingsApi.loading && !settingsApi.data && <Spinner />}
+        {settingsPanel && settingsApi.error && <ErrorBox message={settingsApi.error} onRetry={settingsApi.reload} />}
+        {settingsPanel && settingsApi.data && storeUuid && (
+          settingsPanel === 'rates' ? (
+            <RateSettingsPanel storeUuid={storeUuid} employees={settingsApi.data.employees} defaultRateKop={settingsApi.data.defaultHourlyRateKop} today={settingsApi.data.today} canWrite={canWrite} onReload={() => { settingsApi.reload(); payroll.reload() }} />
+          ) : (
+            <DeductionsPanel storeUuid={storeUuid} month={month} employees={settingsApi.data.employees.map((e) => ({ staffId: e.staffId, name: e.name }))} canWrite={canWrite} onChanged={() => { settingsApi.reload(); payroll.reload() }} />
+          )
+        )}
+      </Drawer>
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={kindOf(period)} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(); push('Период закрыт') }} />}
       <ReopenDialog open={reopenOpen} periodId={pRow?.id ?? null} periodKey={pRow?.periodKey ?? periodKeyOf(month, period)} posted={status === 'posted'} onClose={() => setReopenOpen(false)} onDone={() => { reloadAll(); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
