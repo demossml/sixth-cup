@@ -817,9 +817,19 @@ export const adminStudio = new Hono()
 
   /* ═════════ STOCK: recipes + snapshot ═════════ */
   .get('/stock/recipes', (c) => {
-    const products = all<{ id: number; name: string; groupName: string | null; price: number }>(
-      `SELECT p.id, p.name, p.price, g.name AS groupName FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
-       ORDER BY p.name COLLATE NOCASE`).map((p) => p)
+    const scope = String(c.req.query('scope') || 'sellable')
+    const where = scope === 'all' ? '' : scope === 'hidden' ? 'WHERE COALESCE(p.available,1)=0' : 'WHERE COALESCE(p.available,1)=1'
+    const products = all<{
+      id: number; name: string; groupName: string | null; price: number; available: number;
+      isMono: number | null; groupIsMono: number | null; isCombo: number | null
+    }>(
+      `SELECT p.id, p.name, p.price, COALESCE(p.available,1) AS available,
+              p.is_mono AS isMono, c.default_is_mono AS groupIsMono, p.is_combo AS isCombo,
+              g.name AS groupName
+         FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
+         LEFT JOIN categories c ON c.id = p.category_id
+         ${where}
+        ORDER BY p.name COLLATE NOCASE`).map((p) => p)
     const norms = all<{ productId: number }>(
       `SELECT n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty, n.source,
               i.name AS itemName, i.unit
@@ -832,6 +842,11 @@ export const adminStudio = new Hono()
           ORDER BY id DESC`,
       ).map((r) => [Number(r.productId), r.name]),
     )
+    const activeCardByProduct = new Map(
+      all<{ productId: number; id: number; name: string }>(
+        `SELECT id, product_id AS productId, name FROM tech_cards WHERE product_id IS NOT NULL AND status='active' ORDER BY id DESC`,
+      ).map((r) => [Number(r.productId), { id: Number(r.id), name: String(r.name) }]),
+    )
     const modes = new Map(all<{ product_id: number; mode: string }>(`SELECT product_id, mode FROM product_recipe_modes`).map((m) => [m.product_id, m.mode]))
     const sold = new Map(all<{ product_id: number; q: number }>(
       `SELECT product_id, SUM(qty) q FROM sales_lines WHERE product_id IS NOT NULL AND closed_at >= ? GROUP BY product_id`, now() - 30 * DAY,
@@ -839,16 +854,24 @@ export const adminStudio = new Hono()
     const by = new Map<number, Row[]>()
     for (const n of norms) (by.get(n.productId) ?? by.set(n.productId, []).get(n.productId)!).push(n as unknown as Row)
     return c.json({
+      scope,
       recipes: products.map((p) => {
         const comps = by.get(p.id) ?? []
         const mode = modes.get(p.id) ?? (comps.length ? 'raw' : 'unset')
+        const active = activeCardByProduct.get(p.id)
         return {
           productId: p.id,
           product: p.name,
           group: p.groupName,
+          available: Number(p.available) !== 0,
+          isMono: p.isMono === 1 || (p.isMono == null && p.groupIsMono === 1),
+          isCombo: p.isCombo === 1,
           mode,
           sold30d: sold.get(p.id) ?? 0,
           techCardName: cardByProduct.get(p.id) ?? null,
+          managedByTechCard: active ? true : false,
+          activeTechCardId: active?.id ?? null,
+          activeTechCardName: active?.name ?? null,
           components: comps,
         }
       }),
@@ -865,16 +888,16 @@ export const adminStudio = new Hono()
       const pid = idParam(c.req.param('productId'))
       if (!one(`SELECT id FROM products WHERE id=?`, pid)) throw bad('Товар не найден', 404)
       const p = c.req.valid('json')
+      const activeCard = one<{ id: number }>(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' LIMIT 1`, pid)
+      if (activeCard) throw bad(`У товара есть активная техкарта #${activeCard.id} — списание настраивается в техкарте`, 409)
       const manualMode = p.mode === 'piece' ? 'direct' : p.mode
       if ((p.mode === 'direct' || p.mode === 'piece') && p.components.length !== 1) {
         throw bad('Цельный продукт: выберите одну складскую позицию', 400)
       }
       if (p.mode !== 'none' && !p.components.length) throw bad('Добавьте хотя бы один компонент или выберите «Без списания»', 400)
-      const activeCard = one<{ id: number }>(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' LIMIT 1`, pid)
-      if (activeCard) throw bad('У товара есть активная техкарта — списание настраивается в техкарте', 409)
       db.transaction(() => {
-        db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, updated_at) VALUES(?,?,?)
-                    ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`).run(pid, manualMode, now())
+        db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, source, card_id, updated_at) VALUES(?,?,'manual',NULL,?)
+                    ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, source='manual', card_id=NULL, updated_at=excluded.updated_at`).run(pid, manualMode, now())
         db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(pid)
         // P10: ручная норма — источник 'manual' (публикация карты перезапишет на 'techcard').
         const ins = db.prepare(

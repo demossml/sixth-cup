@@ -130,12 +130,18 @@ describe('P10: норма из техкарты', () => {
     })
     expect(created.status).toBe(200)
     const cardId = Number(((await created.json()) as { card: { id: number } }).card.id)
-    const published = await app.request(`/api/admin/cost/tech-cards/${cardId}/publish`, {
+    const needConfirm = await app.request(`/api/admin/cost/tech-cards/${cardId}/publish`, {
       method: 'POST', headers: H_ADMIN, body: '{}',
+    })
+    expect(needConfirm.status).toBe(409)
+    const published = await app.request(`/api/admin/cost/tech-cards/${cardId}/publish`, {
+      method: 'POST', headers: H_ADMIN, body: JSON.stringify({ confirmOverwriteManual: true }),
     })
     expect(published.status).toBe(200)
 
-    // Количество из карты, источник — техкарта (значит предупреждение в UI уместно).
+    // Количество из карты, источник — техкарта; ручная норма сохранена в backup.
     expect(normRow()).toMatchObject({ qty: 0.25, source: 'techcard' })
+    const backup = db.prepare('SELECT COUNT(*) AS n FROM product_recipe_manual_backups WHERE product_id=? AND restored_at IS NULL').get(PRODUCT) as { n: number }
+    expect(backup.n).toBeGreaterThan(0)
   })
 })

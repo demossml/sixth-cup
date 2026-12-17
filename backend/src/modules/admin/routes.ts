@@ -1074,6 +1074,7 @@ export const adminRoutes = new Hono()
         action: z.enum(['create', 'link', 'unlink']),
         techCardId: z.number().int().positive().optional(),
         name: z.string().min(1).max(120).optional(),
+        confirmOverwriteManual: z.boolean().optional(),
       }),
     ),
     (c) => {
@@ -1102,7 +1103,7 @@ export const adminRoutes = new Hono()
         }
         db.transaction(() => {
           db.prepare(`UPDATE tech_cards SET product_id=?, updated_at=? WHERE id=?`).run(productId, Date.now(), tid)
-          if (card.status === 'active') projectCard(tid)
+          if (card.status === 'active') projectCard(tid, { confirmOverwriteManual: body.confirmOverwriteManual === true })
         })()
         c.set('audit', {
           entity: 'tech-cards', entityId: String(tid),
@@ -1122,12 +1123,23 @@ export const adminRoutes = new Hono()
           if (remainingActive.length) {
             projectCard(remainingActive[0].id)
           } else {
-            // Убираем нормы, спроецированные техкартой (включая старые строки без source); ручные нормы не трогаем.
-            db.prepare(`DELETE FROM product_stock_norms WHERE product_id=? AND (source='techcard' OR source IS NULL)`).run(productId)
-            const manualNorms = (db.prepare(`SELECT COUNT(*) AS n FROM product_stock_norms WHERE product_id=? AND source='manual'`).get(productId) as { n: number }).n
-            const derived = card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
-            if (!manualNorms) {
-              db.prepare(`DELETE FROM product_recipe_modes WHERE product_id=? AND mode=?`).run(productId, derived)
+            const backup = db.prepare(`SELECT id, mode, norms_json AS normsJson FROM product_recipe_manual_backups WHERE product_id=? AND restored_at IS NULL ORDER BY id DESC LIMIT 1`).get(productId) as { id: number; mode: string; normsJson: string } | undefined
+            if (backup) {
+              // Возвращаем ручную рецептуру, которую перекрыла опубликованная карта.
+              db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(productId)
+              const ins = db.prepare(`INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?,?,?,'manual')`)
+              for (const n of JSON.parse(backup.normsJson) as { stockItemId: number; qty: number }[]) ins.run(productId, Number(n.stockItemId), Number(n.qty))
+              db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, source, card_id, updated_at) VALUES(?,?,'manual',NULL,?)
+                          ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, source='manual', card_id=NULL, updated_at=excluded.updated_at`).run(productId, backup.mode, Date.now())
+              db.prepare(`UPDATE product_recipe_manual_backups SET restored_at=? WHERE id=?`).run(Date.now(), backup.id)
+            } else {
+              // Убираем нормы, спроецированные техкартой (включая старые строки без source); ручные нормы не трогаем.
+              db.prepare(`DELETE FROM product_stock_norms WHERE product_id=? AND (source='techcard' OR source IS NULL)`).run(productId)
+              const manualNorms = (db.prepare(`SELECT COUNT(*) AS n FROM product_stock_norms WHERE product_id=? AND source='manual'`).get(productId) as { n: number }).n
+              const derived = card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
+              if (!manualNorms) {
+                db.prepare(`DELETE FROM product_recipe_modes WHERE product_id=? AND mode=? AND COALESCE(source,'legacy') IN ('techcard','legacy')`).run(productId, derived)
+              }
             }
             const resolved = resolveProductUnitCost(db, { productId, storeUuid: '', at: Date.now() })
             db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(

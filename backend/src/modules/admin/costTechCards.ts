@@ -197,12 +197,15 @@ function itemById(id: number): ItemRow | undefined {
     .get(id) as ItemRow | undefined
 }
 
-export function lastInventoryAt(storeUuid = ''): number | null {
+export function lastInventoryAt(storeUuid = '', at?: number): number | null {
+  const cutoff = at == null ? null : Number(at)
   const row = db
     .prepare(
-      `SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full' ${storeUuid ? `AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')` : ''}`,
+      `SELECT MAX(posted_at) AS at FROM inventory_docs WHERE status='posted' AND kind='full'
+       ${cutoff != null ? 'AND posted_at <= ?' : ''}
+       ${storeUuid ? `AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')` : ''}`,
     )
-    .get(...(storeUuid ? [storeUuid] : [])) as { at: number | null } | undefined
+    .get(...((cutoff != null ? [cutoff] : []) as unknown[]).concat(storeUuid ? [storeUuid] : [])) as { at: number | null } | undefined
   return row?.at ?? null
 }
 
@@ -227,7 +230,7 @@ function productOf(id: number | null | undefined): { id: number; name: string; p
  * Возвращает карту «позиция → копейки за её базовую единицу».
  */
 export function unitCostMap(at = now(), windowDays = 90, storeUuid = ''): Map<number, { costKop: number | null; source: string }> {
-  const since = priceWindowStart(at, lastInventoryAt(storeUuid), windowDays)
+  const since = priceWindowStart(at, lastInventoryAt(storeUuid, at), windowDays)
 
   const purchases = db
     .prepare(
@@ -773,7 +776,7 @@ function cardGraph(): Record<number, number[]> {
 }
 
 /** Проекция карты на склад: нормы списания + режим + себестоимость товара для кассы. */
-export function projectCard(cardId: number): { norms: number; costKop: number | null } {
+export function projectCard(cardId: number, opts: { confirmOverwriteManual?: boolean } = {}): { norms: number; costKop: number | null } {
   const card = cardRow(cardId)
   if (!card) return { norms: 0, costKop: null }
   const version = activeVersion(cardId)
@@ -806,24 +809,29 @@ export function projectCard(cardId: number): { norms: number; costKop: number | 
   }
   db.transaction(() => {
     if (card.productId) {
+      const manualNorms = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=? AND source='manual'`).all(card.productId) as { stockItemId: number; qty: number }[]
+      const oldMode = db.prepare(`SELECT mode, source FROM product_recipe_modes WHERE product_id=?`).get(card.productId) as { mode: string; source: string } | undefined
+      const hasManual = manualNorms.length > 0 || oldMode?.source === 'manual'
+      if (hasManual && !opts.confirmOverwriteManual) {
+        throw bad('У товара есть ручная рецептура. Подтвердите замену техкартой', 409)
+      }
+      if (hasManual) {
+        db.prepare(
+          `INSERT INTO product_recipe_manual_backups(product_id, mode, norms_json, created_at, card_id) VALUES(?,?,?,?,?)`,
+        ).run(card.productId, oldMode?.mode ?? 'raw', JSON.stringify(manualNorms), now(), cardId)
+      }
       db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(card.productId)
-      // P10: метка источника нормы — спроецировано техкартой (не блокирует ручную правку).
       const ins = db.prepare(
         `INSERT OR REPLACE INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?,?,?,'techcard')`,
       )
       for (const [itemId, qty] of stockUsage) ins.run(card.productId, itemId, qty)
-      const mode =
-        card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
+      const mode = card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
       db.prepare(
-        `INSERT INTO product_recipe_modes(product_id, mode, updated_at) VALUES(?,?,?)
-         ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`,
-      ).run(card.productId, mode, now())
+        `INSERT INTO product_recipe_modes(product_id, mode, source, card_id, updated_at) VALUES(?,?, 'techcard', ?, ?)
+         ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, source='techcard', card_id=excluded.card_id, updated_at=excluded.updated_at`,
+      ).run(card.productId, mode, cardId, now())
       if (costPerUnit != null) {
-        db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(
-          Math.round(costPerUnit),
-          now(),
-          card.productId,
-        )
+        db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(Math.round(costPerUnit), now(), card.productId)
       }
     }
   })()
@@ -1138,15 +1146,16 @@ export const adminCostTechCards = new Hono()
     },
   )
 
-  .post('/cost/tech-cards/:id/publish', (c) => {
+  .post('/cost/tech-cards/:id/publish', async (c) => {
     requireWrite(c)
     const id = Number(c.req.param('id'))
     const card = cardRow(id)
     if (!card) throw bad('Техкарта не найдена', 404)
     const cycle = findCycle(cardGraph(), id)
     if (cycle) throw bad(`Заготовка входит сама в себя: ${cycle.join(' → ')}`, 400)
+    const body = await c.req.json().catch(() => ({})) as { confirmOverwriteManual?: boolean }
     db.prepare(`UPDATE tech_cards SET status='active', updated_at=? WHERE id=?`).run(now(), id)
-    const projection = projectCard(id)
+    const projection = projectCard(id, { confirmOverwriteManual: body?.confirmOverwriteManual === true })
     return c.json({ ok: true, projection, card: serializeCard(id) })
   })
 
@@ -2888,6 +2897,7 @@ export function productTechCardCostKop(
     .all(productId) as { id: number }[]
   if (!cards.length) return null
   const costs = unitCostMap(at, 90, storeUuid)
+  let incomplete: { unitCostKop: null; cardId: number; versionId: number; incomplete: true } | null = null
   for (const row of cards) {
     const card = cardRow(row.id)
     const version = activeVersion(row.id, at)
@@ -2902,10 +2912,13 @@ export function productTechCardCostKop(
       const c = manual ? l.manualUnitCostKop : l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null
       return c == null || c <= 0
     })
-    if (unit == null || unit < 0 || hasZeroOrMissing || totals.missing) return { unitCostKop: null, cardId: row.id, versionId: version.id, incomplete: true }
+    if (unit == null || unit < 0 || hasZeroOrMissing || totals.missing) {
+      if (!incomplete) incomplete = { unitCostKop: null, cardId: row.id, versionId: version.id, incomplete: true }
+      continue
+    }
     return { unitCostKop: Math.round(unit), cardId: row.id, versionId: version.id, incomplete: false }
   }
-  return null
+  return incomplete
 }
 
 export function cardUnitCosts(): { byProduct: Map<number, number>; byName: Map<string, number> } {

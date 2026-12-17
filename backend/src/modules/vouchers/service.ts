@@ -1,10 +1,22 @@
 import { z } from 'zod'
 import { db } from '../../db'
 import { config } from '../../config'
+import { addDays, dayStartMs, localParts } from '../admin/analyticsV2/time'
 
 export type VoucherTuple = [number, 'p' | 'f', number, number]
 
-export const todayDay = () => Math.floor(Date.now() / 86_400_000)
+const VOUCHER_TZ = process.env.BUSINESS_TZ || 'Europe/Moscow'
+function dayNumber(day: string): number {
+  const [y, m, d] = day.split('-').map(Number)
+  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000)
+}
+function dayStringFromNumber(n: number): string {
+  return new Date(n * 86_400_000).toISOString().slice(0, 10)
+}
+export const todayDay = () => dayNumber(localParts(Date.now(), VOUCHER_TZ, 0).day)
+export function expiresAtForDay(day: number): number {
+  return dayStartMs(addDays(dayStringFromNumber(day), 1), VOUCHER_TZ, 0) - 1
+}
 
 export function grantVoucher(userId: number, code: string) {
   const t = db.prepare('SELECT * FROM voucher_templates WHERE code=?').get(code) as
@@ -12,8 +24,9 @@ export function grantVoucher(userId: number, code: string) {
     | undefined
   if (!t) throw new Error(`Unknown voucher template ${code}`)
   if (t.active === 0) throw new Error(`Шаблон ${code} выключен и не может выдаваться`)
-  db.prepare(`INSERT INTO vouchers(user_id,template_id,title,kind,value,expires_day)
-              VALUES(?,?,?,?,?,?)`).run(userId, t.id, t.title, t.kind, t.value, todayDay() + t.valid_days)
+  const expiresDay = todayDay() + t.valid_days
+  db.prepare(`INSERT INTO vouchers(user_id,template_id,title,kind,value,expires_day,expires_at)
+              VALUES(?,?,?,?,?,?,?)`).run(userId, t.id, t.title, t.kind, t.value, expiresDay, expiresAtForDay(expiresDay))
 }
 
 /**
@@ -27,13 +40,14 @@ export function grantVoucherOnce(userId: number, code: string): boolean {
     | undefined
   if (!t) throw new Error(`Unknown voucher template ${code}`)
   if (t.active === 0) throw new Error(`Шаблон ${code} выключен и не может выдаваться`)
+  const expiresDay = todayDay() + t.valid_days
   const r = db
     .prepare(
-      `INSERT INTO vouchers(user_id,template_id,title,kind,value,expires_day)
-       SELECT ?,?,?,?,?,?
+      `INSERT INTO vouchers(user_id,template_id,title,kind,value,expires_day,expires_at)
+       SELECT ?,?,?,?,?,?,?
        WHERE NOT EXISTS (SELECT 1 FROM vouchers WHERE user_id=? AND template_id=?)`,
     )
-    .run(userId, t.id, t.title, t.kind, t.value, todayDay() + t.valid_days, userId, t.id)
+    .run(userId, t.id, t.title, t.kind, t.value, expiresDay, expiresAtForDay(expiresDay), userId, t.id)
   return r.changes === 1
 }
 
@@ -46,9 +60,11 @@ export function activeVouchers(userId: number): VoucherTuple[] {
   const rows = db.prepare(`
     SELECT v.id, v.kind, v.value, v.expires_day FROM vouchers v
     LEFT JOIN voucher_templates t ON t.id = v.template_id
-    WHERE v.user_id=? AND v.used_at IS NULL AND v.expires_day>=? AND COALESCE(t.active, 1)=1
-    ORDER BY v.expires_day LIMIT ?`)
-    .all(userId, todayDay(), config.maxVouchersInCard) as
+    WHERE v.user_id=? AND v.used_at IS NULL
+      AND COALESCE(v.expires_at, (v.expires_day + 1) * 86400000) > ?
+      AND COALESCE(t.active, 1)=1
+    ORDER BY COALESCE(v.expires_at, (v.expires_day + 1) * 86400000) LIMIT ?`)
+    .all(userId, Date.now(), config.maxVouchersInCard) as
     { id: number; kind: string; value: number; expires_day: number }[]
   // D-08: в БД fixed хранится в копейках, PWA показывает рубли.
   return rows.map((r): VoucherTuple => [

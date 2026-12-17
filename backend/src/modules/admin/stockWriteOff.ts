@@ -23,17 +23,17 @@ export type WriteOffResult = {
   skippedNoNorms: number
   /** P11: позиции, у которых режим `none` — списание пропущено (только при включённом флаге). */
   skippedModeNone: number
+  /** direct-рецептура должна иметь ровно одну норму; старые multi-нормы не списываем вслепую. */
+  skippedDirectInvalid: number
 }
 
 /**
  * P11: учитывать ли режим списания товара (`product_recipe_modes.mode`).
  *
- * По умолчанию **выключено**: поведение списания остаётся ровно как было (полное
- * регрессионное совпадение). Включается осознанно: `STOCK_RESPECT_WRITE_OFF_MODE=1`.
- *
- * Реализовано только `none` («не списывать»): остальные режимы (`raw`, `piece`) и сейчас
- * означают «списывать по нормам», поэтому флаг на них не влияет. Семантика `semi`/
- * `semi_then_ingredients` пока не определена (нужны остатки заготовок) — см. отчёт P11.
+ * Бизнес-правило: `none` всегда означает «не списывать». Флаг
+ * `STOCK_RESPECT_WRITE_OFF_MODE=0` оставлен только как deprecated аварийный legacy-режим.
+ * Реализовано для `none`; `raw`, `direct`, `piece` списывают по нормам (для `direct`
+ * допускается ровно одна норма, иначе списание пропускается и сигнализируется).
  */
 export function respectsWriteOffMode(): boolean {
   // Режим списания уважаем по умолчанию: none = не списывать, direct/raw/piece = списывать по нормам.
@@ -48,7 +48,7 @@ export function writeOffSellByNorms(
   docId: string,
   positions: { productUuid: string | null; qty: number }[],
 ): WriteOffResult {
-  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0 }
+  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0, skippedDirectInvalid: 0 }
   if (!positions.length) return res
   const netMode = milkNettingMode()
   // P11: режим читается только при флаге; без флага — прежнее поведение байт-в-байт.
@@ -113,18 +113,20 @@ export function writeOffSellByNorms(
         res.skippedNoProduct++
         continue
       }
-      // P11: режим `none` означает «продажа не уменьшает склад» — уважаем его только при флаге.
-      if (respectMode) {
-        modeOf ??= db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=?`) as never
-        const mode = (modeOf.get(prod.id) as { mode: string } | undefined)?.mode
-        if (mode === 'none') {
-          res.skippedModeNone++
-          continue
-        }
+      modeOf ??= db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=?`) as never
+      const mode = (modeOf.get(prod.id) as { mode: string } | undefined)?.mode
+      // none = не списывать (флаг оставлен только как deprecated legacy-переключатель).
+      if (respectMode && mode === 'none') {
+        res.skippedModeNone++
+        continue
       }
       const norms = normsFor.all(prod.id) as { stockItemId: number; qty: number }[]
       if (!norms.length) {
         res.skippedNoNorms++
+        continue
+      }
+      if (mode === 'direct' && norms.length !== 1) {
+        res.skippedDirectInvalid++
         continue
       }
       for (const n of norms) {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApi } from '../../api/useApi'
 import { api } from '../../api/client'
 import { Badge, Button, Card, Drawer, EmptyState, ErrorBox, Field, Select, Skeleton, useToast } from '../../ui/kit'
@@ -15,6 +16,12 @@ type Recipe = {
   product: string
   group: string | null
   mode: 'raw' | 'piece' | 'direct' | 'none' | 'unset'
+  available?: boolean
+  isMono?: boolean
+  isCombo?: boolean
+  managedByTechCard?: boolean
+  activeTechCardId?: number | null
+  activeTechCardName?: string | null
   sold30d: number
   /** P10: имя техкарты товара — для предупреждения о перезаписи ручной нормы. */
   techCardName?: string | null
@@ -41,7 +48,9 @@ export default function RecipesTab({
   onItemsImported?: () => void
 }) {
   const toast = useToast()
-  const list = useApi<{ recipes: Recipe[] }>('/stock/recipes')
+  const navigate = useNavigate()
+  const [scope, setScope] = useState<'sellable' | 'hidden' | 'all'>('sellable')
+  const list = useApi<{ recipes: Recipe[] }>(`/stock/recipes?scope=${scope}`)
   const [importOpen, setImportOpen] = useState(false)
   const [edit, setEdit] = useState<Recipe | null>(null)
   const [mode, setMode] = useState<'raw' | 'piece' | 'direct' | 'none'>('raw')
@@ -109,6 +118,11 @@ export default function RecipesTab({
           Добавьте ингредиенты из письма или прайса — проверьте распознанные фасовки и цены до сохранения.
         </p>
         <div className="flex items-center gap-2">
+          <div className="flex gap-1">
+            <Button size="sm" variant={scope === 'sellable' ? 'secondary' : 'ghost'} onClick={() => setScope('sellable')}>Продаваемые</Button>
+            <Button size="sm" variant={scope === 'hidden' ? 'secondary' : 'ghost'} onClick={() => setScope('hidden')}>Скрытые</Button>
+            <Button size="sm" variant={scope === 'all' ? 'secondary' : 'ghost'} onClick={() => setScope('all')}>Все</Button>
+          </div>
           <HelpLink article="logic-writeoff" />
           <Button onClick={() => setImportOpen((open) => !open)}>
             <Upload size={14} /> Импорт ингредиентов
@@ -159,9 +173,16 @@ export default function RecipesTab({
                         return <span title={src.title}><Badge tone={src.tone} icon={false}>{src.label}</Badge></span>
                       })()}
                       <Badge tone={m.tone}>{m.label}</Badge>
-                      <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => open(r)}>
-                        Изменить
-                      </Button>
+                      {r.isMono || r.isCombo ? <Badge tone="neutral" icon={false}>{r.isCombo ? 'комбо' : 'монопродукт'}</Badge> : null}
+                      {r.managedByTechCard ? (
+                        <Button size="sm" variant="secondary" onClick={() => navigate(`/cost?card=${r.activeTechCardId}`)}>
+                          Открыть техкарту
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => open(r)}>
+                          Изменить
+                        </Button>
+                      )}
                     </div>
                   </li>
                 )
