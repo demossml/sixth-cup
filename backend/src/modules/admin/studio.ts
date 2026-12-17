@@ -17,6 +17,9 @@ import { bad } from '../../lib/errors'
 import { toCsv } from './consoleLib'
 import { assertNormSane, normalizeStoreUuid } from './stock'
 import { consumeFefo } from './stockFefo'
+import { featureFlagEnabled } from '../../lib/featureFlags'
+import { assertPeriodOpen } from './periodLocks'
+import { localDayString } from '../../lib/businessDay'
 
 const now = () => Date.now()
 const DAY = 86_400_000
@@ -527,6 +530,7 @@ export const adminStudio = new Hono()
     if (!r) throw bad('Возврат не найден', 404)
     if (r.status === 'posted') throw bad('Уже проведён', 400)
     if (r.status === 'cancelled') throw bad('Возврат отменён', 400)
+    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, r.store_uuid, localDayString())
     const ls = all<{ stock_item_id: number; qty: number }>(`SELECT stock_item_id, qty FROM supplier_return_lines WHERE return_id=?`, id)
     if (!ls.length) throw bad('Нет строк', 400)
     const t = now()

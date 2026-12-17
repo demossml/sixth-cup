@@ -248,6 +248,7 @@ function MenuTab({ q }: { q: string }) {
     return hBarOption(rows, { money: rankMetric === 'revenue', label: rankMetric === 'qty' ? 'Шт' : rankMetric === 'margin' ? 'Маржа %' : rankMetric === 'share' ? 'Доля %' : 'Выручка', mobile })
   }, [rankRows, rankMetric, rankSort, mobile])
   const matrixOpt = useMemo(() => (m.data ? menuMatrixOption(m.data, mobile) : null), [m.data, mobile])
+  const cogsShadow = useReport<{ techcard: { cogsKop: number | null; complete: boolean }; fefo: { available: boolean; cogsKop: number | null; missingCostMovements: number }; diffKop: number | null; diffPct: number | null }>(`${B}/cogs-shadow?${q}`)
   const compareOpt = useMemo(() => (compare.data ? productCompareOption(compare.data.series, { metric: compareMetric as 'qty' | 'revenue' | 'checks', mobile }) : null), [compare.data, compareMetric, mobile])
   if (p.error) return <ErrorBox message={p.error} onRetry={p.reload} />
   if (!p.data) return <Spinner />
@@ -311,6 +312,17 @@ function MenuTab({ q }: { q: string }) {
           </div>
         ) : matrixOpt ? <EChart option={matrixOpt} height={360} ariaLabel="Матрица популярность и маржа" onPointClick={(p) => { const name = String((p as { name?: string }).name ?? ''); const row = m.data?.rows.find((r) => r.name === name); if (row) setDetailKey(row.key) }} /> : m.error ? <ErrorBox message={m.error} onRetry={m.reload} /> : <Spinner />}
       </ChartFrame>
+      {cogsShadow.data && (
+        <div className="rounded-xl border border-line bg-white p-3 text-sm">
+          <b>Shadow COGS</b>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6 }}>
+            <span>Техкарты: {cogsShadow.data.techcard.cogsKop == null ? 'нет полной себестоимости' : fmtKop(cogsShadow.data.techcard.cogsKop)}</span>
+            <span>FEFO: {!cogsShadow.data.fefo.available || cogsShadow.data.fefo.cogsKop == null ? 'нет данных' : fmtKop(cogsShadow.data.fefo.cogsKop)}</span>
+            <span>Разница: {cogsShadow.data.diffKop == null ? '—' : `${fmtKop(cogsShadow.data.diffKop)}${cogsShadow.data.diffPct == null ? '' : ` (${fmtPct(cogsShadow.data.diffPct)})`}`}</span>
+          </div>
+          {cogsShadow.data.fefo.missingCostMovements > 0 && <div style={{ color: 'var(--an2-warn)', marginTop: 4 }}>Движений без стоимости: {cogsShadow.data.fefo.missingCostMovements}</div>}
+        </div>
+      )}
       <ChartFrame title="ABC / Парето" subtitle="Выручка по позициям" ariaLabel="Выручка по позициям меню" height={mobile ? 260 : 340} mobileHeight={260}>
         {opt && <EChart option={opt} height={mobile ? 260 : 340} ariaLabel="Выручка по позициям меню" />}
       </ChartFrame>
