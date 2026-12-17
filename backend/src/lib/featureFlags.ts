@@ -11,6 +11,7 @@ export const FEATURE_FLAGS = [
   'FEATURE_STAFF_V2',
   'FEATURE_GRISHA_TOOLS_V2',
   'FEATURE_NEW_READ_MODELS',
+  'FEATURE_PERIOD_LOCKS',
 ] as const
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[number]
 

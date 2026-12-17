@@ -22,9 +22,9 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
   it('миграции применены, checksum записан, повторный запуск идемпотентен', () => {
     const st = getMigrationStatus()
     expect(st.migrationsOk).toBe(true)
-    expect(st.schemaVersion).toBe('144_stage0_feature_flags')
+    expect(st.schemaVersion).toBe('145_period_locks')
     expect(st.pendingMigrations).toBe(0)
-    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('144_stage0_feature_flags') as { checksum: string } | undefined
+    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('145_period_locks') as { checksum: string } | undefined
     expect(row?.checksum).toMatch(/^[a-f0-9]{64}$/)
     const again = runMigrations(db)
     expect(again.pendingMigrations).toBe(0)
@@ -36,7 +36,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     expect(r.status).toBe(200)
     const body = await r.json() as Record<string, unknown>
     expect(body.ok).toBe(true)
-    expect(body.schemaVersion).toBe('144_stage0_feature_flags')
+    expect(body.schemaVersion).toBe('145_period_locks')
     expect(body.migrationsOk).toBe(true)
     expect(body.pendingMigrations).toBe(0)
   })
@@ -51,7 +51,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     const r = await app.request('/api/admin/system/migrations', { headers: H })
     expect(r.status).toBe(200)
     const body = await r.json() as { status: { schemaVersion: string }; events: unknown[] }
-    expect(body.status.schemaVersion).toBe('144_stage0_feature_flags')
+    expect(body.status.schemaVersion).toBe('145_period_locks')
     expect(Array.isArray(body.events)).toBe(true)
     const saved = await app.request('/api/admin/system/feature-flags/FEATURE_NEW_READ_MODELS', {
       method: 'PUT', headers: H, body: JSON.stringify({ enabled: false }),
@@ -69,6 +69,22 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     const body = await r.json() as { techcard?: unknown; fefo?: { available?: boolean } }
     expect(body.techcard).toBeTruthy()
     expect(typeof body.fefo?.available).toBe('boolean')
+  })
+
+  it('core-readiness и period-locks отвечают', async () => {
+    const r = await app.request('/api/admin/system/core-readiness', { headers: H })
+    expect(r.status).toBe(200)
+    const body = await r.json() as { checks?: { outboxPending?: number }; ready?: boolean }
+    expect(typeof body.checks?.outboxPending).toBe('number')
+    const lock = await app.request('/api/admin/system/period-locks', {
+      method: 'POST', headers: H, body: JSON.stringify({ storeUuid: 'S1', dateFrom: '2026-12-01', dateTo: '2026-12-31', reason: 'test' }),
+    })
+    expect(lock.status).toBe(200)
+    const lockBody = await lock.json() as { lock: { id: number } }
+    const list = await app.request('/api/admin/system/period-locks?storeUuid=S1', { headers: H })
+    expect((await list.json() as { locks: unknown[] }).locks.length).toBeGreaterThan(0)
+    const un = await app.request(`/api/admin/system/period-locks/${lockBody.lock.id}/unlock`, { method: 'POST', headers: H })
+    expect(un.status).toBe(200)
   })
 
 })

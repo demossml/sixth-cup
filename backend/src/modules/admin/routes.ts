@@ -135,6 +135,8 @@ import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
 import { getMigrationStatus, listMigrationEvents } from '../../db/migrate'
 import { listFeatureFlags, setFeatureFlag, FEATURE_FLAGS, type FeatureFlagKey } from '../../lib/featureFlags'
+import { listPeriodLocks, lockPeriod, unlockPeriod } from './periodLocks'
+import { stockExceptions } from './stockSignals'
 import { adminMenuLayouts } from './menuLayouts'
 import { adminPoster } from './poster'
 import { adminMenuAssets } from './menuAssets'
@@ -3296,6 +3298,46 @@ export const adminRoutes = new Hono()
     flags: listFeatureFlags(db),
     available: FEATURE_FLAGS,
   }))
+  .get('/system/period-locks', (c) => c.json({ locks: listPeriodLocks(db, c.req.query('storeUuid') || undefined) }))
+  .post('/system/period-locks', async (c) => {
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner' && role !== 'manager') throw bad('Недостаточно прав', 403)
+    const body = await c.req.json().catch(() => null) as { storeUuid?: string; dateFrom?: string; dateTo?: string; reason?: string | null } | null
+    if (!body?.storeUuid || !body.dateFrom || !body.dateTo) throw bad('storeUuid, dateFrom, dateTo обязательны', 400)
+    const lock = lockPeriod(db, { storeUuid: body.storeUuid, dateFrom: body.dateFrom, dateTo: body.dateTo, reason: body.reason ?? null, by: role })
+    c.set('audit' as never, { entity: 'period-locks', entityId: String(lock.id), summary: `Блокировка периода ${lock.dateFrom}..${lock.dateTo}` } as never)
+    return c.json({ ok: true, lock })
+  })
+  .post('/system/period-locks/:id/unlock', (c) => {
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner') throw bad('Только владелец может снять блокировку периода', 403)
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) throw bad('Некорректный id', 400)
+    if (!unlockPeriod(db, id, role)) throw bad('Блокировка не найдена или уже снята', 404)
+    c.set('audit' as never, { entity: 'period-locks', entityId: String(id), summary: 'Снята блокировка периода' } as never)
+    return c.json({ ok: true })
+  })
+  .get('/system/core-readiness', (c) => {
+    const count = (sql: string, ...args: unknown[]) => {
+      try { return Number((db.prepare(sql).get(...args) as { n?: number } | undefined)?.n ?? 0) || 0 } catch { return 0 }
+    }
+    const legacyNorms = count(`SELECT COUNT(*) AS n FROM product_stock_norms WHERE source='legacy_unknown'`)
+    const directInvalid = count(`SELECT COUNT(*) AS n FROM products p JOIN product_recipe_modes m ON m.product_id=p.id AND m.mode='direct' WHERE (SELECT COUNT(*) FROM product_stock_norms n WHERE n.product_id=p.id) <> 1`)
+    const legacyVoucherExpiry = count(`SELECT COUNT(*) AS n FROM vouchers WHERE expires_at IS NULL`)
+    const outboxPending = count(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING'`)
+    const outboxErrors = count(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING' AND last_error IS NOT NULL`)
+    const disputes24h = count(`SELECT COUNT(*) AS n FROM disputes WHERE kind='stock_writeoff_failed' AND created_at >= ?`, Date.now() - 86_400_000)
+    return c.json({
+      migrations: getMigrationStatus(),
+      flags: listFeatureFlags(db),
+      checks: {
+        legacyNorms, directInvalid, legacyVoucherExpiry, outboxPending, outboxErrors, disputes24h,
+        stockSignals: stockExceptions(db as never),
+        periodLocks: listPeriodLocks(db).length,
+      },
+      ready: legacyNorms === 0 && directInvalid === 0 && outboxErrors === 0 && disputes24h === 0,
+    })
+  })
   .put('/system/feature-flags/:key', async (c) => {
     const role = c.get('adminRole' as never) as string | undefined
     if (role !== 'owner') throw bad('Только владелец может менять feature flags', 403)

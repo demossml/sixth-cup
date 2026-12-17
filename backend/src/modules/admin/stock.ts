@@ -10,6 +10,9 @@ import { bad } from '../../lib/errors'
 import { consumeFefo, hasMovementCostColumns } from './stockFefo'
 import { itemCostKop } from './itemCost'
 import { log } from '../../lib/logBuffer'
+import { featureFlagEnabled } from '../../lib/featureFlags'
+import { assertPeriodOpen } from './periodLocks'
+import { localDayString } from '../../lib/businessDay'
 
 const now = () => Date.now()
 
@@ -739,6 +742,7 @@ export const adminStock = new Hono()
       | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
     if (inv.status !== 'draft') throw bad('Провести можно только черновик', 400)
+    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, inv.storeUuid, localDayString())
     const lines = db
       .prepare(
         `SELECT id, stock_item_id AS stockItemId, qty, unit_cost_kop AS unitCostKop, expires_at AS expiresAt,
@@ -1034,6 +1038,7 @@ export const adminStock = new Hono()
     if (doc.status === 'posted') throw bad('Уже проведена', 400)
     if (doc.status === 'cancelled') throw bad('Документ отменён', 400)
     if (doc.status !== 'counting' && doc.status !== 'review') throw bad('Сначала внесите подсчёт', 400)
+    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, doc.storeUuid, localDayString())
     const lines = db
       .prepare(
         `SELECT stock_item_id AS stockItemId, book_qty AS bookQty, fact_qty AS factQty
