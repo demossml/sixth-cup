@@ -38,7 +38,7 @@ export type ConsumeFefoInput = {
   need: number
   /** `null` — списываем с общего склада с любых партий. */
   storeUuid: string | null
-  kind: 'sale_out' | 'inventory_adj' | 'return' | 'write_off' | 'sale_back'
+  kind: 'sale_out' | 'inventory_adj' | 'return' | 'write_off' | 'sale_back' | 'transfer_out'
   docType: string
   docId: string | number
   note: string
