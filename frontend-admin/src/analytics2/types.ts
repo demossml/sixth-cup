@@ -106,7 +106,7 @@ export type CustomersResp = {
   segments: { name: string; cards: number; revenue: number; sharePct: number }[]
   top: CustomerTop[]
 }
-export type Alert = { code: string; level: 'bad' | 'warn' | 'info'; title: string; detail: string; tab?: string }
+export type Alert = { code: string; level: 'bad' | 'warn' | 'info'; title: string; detail: string; action?: string; tab?: string }
 export type AlertsResp = { meta: Meta; rows: Alert[] }
 export type ReceiptRow = {
   storeUuid: string; storeName: string; docId: string; type: string; closedAt: number

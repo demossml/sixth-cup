@@ -116,7 +116,7 @@ export default function PeaksTab({ q }: { q: string }) {
                 {(dow == null ? [] : m.data.cells.filter((c) => c.dow === dow && (c.open || c.revenue !== 0))).map((c) => (
                   <button key={c.slot} type="button" onClick={() => void openCell(c)} style={dateRow}>
                     <b>{c.label}</b><span>{c.open ? `${fmtKop(c.revenue)} ₽ · ${fmtNum(c.checks)} чек. · ${fmtNum(c.cups)} ч.` : 'закрыто'}</span>
-                    <span style={{ color: c.isPeak ? '#1b8f5a' : c.isLow ? '#bd4b4b' : 'var(--c-fg-muted)' }}>{c.isPeak ? 'пик' : c.isLow ? 'спад' : ''}</span>
+                    <span style={{ color: c.isPeak ? 'var(--an2-peak)' : c.isLow ? 'var(--an2-low)' : 'var(--c-fg-muted)' }}>{c.isPeak ? 'пик' : c.isLow ? 'спад' : ''}</span>
                   </button>
                 ))}
                 {dow == null && <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>Выберите день недели.</div>}
@@ -155,13 +155,13 @@ export default function PeaksTab({ q }: { q: string }) {
                   <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>открытых дат: {selectedDow.occurrences}</div>
                 </div>
                 <div style={{ marginTop: 6, fontSize: 12, color: 'var(--c-fg-muted)' }}>Пики: {selectedDow.peakSlots.map((s) => slotText(s, grain)).join(', ') || '—'}{selectedDow.recommendedBreaks.length > 0 && <> · перерывы: {selectedDow.recommendedBreaks.slice(0, 3).map((w) => `${w.startLabel}-${w.endLabel}`).join(', ')}</>}</div>
-                {selectedDow.shortageSlots.length > 0 && <div style={{ marginTop: 4, fontSize: 12, color: '#b54708' }}>Не хватает сотрудников: {selectedDow.shortageSlots.map((s) => slotText(s, grain)).join(', ')}</div>}
+                {selectedDow.shortageSlots.length > 0 && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--an2-warn)' }}>Не хватает сотрудников: {selectedDow.shortageSlots.map((s) => slotText(s, grain)).join(', ')}</div>}
                 <div style={{ marginTop: 8, maxHeight: 260, overflowY: 'auto', display: 'grid', gap: 4 }}>
                   {selectedDow.dates.map((r) => (
-                    <button key={r.date} type="button" onClick={() => void openDate(r.date)} style={{ ...dateRow, borderColor: date === r.date ? '#2f6bff' : '#e3e5ea' }}>
+                    <button key={r.date} type="button" onClick={() => void openDate(r.date)} style={{ ...dateRow, borderColor: date === r.date ? 'var(--an2-accent)' : 'var(--an2-line)' }}>
                       <b>{new Date(`${r.date}T12:00:00Z`).toLocaleDateString('ru-RU', { weekday: 'short', day: '2-digit', month: 'short' })}</b>
                       <span>{r.checks} чек. · {fmtKop(r.revenue)} ₽ · {r.revenue === 0 ? 'нет продаж' : `пик ${r.peakSlot != null ? slotText(r.peakSlot, grain) : '—'}`}</span>
-                      <span style={{ color: (r.deviationPct ?? 0) >= 0 ? '#1b8f5a' : '#bd4b4b' }}>{r.deviationPct == null ? '' : `${r.deviationPct > 0 ? '+' : ''}${r.deviationPct}%`}</span>
+                      <span style={{ color: (r.deviationPct ?? 0) >= 0 ? 'var(--an2-peak)' : 'var(--an2-low)' }}>{r.deviationPct == null ? '' : `${r.deviationPct > 0 ? '+' : ''}${r.deviationPct}%`}</span>
                     </button>
                   ))}
                 </div>
@@ -171,7 +171,7 @@ export default function PeaksTab({ q }: { q: string }) {
                 {date && (
                   <div style={{ marginTop: 12, borderTop: '1px solid var(--c-line)', paddingTop: 10 }}>
                     <div style={{ fontWeight: 700 }}>День {date}</div>
-                    {dayErr && <div style={{ color: '#bd4b4b', fontSize: 12 }}>{dayErr}</div>}
+                    {dayErr && <div style={{ color: 'var(--an2-low)', fontSize: 12 }}>{dayErr}</div>}
                     {!day && !dayErr && <Spinner />}
                     {day && (
                       <div style={{ marginTop: 8 }}>
@@ -220,15 +220,15 @@ export default function PeaksTab({ q }: { q: string }) {
 }
 
 function Row({ d, label, slots, cells, metric, max, onDow, onCell, selectedDow }: { d: number; label: string; slots: number; cells: Map<string, PeaksCell>; metric: Metric; max: number; onDow: () => void; onCell: (c: PeaksCell) => void; selectedDow: number | null }) {
-  return <><button type="button" onClick={onDow} style={{ border: 0, background: selectedDow === d ? '#eef2ff' : 'transparent', cursor: 'pointer', fontWeight: 700, fontSize: 12, color: '#344054', textAlign: 'left', padding: '0 4px' }}>{label}</button>
+  return <><button type="button" onClick={onDow} style={{ border: 0, background: selectedDow === d ? 'var(--an2-accent-bg)' : 'transparent', cursor: 'pointer', fontWeight: 700, fontSize: 12, color: 'var(--an2-ink)', textAlign: 'left', padding: '0 4px' }}>{label}</button>
     {Array.from({ length: slots }, (_, s) => {
       const c = cells.get(`${d}|${s}`)
       if (!c) return <div key={s} style={{ height: 28, borderRadius: 4, background: '#f5f6f8' }} />
       const v = valueOf(c, metric), alpha = Math.min(1, Math.abs(v) / max)
       const negProfit = metric === 'profit' && v < 0
-      const bg = !c.open ? '#eceff3' : c.costMissing && metric === 'profit' ? '#d1d5db' : negProfit ? `rgba(189,75,75,${0.18 + alpha * 0.65})` : c.isPeak ? `rgba(27,143,90,${0.18 + alpha * 0.72})` : c.isLow ? `rgba(189,75,75,${0.12 + alpha * 0.3})` : `rgba(47,107,255,${0.08 + alpha * 0.5})`
+      const bg = !c.open ? 'var(--an2-cell-closed)' : c.costMissing && metric === 'profit' ? '#d1d5db' : negProfit ? `rgba(189,75,75,${0.18 + alpha * 0.65})` : c.isPeak ? `rgba(27,143,90,${0.18 + alpha * 0.72})` : c.isLow ? `rgba(189,75,75,${0.12 + alpha * 0.3})` : `rgba(47,107,255,${0.08 + alpha * 0.5})`
       const aria = c.open ? `${label} ${c.label}: выручка ${fmtKop(c.revenue)} ₽, чеков ${fmtNum(c.checks)}, чашек ${fmtNum(c.cups)}, маржа ${c.marginPct == null ? 'нет данных' : `${c.marginPct}%`}${c.isPeak ? `, пик ${c.peakRank}` : c.isLow ? ', спад' : ''}` : `${label} ${c.label}: закрыто`
-      return <button key={s} type="button" aria-label={aria} title={aria} onClick={() => onCell(c)} style={{ height: 36, minWidth: 30, border: 0, borderRadius: 4, cursor: 'pointer', background: bg, color: alpha > 0.55 && c.open ? '#fff' : '#1d2939', fontSize: 10, padding: 0 }}>{c.isPeak ? c.peakRank : c.isLow ? '↓' : c.open ? '' : '×'}</button>
+      return <button key={s} type="button" aria-label={aria} title={aria} onClick={() => onCell(c)} style={{ height: 36, minWidth: 30, border: 0, borderRadius: 4, cursor: 'pointer', background: bg, color: alpha > 0.55 && c.open ? '#fff' : 'var(--an2-ink)', fontSize: 10, padding: 0 }}>{c.isPeak ? c.peakRank : c.isLow ? '↓' : c.open ? '' : '×'}</button>
     })}
   </>
 }
@@ -250,5 +250,5 @@ function RowLine({ label, value }: { label: string; value: string }) { return <d
 function Kpi({ label, value }: { label: string; value: string }) { return <Card><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>{label}</div><div style={{ fontWeight: 700, fontSize: 18 }}>{value}</div></Card> }
 function valueOf(c: PeaksCell, metric: Metric): number { return metric === 'revenue' ? c.revenue : metric === 'cups' ? c.cups : metric === 'checks' ? c.checks : metric === 'repeat' ? (c.repeatPct ?? 0) : (c.profit ?? 0) }
 function slotText(slot: number, grain: 'hour' | '30m'): string { return grain === 'hour' ? `${String(slot).padStart(2, '0')}:00` : `${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}` }
-const chip = (on: boolean) => ({ border: on ? '1px solid #2f6bff' : '1px solid var(--c-line)', background: on ? '#eef2ff' : '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' })
-const dateRow = { display: 'grid', gridTemplateColumns: '1.1fr 2fr auto', gap: 8, alignItems: 'center', textAlign: 'left' as const, border: '1px solid #e3e5ea', background: '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }
+const chip = (on: boolean) => ({ border: on ? '1px solid var(--an2-accent)' : '1px solid var(--c-line)', background: on ? 'var(--an2-accent-bg)' : '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' })
+const dateRow = { display: 'grid', gridTemplateColumns: '1.1fr 2fr auto', gap: 8, alignItems: 'center', textAlign: 'left' as const, border: '1px solid var(--an2-line)', background: '#fff', borderRadius: 8, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }

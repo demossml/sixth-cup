@@ -106,7 +106,7 @@ export default function Today() {
           <div className="today-alerts">
             {d.alerts.slice(0, 6).map((a, i) => (
               <Banner key={`${a.code}-${i}`} tone={a.level === 'bad' ? 'bad' : a.level === 'warn' ? 'warn' : 'neutral'}>
-                <b>{a.title}.</b> {a.detail}{' '}
+                <b>{a.title}.</b> {a.detail}{a.action ? <> <span className="muted">Что сделать: {a.action}</span></> : null}{' '}
                 <Button variant="ghost" size="sm" onClick={() => nav(alertRoute(a, store))}>Открыть</Button>
               </Banner>
             ))}

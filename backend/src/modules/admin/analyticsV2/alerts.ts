@@ -13,6 +13,8 @@ export type Alert = {
   detail: string
   /** Куда смотреть: вкладка страницы аналитики. */
   tab?: 'pulse' | 'menu' | 'stores' | 'quality' | 'customers' | 'margin'
+  /** Что сделать владельцу/менеджеру. */
+  action?: string
 }
 
 const rub = (kop: number) => `${(Math.round(kop) / 100).toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽`
@@ -40,6 +42,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
       level: q.coveragePct < 90 ? 'bad' : 'warn',
       title: 'Данные неполные',
       detail: `В аналитике ${q.receipts} из ${q.sourceDocs} чеков периода (${pct(q.coveragePct)}). Часть чеков кассы не попала в факты.`,
+      action: 'Запустите backfill/проверьте опрос Evotor по точке.',
       tab: 'quality',
     })
   }
@@ -52,6 +55,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
         level: refundShare >= 10 ? 'bad' : 'warn',
         title: 'Много возвратов',
         detail: `Возвраты ${rub(t.refundKop)} — ${pct(refundShare)} от выручки продаж (${t.refunds} чеков).`,
+        action: 'Проверьте причины возвратов и корректность чеков.',
         tab: 'pulse',
       })
     }
@@ -63,6 +67,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
           level: 'warn',
           title: 'Скидки съедают выручку',
           detail: `Скидки ${rub(t.discount)} — ${pct(discShare)} от суммы до скидок.`,
+          action: 'Проверьте активные скидки и акции.',
           tab: 'pulse',
         })
       }
@@ -89,6 +94,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
             level: drop <= -50 ? 'bad' : 'warn',
             title: 'Провал по дню',
             detail: `${last.day}: ${rub(last.revenue)} против ${rub(Math.round(base))} в среднем по этому дню недели (${pct(drop)}).`,
+            action: 'Проверьте часы работы, персонал, кассу и наличие товаров.',
             tab: 'pulse',
           })
         }
@@ -103,6 +109,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
       level: 'warn',
       title: 'Дни без чеков',
       detail: `${zeroDays.length} дн. без продаж: ${zeroDays.slice(0, 5).map((d) => d.day).join(', ')}${zeroDays.length > 5 ? '…' : ''}.`,
+      action: 'Проверьте, работала ли точка и приходили ли чеки.',
       tab: 'quality',
     })
   }
@@ -114,6 +121,7 @@ export function alerts(db: Database.Database, ctx: Ctx): { rows: Alert[] } {
       level: 'warn',
       title: 'Чеки без позиций',
       detail: `У ${noLines} чеков нет строк — отчёт по меню и марже неполный.`,
+      action: 'Переразберите чеки/проверьте импорт позиций.',
       tab: 'quality',
     })
   }

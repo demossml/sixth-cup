@@ -72,17 +72,20 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
   if (m.totals.rowsWithoutCost > 0) extraAlerts.push({
     code: 'cost_missing', level: 'warn', title: 'Есть товары без себестоимости',
     detail: `Без себестоимости ${m.totals.rowsWithoutCost} поз., неоценённая выручка ${(Math.round(m.totals.unpricedRevenue ?? 0) / 100).toLocaleString('ru-RU')} ₽.`,
+    action: 'Заполните себестоимость или техкарту в «Меню и маржа».',
     tab: 'menu',
   } as any)
   if (stockData) {
     if (stockData.negativeCount > 0) extraAlerts.push({
       code: 'stock_negative', level: 'bad', title: 'Отрицательные остатки на складе',
       detail: `Отрицательных остатков: ${stockData.negativeCount}. Проверьте списания и приёмки.`,
+      action: 'Проверьте приёмки, списания и инвентаризацию.',
       tab: 'stock',
     } as any)
     if (stockData.lowCount > 0) extraAlerts.push({
       code: 'stock_low', level: 'warn', title: 'Низкие остатки',
       detail: `Позиций ниже минимума: ${stockData.lowCount}.`,
+      action: 'Сформируйте закупку или проверьте остатки.',
       tab: 'stock',
     } as any)
   }
