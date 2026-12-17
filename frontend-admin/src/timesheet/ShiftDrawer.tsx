@@ -56,13 +56,14 @@ export default function ShiftDrawer({
     setOvSourceKind(raw?.sourceKind === 'sales_docs' ? 'sales_docs' : raw?.sourceKind === 'manual' ? 'manual' : raw?.sourceKind ? 'cash_shift' : 'manual')
     setOvSourceRef(raw?.sourceRef ?? '')
     setOvStaff('')
-    const activePlanOverride = (overrides ?? []).some((o) => o.business_day === day && o.status === 'active' && o.source_kind === 'plan' && emp && o.effective_employee_uuid === employeeIdentity(emp))
-    const initial = activePlanOverride ? effMinutes : (planMinutes > 0 ? planMinutes : (effMinutes > 0 ? effMinutes : rawMinutes))
+    const identity = emp ? employeeIdentity(emp) : ''
+    const activeOverride = (overrides ?? []).some((o) => o.business_day === day && o.status === 'active' && emp && o.effective_employee_uuid === identity)
+    const initial = activeOverride || effMinutes > 0 ? effMinutes : (planMinutes > 0 ? planMinutes : rawMinutes)
     setOvHours(String(Math.floor(Math.max(0, initial) / 60)))
     setOvMin(String(Math.max(0, initial) % 60))
     setOvReasonCode('worked_under_other_login'); setOvReasonDetail('')
     setOvInclude(true)
-  }, [selected?.staffId, day, ts?.templateStatus?.template?.version, plan?.start, plan?.end, plan?.status, cellActual])
+  }, [selected?.staffId, day, ts?.templateStatus?.template?.version, plan?.start, plan?.end, plan?.status, cellActual, overrides])
 
   const effNames = cellActual.map((a) => a.employeeName).filter(Boolean).join(', ') || (rec?.rawActual ?? []).map((a) => a.employeeName).filter(Boolean).join(', ')
   useEffect(() => {

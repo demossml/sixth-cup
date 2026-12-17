@@ -65,5 +65,15 @@ describe('plan-default hours and hours/minutes override', () => {
     expect(rev.status).toBe(200)
     const ts3 = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
     expect((ts3.body.actual as any[]).find((a) => a.day === day).minutes).toBe(540)
+
+    // UI-сценарий: «Сохранить часы» присылает minutesOverride без hours/minutes.
+    const uiOv = await call('POST', '/timesheet/actual/override', {
+      storeUuid: STORE, day, sourceKind: 'plan', effectiveStaffId: A, minutesOverride: 105,
+      reasonCode: 'other', reasonDetail: 'Длительность изменена вручную', reason: 'Изменение часов в табеле',
+    })
+    expect(uiOv.status).toBe(200)
+    const ts4 = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-12`)
+    const act4 = (ts4.body.actual as any[]).find((a) => a.day === day && a.overrideId)
+    expect(act4.minutes).toBe(105)
   })
 })
