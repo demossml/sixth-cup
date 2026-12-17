@@ -134,6 +134,7 @@ describe('P10: норма из техкарты', () => {
       method: 'POST', headers: H_ADMIN, body: '{}',
     })
     expect(needConfirm.status).toBe(409)
+    expect((db.prepare('SELECT status FROM tech_cards WHERE id=?').get(cardId) as { status: string }).status).toBe('draft')
     const published = await app.request(`/api/admin/cost/tech-cards/${cardId}/publish`, {
       method: 'POST', headers: H_ADMIN, body: JSON.stringify({ confirmOverwriteManual: true }),
     })

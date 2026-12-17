@@ -509,7 +509,16 @@ function TechCardEditor({
       }
       const res = isNew ? await costApi.create(body) : await costApi.update(cardId as number, body)
       if (opts.publish) {
-        const pub = await costApi.publish(res.card.id)
+        let pub
+        try {
+          pub = await costApi.publish(res.card.id)
+        } catch (e) {
+          if (e instanceof Error && /ручная рецептура/i.test(e.message) && window.confirm('Публикация техкарты заменит ручную рецептуру товара. Продолжить?')) {
+            pub = await costApi.publish(res.card.id, { confirmOverwriteManual: true })
+          } else {
+            throw e
+          }
+        }
         toast.push(
           `Карта опубликована: нормы ушли на склад (${pub.projection.norms}), себестоимость ${money(pub.card.costPerUnitRub)}`,
           'ok',

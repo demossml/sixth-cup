@@ -282,10 +282,10 @@ export const costApi = {
     api<{ card: TechCard }>(`/cost/tech-cards/${id}${qs({ versionId })}`, { method: 'PUT', body }),
   newVersion: (id: number, body: { validFrom?: number; note?: string }) =>
     api<{ card: TechCard; versionId: number }>(`/cost/tech-cards/${id}/versions`, { method: 'POST', body }),
-  publish: (id: number) =>
+  publish: (id: number, opts?: { confirmOverwriteManual?: boolean }) =>
     api<{ card: TechCard; projection: { norms: number; costKop: number | null } }>(
       `/cost/tech-cards/${id}/publish`,
-      { method: 'POST', body: {} },
+      { method: 'POST', body: { confirmOverwriteManual: opts?.confirmOverwriteManual === true } },
     ),
   remove: (id: number) => api(`/cost/tech-cards/${id}`, { method: 'DELETE' }),
   usage: (id: number) =>

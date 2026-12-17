@@ -243,8 +243,8 @@ export function unitCostMap(at = now(), windowDays = 90, storeUuid = ''): Map<nu
     .all(since, at, ...(storeUuid ? [storeUuid] : [])) as { itemId: number; at: number; qty: number; unitCostKop: number }[]
 
   const history = db
-    .prepare(`SELECT stock_item_id AS itemId, at, cost_kop AS costKop, source FROM stock_item_cost_history`)
-    .all() as { itemId: number; at: number; costKop: number; source: 'invoice' | 'inventory' | 'manual' | 'backfill' }[]
+    .prepare(`SELECT stock_item_id AS itemId, at, cost_kop AS costKop, source FROM stock_item_cost_history WHERE at <= ?`)
+    .all(at) as { itemId: number; at: number; costKop: number; source: 'invoice' | 'inventory' | 'manual' | 'backfill' }[]
 
   const items = db
     .prepare(
@@ -809,7 +809,7 @@ export function projectCard(cardId: number, opts: { confirmOverwriteManual?: boo
   }
   db.transaction(() => {
     if (card.productId) {
-      const manualNorms = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=? AND source='manual'`).all(card.productId) as { stockItemId: number; qty: number }[]
+      const manualNorms = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=? AND (source='manual' OR source IS NULL)`).all(card.productId) as { stockItemId: number; qty: number }[]
       const oldMode = db.prepare(`SELECT mode, source FROM product_recipe_modes WHERE product_id=?`).get(card.productId) as { mode: string; source: string } | undefined
       const hasManual = manualNorms.length > 0 || oldMode?.source === 'manual'
       if (hasManual && !opts.confirmOverwriteManual) {
@@ -1154,8 +1154,10 @@ export const adminCostTechCards = new Hono()
     const cycle = findCycle(cardGraph(), id)
     if (cycle) throw bad(`Заготовка входит сама в себя: ${cycle.join(' → ')}`, 400)
     const body = await c.req.json().catch(() => ({})) as { confirmOverwriteManual?: boolean }
-    db.prepare(`UPDATE tech_cards SET status='active', updated_at=? WHERE id=?`).run(now(), id)
-    const projection = projectCard(id, { confirmOverwriteManual: body?.confirmOverwriteManual === true })
+    const projection = db.transaction(() => {
+      db.prepare(`UPDATE tech_cards SET status='active', updated_at=? WHERE id=?`).run(now(), id)
+      return projectCard(id, { confirmOverwriteManual: body?.confirmOverwriteManual === true })
+    })()
     return c.json({ ok: true, projection, card: serializeCard(id) })
   })
 
@@ -2005,6 +2007,7 @@ export const adminCostTechCards = new Hono()
         toStockItemId: z.number().int().positive(),
         factor: z.number().positive().max(1000).optional(),
         cardIds: z.array(z.number().int().positive()).optional(),
+        confirmOverwriteManual: z.boolean().optional(),
       }),
     ),
     (c) => {
@@ -2032,7 +2035,7 @@ export const adminCostTechCards = new Hono()
             )
             .run(p.toStockItemId, factor, v.id, p.fromStockItemId)
           lines += r.changes
-          projectCard(cardId)
+          projectCard(cardId, { confirmOverwriteManual: p.confirmOverwriteManual === true })
         }
         return { cards: ids.length, lines }
       })()
@@ -2050,6 +2053,7 @@ export const adminCostTechCards = new Hono()
         stockItemId: z.number().int().positive().optional(),
         lossColdPct: z.number().min(-500).max(100),
         lossHotPct: z.number().min(-500).max(100).optional(),
+        confirmOverwriteManual: z.boolean().optional(),
       }),
     ),
     (c) => {
@@ -2074,7 +2078,7 @@ export const adminCostTechCards = new Hono()
                 )
                 .run(p.lossColdPct, p.lossHotPct ?? null, v.id)
           lines += r.changes
-          projectCard(cardId)
+          projectCard(cardId, { confirmOverwriteManual: p.confirmOverwriteManual === true })
         }
       })()
       return c.json({ ok: true, lines })

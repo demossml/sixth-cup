@@ -110,11 +110,31 @@ export function productsWithoutNormsSignal(db: Db, now: number = Date.now()): St
   }
 }
 
+
+/** 4. direct-рецептуры с некорректным количеством норм (должна быть ровно одна). */
+export function invalidDirectRecipeSignal(db: Db): StockSignal | null {
+  try {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM products p
+           JOIN product_recipe_modes m ON m.product_id=p.id AND m.mode='direct'
+          WHERE (SELECT COUNT(*) FROM product_stock_norms n WHERE n.product_id=p.id) <> 1`,
+      )
+      .get() as { n: number } | undefined
+    const n = Number(row?.n ?? 0)
+    if (!(n > 0)) return null
+    return { id: 'stock_direct_invalid', level: 'bad', title: 'Некорректные рецептуры «Цельный продукт»', href: '/stock?tab=recipes', count: n }
+  } catch {
+    return null
+  }
+}
+
 /** Все складские сигналы для `exceptions[]` дашборда (пустой массив — блок не показывается). */
 export function stockExceptions(db: Db, now: number = Date.now()): StockSignal[] {
   return [
     negativeBalanceSignal(db),
     writeoffDisputeSignal(db, now),
     productsWithoutNormsSignal(db, now),
+    invalidDirectRecipeSignal(db),
   ].filter((s): s is StockSignal => s != null)
 }
