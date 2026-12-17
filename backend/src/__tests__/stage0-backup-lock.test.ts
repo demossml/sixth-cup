@@ -30,4 +30,11 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
     const ev = db.prepare(`SELECT * FROM migration_events WHERE event='backup_created' ORDER BY id DESC LIMIT 1`).get() as { backup_path: string }
     expect(ev.backup_path).toContain('pre-migrate-')
   })
+  it('legacy applied migration without file не роняет запуск', () => {
+    db.prepare(`INSERT INTO schema_migrations(id, applied_at, checksum) VALUES('999_legacy_missing', 0, NULL)`).run()
+    expect(() => runMigrations(db)).not.toThrow()
+    const ev = db.prepare(`SELECT * FROM migration_events WHERE migration_id='999_legacy_missing' AND event='applied_file_missing'`).get() as { event: string } | undefined
+    expect(ev?.event).toBe('applied_file_missing')
+  })
+
 })

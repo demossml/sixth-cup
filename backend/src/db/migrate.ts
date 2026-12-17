@@ -184,7 +184,14 @@ export function runMigrations(db: Database.Database, opts: { lockHeld?: boolean 
     const applied = new Map(appliedRows.map((r) => [r.id, r]))
     for (const row of appliedRows) {
       const hash = hashes.get(row.id)
-      if (!hash) throw new Error(`Применённая миграция ${row.id} отсутствует в каталоге migrations`)
+      if (!hash) {
+        // Legacy production DB may contain applied migrations whose files were
+        // removed upstream before checksums existed. Do not crash-loop on those:
+        // a recorded checksum with a missing file is still an integrity error.
+        if (row.checksum) throw new Error(`Применённая миграция ${row.id} отсутствует в каталоге migrations`)
+        event(db, row.id, 'applied_file_missing', { error: 'applied legacy migration file is not present; checksum unavailable' })
+        continue
+      }
       if (row.checksum && row.checksum !== hash) {
         event(db, row.id, 'checksum_mismatch', { error: `expected ${row.checksum}, got ${hash}` })
         throw new Error(`Миграция ${row.id} изменена после применения (checksum mismatch)`)
