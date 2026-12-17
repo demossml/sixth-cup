@@ -120,7 +120,8 @@ describe('A3: чеки', () => {
   it('список фильтруется по часу, карточка чека отдаёт позиции', async () => {
     const at = new Date(now).setHours(new Date(now).getHours() - 1, 0, 0, 0)
     ingestSalesDocument(db, 'S1', sell('r1', { qty: 2, price: 200, at, name: 'Латте чек' }))
-    const hour = new Date(at).getHours()
+    // Фильтр receipts работает по local_hour точки (бизнес-таймзона), а не по TZ сервера.
+    const hour = Number((db.prepare(`SELECT local_hour AS h FROM sales_receipts WHERE doc_id=?`).get('r1') as { h: number }).h)
     const list = await admin('GET', `/analytics/v2/receipts?preset=today&hour=${hour}`)
     expect(list.status).toBe(200)
     expect(list.json.rows.length).toBeGreaterThan(0)
