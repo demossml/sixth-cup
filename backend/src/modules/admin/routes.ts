@@ -3301,11 +3301,14 @@ export const adminRoutes = new Hono()
     if (role !== 'owner') throw bad('Только владелец может менять feature flags', 403)
     const key = String(c.req.param('key')) as FeatureFlagKey
     if (!FEATURE_FLAGS.includes(key)) throw bad('Неизвестный feature flag', 400)
+    const current = listFeatureFlags(db).find((f) => f.key === key)
+    if (current?.source === 'env') throw bad('Флаг переопределён переменной окружения: измените env и перезапустите backend', 409)
     const body = await c.req.json().catch(() => null) as { enabled?: unknown } | null
     if (!body || typeof body.enabled !== 'boolean') throw bad('enabled должен быть boolean', 400)
     const res = setFeatureFlag(db, key, body.enabled, role)
+    const flag = listFeatureFlags(db).find((f) => f.key === key)
     c.set('audit' as never, { entity: 'feature-flags', entityId: key, summary: `Feature flag ${key} = ${res.enabled}` } as never)
-    return c.json({ ok: true, ...res })
+    return c.json({ ok: true, ...res, effective: flag?.enabled ?? res.enabled, source: flag?.source ?? 'db' })
   })
 
   .get('/cashback/:userId', (c) => {

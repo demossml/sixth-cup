@@ -93,7 +93,7 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-function acquireLock(db: Database.Database): () => void {
+function acquireLock(): () => void {
   const dir = dirname(config.dbPath)
   mkdirSync(dir, { recursive: true })
   const lockPath = join(dir, 'migration.lock')
@@ -109,7 +109,7 @@ function acquireLock(db: Database.Database): () => void {
       let stale = false
       try {
         const raw = JSON.parse(readFileSync(lockPath, 'utf8')) as { pid?: number; startedAt?: number }
-        stale = !isProcessAlive(Number(raw.pid ?? 0)) || !raw.startedAt || Date.now() - Number(raw.startedAt) > LOCK_STALE_MS
+        stale = !isProcessAlive(Number(raw.pid ?? 0)) || !raw.startedAt
       } catch {
         stale = true
       }
@@ -119,6 +119,11 @@ function acquireLock(db: Database.Database): () => void {
       sleepSync(wait)
     }
   }
+}
+
+export function withMigrationLock<T>(fn: () => T): T {
+  const release = acquireLock()
+  try { return fn() } finally { release() }
 }
 
 function backupPathForMigration() {
@@ -164,11 +169,11 @@ function createVerifiedBackup(db: Database.Database): string {
  * Sequential SQL migrations with checksum, lock, backup, events and status.
  * Base tables are still created via SCHEMA (CREATE IF NOT EXISTS); migrations are additive.
  */
-export function runMigrations(db: Database.Database): MigrationStatus {
-  ensureMetaSchema(db)
-  const release = acquireLock(db)
+export function runMigrations(db: Database.Database, opts: { lockHeld?: boolean } = {}): MigrationStatus {
+  const release = opts.lockHeld ? null : acquireLock()
   status = { ...status, migrationState: 'running', migrationsOk: false, lastError: null }
   try {
+    ensureMetaSchema(db)
     const dir = resolveMigrationsDir()
     const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
     const byId = new Map(files.map((f) => [f.replace(/\.sql$/, ''), join(dir, f)]))
@@ -199,7 +204,7 @@ export function runMigrations(db: Database.Database): MigrationStatus {
     }
 
     let backupPath: string | null = null
-    if (appliedRows.length > 0) {
+    if (pending.length > 0) {
       backupPath = createVerifiedBackup(db)
       event(db, null, 'backup_created', { backupPath })
       console.log(`[migrate] backup created: ${backupPath}`)
@@ -241,7 +246,7 @@ export function runMigrations(db: Database.Database): MigrationStatus {
     status = { ...status, migrationsOk: false, migrationState: 'failed', lastError: e instanceof Error ? e.message : String(e) }
     throw e
   } finally {
-    release()
+    release?.()
   }
 }
 
