@@ -78,7 +78,7 @@ Backend сам отдаёт `frontend-admin/dist` для `MINI_HOST`. Не ис�
 `today, timesheet, timesheet_settings, payroll, analytics, operations, customers, menu,
 milk_schemes, choice_schemes, cash, stock, cost, techcard_coverage, milk_proposals, purchases,
 inventory, preorders, staff, app_users, combos, menu_layouts, marketing, home_sections,
-coffee_pass, payment_methods, referrals, loyalty, events, assistant, system, help, barista`.
+coffee_pass, payment_methods, referrals, loyalty, events, assistant, system, help, barista, griha`.
 
 Неизвестный код всегда открывает `/`.
 
@@ -101,3 +101,24 @@ curl -i -H 'Cookie: sixth_mini_session=...' https://mini.67coffee.ru/api/mini/me
 - Убрать кнопку/меню бота и `MINI_ENABLED=0`; legacy `X-Admin-Token`-вход не затронут.
 - Ошибки входа: удалить/сменить `telegram_id` в «Логинах» или деактивировать пользователя —
   сессии отзываются сразу (`token_version`/`active`).
+
+
+## Пульт Гриши (`/#/griha`)
+
+Mini App умеет открывать owner-панель Гриши (`startapp=griha` или пункт «Пульт Гриши» в меню).
+
+Переменные backend 6.7 Coffee:
+
+```dotenv
+GRIHA_API_URL=http://127.0.0.1:8787
+GRIHA_API_KEY=<adminApiKey из ~/.grish-ai/config.json>
+```
+
+- `GRIHA_API_URL` — control API Гриши (`apps/api`); `GRIHA_API_KEY` остаётся только на сервере.
+- Доступ к BFF (`/api/admin/griha/*`) имеют только `owner`; `manager` получает 403.
+- Пульт читает и меняет `~/.grish-ai/config.json`: стиль ответов, ACL/владелец,
+  провайдер/модель (с перезапуском), документы; показывает группы, память, диагностику,
+  расход и журнал изменений.
+- Секреты (API-ключ, токен бота) в ответах не возвращаются; ключ провайдера можно заменить
+  write-only полем.
+- Изменения стиля/ACL применяются к агенту сразу, смена провайдера/модели — после перезапуска Гриши.

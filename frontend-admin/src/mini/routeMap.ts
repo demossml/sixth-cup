@@ -6,6 +6,7 @@ import { getTelegramWebApp } from './telegram'
  */
 export const MINI_START_ROUTES = {
   today: '/',
+  griha: '/griha',
   timesheet: '/timesheet',
   timesheet_settings: '/timesheet/settings',
   payroll: '/payroll',

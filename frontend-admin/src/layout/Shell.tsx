@@ -58,6 +58,7 @@ const ANALYTICS: NavItem[] = [
   { to: '/analytics', label: 'Аналитика', icon: <LineChart size={17} /> },
   { to: '/events', label: 'События', icon: <CalendarClock size={17} /> },
   { to: '/assistant', label: 'Помощник', icon: <Bot size={17} />, badge: 'ai' },
+  { to: '/griha', label: 'Пульт Гриши', icon: <Bot size={17} />, badge: 'ai' },
 ]
 
 const SYSTEM: NavItem[] = [
@@ -112,6 +113,7 @@ const TITLES: Record<string, string> = {
   '/analytics': 'Аналитика',
   '/events': 'События',
   '/assistant': 'Помощник',
+  '/griha': 'Пульт Гриши',
   '/help': 'Справка',
   '/system': 'Система',
 }

@@ -49,6 +49,7 @@ const PaymentMethods = lazy(() => import('./pages/PaymentMethods'))
 // P2-5: просмотр макета по ссылке — публичная страница, вне входа в админку.
 const MenuShare = lazy(() => import('./pages/MenuShare'))
 const BaristaAdmin = lazy(() => import('./barista/BaristaAdmin'))
+const GrihaControl = lazy(() => import('./griha/GrihaControl'))
 
 
 
@@ -243,6 +244,7 @@ export default function App() {
             <Route path="compare" element={<LegacyCompareRedirect />} />
             <Route path="events" element={<BusinessEvents />} />
             <Route path="assistant" element={<Assistant />} />
+            <Route path="griha" element={<GrihaControl />} />
             <Route path="system" element={<System />} />
             <Route path="help" element={<Help />} />
             <Route path="staff" element={<Staff />} />

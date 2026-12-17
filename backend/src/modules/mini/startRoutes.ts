@@ -4,6 +4,7 @@
  */
 export const MINI_START_ROUTES: Record<string, string> = {
   today: '/',
+  griha: '/griha',
   timesheet: '/timesheet',
   timesheet_settings: '/timesheet/settings',
   payroll: '/payroll',

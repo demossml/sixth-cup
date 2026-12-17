@@ -28,6 +28,9 @@ export const config = {
   miniSessionSecret: process.env.MINI_SESSION_SECRET ?? '',
   miniSessionTtlSec: Number(process.env.MINI_SESSION_TTL_SEC ?? 28800),
   miniInitDataMaxAgeSec: Number(process.env.MINI_INITDATA_MAX_AGE_SEC ?? 300),
+  /** Griha 3.0 owner control API. Empty URL = «Пульт Гриши» shows setup notice. */
+  grihaApiUrl: (process.env.GRIHA_API_URL ?? '').replace(/\/$/, ''),
+  grihaApiKey: process.env.GRIHA_API_KEY ?? '',
   /** POST /api/admin/reset. Defaults to allowed outside production; production must opt in with ADMIN_ALLOW_RESET=1. */
   /** Optional second token: read-only admin (GET only). */
   adminViewerToken: process.env.ADMIN_VIEWER_TOKEN || '',

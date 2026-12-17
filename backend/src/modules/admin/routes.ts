@@ -131,6 +131,7 @@ import { adminStock } from './stock'
 import { adminCost } from './cost'
 import { adminCostTechCards } from './costTechCards'
 import { adminAgentRoutes } from './agentRoutes'
+import { adminGrihaRoutes } from '../griha/routes'
 import { adminMenuLayouts } from './menuLayouts'
 import { adminPoster } from './poster'
 import { adminMenuAssets } from './menuAssets'
@@ -3446,6 +3447,7 @@ adminRoutes.route('/', adminCost)
 adminRoutes.route('/', adminPoster) // конструктор «Меню и Ценники» (/poster.html)
 adminRoutes.route('/', adminCostTechCards) // F3: техкарты v2 (/cost/tech-cards, /cost/items, /cost/insights)
 adminRoutes.route('/', adminAgentRoutes) // внешний агент: токены и предложения по табелю
+adminRoutes.route('/griha', adminGrihaRoutes) // Пульт Гриши: настройки, память, диагностика
 adminRoutes.route('/', adminMenuLayouts)
 adminRoutes.route('/', adminMenuAssets)
 adminRoutes.route('/', staffAdminRoutes)
