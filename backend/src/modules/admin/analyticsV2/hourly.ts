@@ -152,7 +152,13 @@ function scheduleByHour(db: Database.Database, ctx: Ctx, storeUuid: string | nul
       seenDays.add(r.day)
       for (const h of hourRange(r.startHm, r.endHm)) totals[h] += 1
     }
-    const denom = Math.max(days, seenDays.size, 1)
+    let tradingDays = days
+    try {
+      const sc = storeClause(ctx)
+      const row = db.prepare(`SELECT COUNT(DISTINCT local_day) AS n FROM sales_receipts WHERE closed_at>=? AND closed_at<? ${sc.sql}`).get(ctx.range.fromMs, ctx.range.toMs, ...sc.args) as { n: number } | undefined
+      if (row && Number(row.n) > 0) tradingDays = Number(row.n)
+    } catch { /* keep calendar days */ }
+    const denom = Math.max(tradingDays, seenDays.size > 0 ? 1 : 0, 1)
     return { hours: totals.map((n) => Math.round((n / denom) * 10) / 10), available: true }
   } catch {
     return { hours: null, available: false }

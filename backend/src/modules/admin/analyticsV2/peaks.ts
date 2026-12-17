@@ -169,8 +169,8 @@ export function buildPeaks(db: Database.Database, ctx: Ctx, opts: { grain?: Peak
     const pid = l.productId ?? (l.name ? prodByName.get(l.name.trim().toLowerCase()) ?? null : null)
     let unit: number | null = null
     if (pid != null) {
-      const dayEnd = Date.parse(`${l.day}T23:59:59.999Z`)
-      const at = Math.min(Date.now(), Number.isFinite(dayEnd) ? dayEnd : Date.now())
+      const dayEnd = dayStartMs(addDays(l.day, 1), ctx.tz, ctx.dayStartHour) - 1
+      const at = Math.min(Date.now(), dayEnd > 0 ? dayEnd : Date.now())
       const ck = `${pid}|${l.day}`
       if (!costCache.has(ck)) costCache.set(ck, resolveProductUnitCost(db, { productId: pid, storeUuid, at }).unitCostKop)
       unit = costCache.get(ck) ?? null

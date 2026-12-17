@@ -5,6 +5,7 @@
  */
 import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
+import { addDays, dayStartMs } from './time'
 import { resolveProductUnitCost, type ProductCostSource } from '../productCost'
 
 type DayRow = {
@@ -49,10 +50,9 @@ type Row = {
   missing: boolean
 }
 
-function dayEndMs(day: string | null, fallback: number, now: number): number {
+function dayEndMs(day: string | null, fallback: number, now: number, tz: string, dayStartHour: number): number {
   if (!day) return Math.min(now, fallback)
-  const t = Date.parse(`${day}T23:59:59.999Z`)
-  if (!Number.isFinite(t)) return Math.min(now, fallback)
+  const t = dayStartMs(addDays(day, 1), tz, dayStartHour) - 1
   return Math.min(now, Math.max(t, 0))
 }
 
@@ -98,7 +98,7 @@ export function margin(db: Database.Database, ctx: Ctx) {
         .get(r.name) as { id: number | null } | undefined
       if (byCard?.id != null) pid = byCard.id
     }
-    const at = dayEndMs(r.day, ctx.range.toMs, now)
+    const at = dayEndMs(r.day, ctx.range.toMs, now, ctx.tz, ctx.dayStartHour)
     const cacheKey = `${pid ?? 'none'}|${storeUuid}|${at}`
     const cached = resolveCache.get(cacheKey)
     if (cached) return cached

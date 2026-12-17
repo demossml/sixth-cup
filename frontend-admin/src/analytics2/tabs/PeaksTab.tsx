@@ -25,6 +25,7 @@ export default function PeaksTab({ q }: { q: string }) {
   const [breakMinutes, setBreakMinutes] = useState<30 | 45 | 60>(30)
   const [showForecast, setShowForecast] = useState(false)
   const [dow, setDow] = useState<number | null>(null)
+  const [chartDow, setChartDow] = useState(0)
   const [cell, setCell] = useState<PeaksCell | null>(null)
   const [cellDates, setCellDates] = useState<{ date: string; revenue: number; checks: number }[]>([])
   const [date, setDate] = useState<string | null>(null)
@@ -37,7 +38,7 @@ export default function PeaksTab({ q }: { q: string }) {
 
   const cells = useMemo(() => { const map = new Map<string, PeaksCell>(); for (const c of m.data?.cells ?? []) map.set(`${c.dow}|${c.slot}`, c); return map }, [m.data])
   const slots = m.data?.slots ?? (grain === '30m' ? 48 : 24)
-  const max = useMemo(() => Math.max(1, ...(m.data?.cells ?? []).filter((c) => c.open).map((c) => valueOf(c, metric))), [m.data, metric])
+  const max = useMemo(() => Math.max(1, ...(m.data?.cells ?? []).filter((c) => c.open).map((c) => Math.abs(valueOf(c, metric)))), [m.data, metric])
   const selectedDow = dow != null ? m.data?.weekdays.find((w) => w.dow === dow) : null
 
   const openDate = async (d: string) => {
@@ -60,9 +61,9 @@ export default function PeaksTab({ q }: { q: string }) {
 
   const chartCells = useMemo(() => {
     if (!m.data) return []
-    const d = dow ?? (date ? m.data.weekdays.find((w) => w.dates.some((x) => x.date === date))?.dow ?? 0 : 0)
+    const d = dow ?? chartDow
     return m.data.cells.filter((c) => c.dow === d && c.open)
-  }, [m.data, dow, date])
+  }, [m.data, dow, chartDow])
   const chartOption = useMemo(() => {
     const labels = chartCells.map((c) => c.label)
     const seriesList: Record<string, unknown>[] = []
@@ -73,12 +74,12 @@ export default function PeaksTab({ q }: { q: string }) {
   }, [chartCells, series])
 
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
+    <div className="an2-print-report" style={{ display: 'grid', gap: 12 }}>
       <Card>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
             <div style={{ fontWeight: 700 }}>Пики продаж по дням недели и часам</div>
-            <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>Среднее на открытую дату · клик по дню/дате/клетке раскрывает детали</div>
+            <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>Среднее на открытую дату · с маской часов работы · клик по дню/дате/клетке раскрывает детали</div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {metrics.map(([k, label]) => <button key={k} type="button" style={chip(metric === k)} onClick={() => setMetric(k)}>{label}</button>)}
@@ -123,7 +124,7 @@ export default function PeaksTab({ q }: { q: string }) {
               <div style={{ overflowX: 'auto', paddingBottom: 4 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: `56px repeat(${slots}, minmax(24px, 1fr))`, minWidth: slots === 48 ? 1100 : 760, gap: 2 }}>
                   <div />
-                  {Array.from({ length: slots }, (_, s) => <div key={s} style={{ fontSize: 9, color: 'var(--c-fg-muted)', textAlign: 'center' }}>{s % (grain === '30m' ? 2 : 1) === 0 ? `${String(Math.floor(s / (grain === '30m' ? 2 : 1))).padStart(2, '0')}:00` : ':30'}</div>)}
+                  {Array.from({ length: slots }, (_, s) => <div key={s} style={{ fontSize: 9, color: 'var(--c-fg-muted)', textAlign: 'center' }}>{s % (grain === '30m' ? 2 : 1) === 0 ? slotText(s, grain) : ''}</div>)}
                   {DOWS.map((label, d) => <Row key={d} d={d} label={label} slots={slots} cells={cells} metric={metric} max={max} onDow={() => setDow(d)} onCell={(c) => void openCell(c)} selectedDow={dow} />)}
                 </div>
               </div>
@@ -131,7 +132,12 @@ export default function PeaksTab({ q }: { q: string }) {
           )}
           <Card>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ fontWeight: 700 }}>Сравнение линий {dow != null ? `· ${DOWS[dow]}` : ''}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ fontWeight: 700 }}>Сравнение линий · {DOWS[dow ?? chartDow]}</div>
+                <Select aria-label="День недели для графика" value={dow ?? chartDow} onChange={(e) => { const d = Number(e.target.value); setChartDow(d); setDow(d) }} style={{ width: 'auto' }}>
+                  {DOWS.map((label, i) => <option key={i} value={i}>{label}</option>)}
+                </Select>
+              </div>
               <div style={{ display: 'flex', gap: 10, fontSize: 12 }}>
                 {(['revenue', 'profit', 'cups'] as const).map((k) => <label key={k}><input type="checkbox" checked={series[k]} onChange={(e) => setSeries((s) => ({ ...s, [k]: e.target.checked }))} /> {k === 'revenue' ? 'Деньги' : k === 'profit' ? 'Маржа' : 'Чашки'}</label>)}
               </div>
@@ -215,9 +221,11 @@ function Row({ d, label, slots, cells, metric, max, onDow, onCell, selectedDow }
     {Array.from({ length: slots }, (_, s) => {
       const c = cells.get(`${d}|${s}`)
       if (!c) return <div key={s} style={{ height: 28, borderRadius: 4, background: '#f5f6f8' }} />
-      const v = valueOf(c, metric), alpha = Math.min(1, v / max)
-      const bg = !c.open ? '#eceff3' : c.costMissing && metric === 'profit' ? '#d1d5db' : c.isPeak ? `rgba(27,143,90,${0.18 + alpha * 0.72})` : c.isLow ? `rgba(189,75,75,${0.12 + alpha * 0.3})` : `rgba(47,107,255,${0.08 + alpha * 0.5})`
-      return <button key={s} type="button" title={c.open ? `${label} ${c.label}: ${c.revenue} ₽, ${c.checks} чек., ${c.cups} ч., маржа ${c.marginPct == null ? '—' : `${c.marginPct}%`}` : `${label} ${c.label}: закрыто`} onClick={() => onCell(c)} style={{ height: 28, border: 0, borderRadius: 4, cursor: 'pointer', background: bg, color: alpha > 0.55 && c.open ? '#fff' : '#1d2939', fontSize: 8, padding: 0 }}>{c.isPeak ? c.peakRank : c.open ? '' : '×'}</button>
+      const v = valueOf(c, metric), alpha = Math.min(1, Math.abs(v) / max)
+      const negProfit = metric === 'profit' && v < 0
+      const bg = !c.open ? '#eceff3' : c.costMissing && metric === 'profit' ? '#d1d5db' : negProfit ? `rgba(189,75,75,${0.18 + alpha * 0.65})` : c.isPeak ? `rgba(27,143,90,${0.18 + alpha * 0.72})` : c.isLow ? `rgba(189,75,75,${0.12 + alpha * 0.3})` : `rgba(47,107,255,${0.08 + alpha * 0.5})`
+      const aria = c.open ? `${label} ${c.label}: выручка ${fmtKop(c.revenue)} ₽, чеков ${fmtNum(c.checks)}, чашек ${fmtNum(c.cups)}, маржа ${c.marginPct == null ? 'нет данных' : `${c.marginPct}%`}${c.isPeak ? `, пик ${c.peakRank}` : c.isLow ? ', спад' : ''}` : `${label} ${c.label}: закрыто`
+      return <button key={s} type="button" aria-label={aria} title={aria} onClick={() => onCell(c)} style={{ height: 36, minWidth: 30, border: 0, borderRadius: 4, cursor: 'pointer', background: bg, color: alpha > 0.55 && c.open ? '#fff' : '#1d2939', fontSize: 10, padding: 0 }}>{c.isPeak ? c.peakRank : c.isLow ? '↓' : c.open ? '' : '×'}</button>
     })}
   </>
 }

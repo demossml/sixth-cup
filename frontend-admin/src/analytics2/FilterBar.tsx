@@ -74,7 +74,7 @@ export function FilterBar({
     }
   }
 
-  const storeName = value.stores[0] ? (stores.find((s) => s.uuid === value.stores[0])?.name ?? value.stores[0].slice(0, 8)) : 'Все точки'
+  const storeName = value.stores.length > 1 ? `${value.stores.length} точек` : value.stores[0] ? (stores.find((s) => s.uuid === value.stores[0])?.name ?? value.stores[0].slice(0, 8)) : 'Все точки'
 
   return (
     <div className="an2-filterbar">
@@ -104,8 +104,7 @@ export function FilterBar({
               <option key={k} value={k} disabled={k === 'same_weekday_avg4' && !sameAllowed(value)}>{l}</option>
             ))}
           </Select>
-          <Select aria-label="Точка" className="an2-field" value={value.stores[0] ?? ''} onChange={(e) => set({ stores: e.target.value ? [e.target.value] : [] })}>
-            <option value="">Все точки</option>
+          <Select aria-label="Точки" multiple className="an2-field" value={value.stores} onChange={(e) => set({ stores: Array.from(e.target.selectedOptions).map((o) => o.value).filter(Boolean) })}>
             {stores.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
           </Select>
           <div className="an2-filters__right">
@@ -147,7 +146,7 @@ export function FilterBar({
       <div className="an2-filter-chips" aria-label="Активные фильтры">
         <span className="an2-filter-chip">{presetLabel(value.preset)}<button type="button" aria-label="Сбросить период" onClick={() => set({ preset: '7d' })}>×</button></span>
         {value.compare !== 'none' && <span className="an2-filter-chip">{compareLabel(value.compare)}<button type="button" aria-label="Сбросить сравнение" onClick={() => set({ compare: 'none' })}>×</button></span>}
-        {value.stores.length > 0 && <span className="an2-filter-chip">{storeName}<button type="button" aria-label="Сбросить точку" onClick={() => set({ stores: [] })}>×</button></span>}
+        {value.stores.length > 0 && <span className="an2-filter-chip" title={storeName}>{value.stores.length === 1 ? storeName : `${value.stores.length} точек`}<button type="button" aria-label="Сбросить точки" onClick={() => set({ stores: [] })}>×</button></span>}
       </div>
     </div>
   )

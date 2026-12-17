@@ -8,3 +8,12 @@ html, body, #root {
   color: var(--c-fg-ink);
 }
 .ts-pay-missing { background: #fff8e6 !important; }
+
+/* AN-09: clean analytics print */
+@media print {
+  body * { visibility: hidden !important; }
+  .an2-print-report, .an2-print-report * { visibility: visible !important; }
+  .an2-print-report { position: absolute; left: 0; top: 0; width: 100%; }
+  .an2-print-report button, .an2-print-report select, .an2-print-report input { display: none !important; }
+  .an2-print-report .no-print { display: none !important; }
+}

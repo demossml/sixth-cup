@@ -151,7 +151,7 @@ export function products(db: Database.Database, ctx: Ctx) {
       delta: delta(x.revenue, pv),
     }
   })
-  return { total, rows: rows.slice(0, ctx.limit), count: rows.length }
+  return { total, rows: rows.slice(0, ctx.limit), count: rows.length, limit: ctx.limit, returned: Math.min(rows.length, ctx.limit), truncated: rows.length > ctx.limit }
 }
 
 export function stores(db: Database.Database, ctx: Ctx) {

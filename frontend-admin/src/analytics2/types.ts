@@ -18,7 +18,7 @@ export type ProductRow = {
   key: string; name: string; category: string; qty: number; revenue: number; discount: number
   share: number; cumShare: number; abc: 'A' | 'B' | 'C'; prevRevenue: number | null; delta: Delta
 }
-export type ProductsResp = { meta: Meta; total: number; count: number; rows: ProductRow[] }
+export type ProductsResp = { meta: Meta; total: number; count: number; rows: ProductRow[]; limit?: number; returned?: number; truncated?: boolean }
 export type StoreRow = { uuid: string; name: string; revenue: number; checks: number; sellRevenue: number; cups: number; avgCheck: number }
 export type StoresResp = { meta: Meta; rows: StoreRow[] }
 export type QualityResp = {

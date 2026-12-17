@@ -53,9 +53,16 @@ export default function Analytics2() {
   const storesReport = useReport<StoresResp>(`${B}/stores?${filtersToQuery({ ...f, stores: [], compare: 'none' })}`)
   const sync = useSyncStores()
   const storeList = useMemo(() => sync.stores.map((s) => ({ uuid: s.uuid, name: s.name ?? s.uuid })), [sync.stores])
-  const initialHour = useMemo(() => {
+  const readHour = () => {
     const n = Number(new URLSearchParams(hashQuery()).get('hour'))
     return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null
+  }
+  const [initialHour, setInitialHour] = useState<number | null>(() => readHour())
+  useEffect(() => {
+    const onHash = () => setInitialHour(readHour())
+    window.addEventListener('hashchange', onHash)
+    window.addEventListener('popstate', onHash)
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash) }
   }, [])
 
   return (
@@ -184,7 +191,7 @@ function Pulse({ q, initialHour, onGo }: { q: string; initialHour?: number | nul
       </Card>
       <ChartFrame
         title="Теплокарта: дни и часы"
-        subtitle="Выручка по локальным часам точки"
+        subtitle="Сумма за период · без маски часов работы · средние по дням — во вкладке «Пики продаж»"
         ariaLabel="Теплокарта выручки по дням и часам"
         height={mobile ? 260 : 300}
         mobileHeight={260}
@@ -240,6 +247,7 @@ function MenuTab({ q }: { q: string }) {
   const toggleCompare = (key: string) => setCompareKeys((cur) => cur.includes(key) ? cur.filter((k) => k !== key) : cur.length >= 3 ? cur : [...cur, key])
   return (
     <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      {p.data.truncated && <Banner tone="warn">Показано {p.data.returned ?? p.data.rows.length} из {p.data.count} товаров. Уточните период/поиск или увеличьте лимит.</Banner>}
       <div className="an2-filters">
         <Select aria-label="Метрика рейтинга" value={rankMetric} onChange={(e) => setRankMetric(e.target.value as typeof rankMetric)}>
           <option value="revenue">Выручка</option><option value="qty">Количество</option><option value="margin">Маржа</option><option value="share">Доля</option>
