@@ -19,11 +19,11 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
   it('удаляет stale lock и применяет миграции', () => {
     expect(existsSync(join(dir, 'migration.lock'))).toBe(false)
     const last = db.prepare('SELECT id FROM schema_migrations ORDER BY applied_at DESC, id DESC LIMIT 1').get() as { id: string }
-    expect(last.id).toBe('145_period_locks')
+    expect(last.id).toBe('146_stage2_procurement_stock')
   })
 
   it('создаёт проверенный backup при pending миграции на существующей БД', () => {
-    db.prepare('DELETE FROM schema_migrations WHERE id=?').run('145_period_locks')
+    db.prepare('DELETE FROM schema_migrations WHERE id=?').run('146_stage2_procurement_stock')
     runMigrations(db)
     const backups = readdirSync(join(dir, 'backups')).filter((f) => f.startsWith('pre-migrate-'))
     expect(backups.length).toBeGreaterThan(0)
