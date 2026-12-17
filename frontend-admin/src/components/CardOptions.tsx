@@ -6,6 +6,7 @@
  * (copy-on-write), поэтому соседние товары не меняются.
  */
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import { useApi } from '../api/useApi'
@@ -248,6 +249,7 @@ type SizeTechcardRow = {
  */
 export function SizeTechcardsBlock({ productId, onChanged }: { productId: number | undefined; onChanged?: () => void }) {
   const toast = useToast()
+  const navigate = useNavigate()
   const { data, error, loading, reload } = useApi<{ rows: SizeTechcardRow[]; notes: string[] }>(
     productId ? `/products/${productId}/size-techcards` : null,
   )
@@ -270,14 +272,17 @@ export function SizeTechcardsBlock({ productId, onChanged }: { productId: number
   const createFor = async (skuId: number, label: string) => {
     setBusy(`create-${skuId}`)
     try {
-      await api(`/products/${skuId}/tech-card`, {
+      const res = await api<{ techCardId: number; scaledFrom?: { cardName: string; sourceSize: number; targetSize: number; factor: number } }>(`/products/${skuId}/tech-card`, {
         method: 'POST',
         body: { action: 'create', name: label },
       })
-      toast.push('Техкарта создана и привязана к этому размеру')
+      toast.push(res.scaledFrom
+        ? `Техкарта создана пропорционально от «${res.scaledFrom.cardName}» (${res.scaledFrom.sourceSize} → ${res.scaledFrom.targetSize}) — проверьте и опубликуйте`
+        : 'Техкарта создана и привязана к этому размеру — проверьте и опубликуйте')
       reload()
       unlinked.reload()
       onChanged?.()
+      if (res.techCardId) navigate(`/cost?card=${res.techCardId}`)
     } catch (e: unknown) {
       toast.push(String((e as Error)?.message ?? e), 'bad')
     } finally {

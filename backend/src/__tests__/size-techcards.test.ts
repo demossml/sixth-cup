@@ -75,6 +75,13 @@ describe('размеры и техкарты карточки', () => {
     expect(withoutCard.techCardId).toBeNull()
     expect(withoutCard.baseMilkQty).toBeNull()
 
+    const created = await adm('POST', `/products/${withoutCard.productId}/tech-card`, { action: 'create', name: 'Капучино 300' })
+    expect(created.s).toBe(200)
+    expect(created.j.scaledFrom).toMatchObject({ sourceSize: 200, targetSize: 300, factor: 1.5 })
+    const cloned = await adm('GET', `/cost/tech-cards/${Number(created.j.techCardId)}`)
+    expect(cloned.s).toBe(200)
+    expect(cloned.j.card.lines[0].qtyBrutto).toBe(225)
+
     const after = db.prepare('SELECT COUNT(*) AS n FROM products').get() as { n: number }
     expect(after.n).toBe(before.n)
   })

@@ -2747,6 +2747,137 @@ function cardCostKop(cardId: number, costs: Map<number, { costKop: number | null
  * Себестоимость единицы по картам для отчётов (маржа в аналитике): один проход по unitCostMap,
  * без записи в БД. Ключи — id товара Эвотора и нормализованное имя карты.
  */
+
+/* ───────── пропорциональная техкарта для другого объёма ───────── */
+
+type SizeValue = { dimension: 'ml' | 'g'; amount: number }
+
+function parseProductSize(value: unknown, unit: unknown, label: string | null | undefined): SizeValue | null {
+  const n = Number(value)
+  const u = String(unit ?? '').toLowerCase()
+  if (Number.isFinite(n) && n > 0) {
+    if (u === 'ml' || u === 'мл') return { dimension: 'ml', amount: n }
+    if (u === 'l' || u === 'л') return { dimension: 'ml', amount: n * 1000 }
+    if (u === 'g' || u === 'г') return { dimension: 'g', amount: n }
+    if (u === 'kg' || u === 'кг') return { dimension: 'g', amount: n * 1000 }
+  }
+  const text = String(label ?? '')
+  const m = text.match(/(\d+(?:[.,]\d+)?)\s*(мл|ml|л|l|г|g|кг|kg)/i)
+  if (!m) return null
+  const amount = Number(m[1].replace(',', '.'))
+  if (!Number.isFinite(amount) || amount <= 0) return null
+  const rawUnit = m[2].toLowerCase()
+  if (rawUnit === 'мл' || rawUnit === 'ml') return { dimension: 'ml', amount }
+  if (rawUnit === 'л' || rawUnit === 'l') return { dimension: 'ml', amount: amount * 1000 }
+  if (rawUnit === 'г' || rawUnit === 'g') return { dimension: 'g', amount }
+  if (rawUnit === 'кг' || rawUnit === 'kg') return { dimension: 'g', amount: amount * 1000 }
+  return null
+}
+
+export type ProportionalCreateResult = {
+  cardId: number
+  scaledFrom?: { cardId: number; cardName: string; sourceSize: number; targetSize: number; factor: number }
+}
+
+/** Создаёт черновик техкарты для товара. Если у соседнего размера той же карточки есть техкарта, копирует состав пропорционально объёму. */
+export function createTechCardForProduct(input: { targetProductId: number; name?: string }): ProportionalCreateResult {
+  const target = db
+    .prepare(`SELECT id, name, size_value AS sizeValue, size_unit AS sizeUnit, variant_label AS variantLabel, group_id AS groupId FROM products WHERE id=?`)
+    .get(input.targetProductId) as { id: number; name: string; sizeValue: number | null; sizeUnit: string | null; variantLabel: string | null; groupId: number | null } | undefined
+  if (!target) throw bad('Товар не найден', 404)
+
+  const targetSize = parseProductSize(target.sizeValue, target.sizeUnit, target.variantLabel || target.name)
+  let chosen: {
+    cardId: number; cardName: string; sourceSize: SizeValue; factor: number
+    kind: string; outputQty: number; outputUnit: string; portionMode: string; categoryId: number | null
+    methodText: string | null; writeOffMode: string; retailPriceKop: number | null; markupPct: number; retailMode: string
+  } | null = null
+
+  if (target.groupId != null && targetSize) {
+    const candidates = db.prepare(
+      `SELECT p.id AS productId, p.name AS productName, p.size_value AS sizeValue, p.size_unit AS sizeUnit, p.variant_label AS variantLabel,
+              tc.id AS cardId, tc.name AS cardName, tc.kind, tc.output_qty AS outputQty, tc.output_unit AS outputUnit,
+              tc.portion_mode AS portionMode, tc.category_id AS categoryId, tc.method_text AS methodText,
+              tc.write_off_mode AS writeOffMode, tc.retail_price_kop AS retailPriceKop, tc.markup_pct AS markupPct, tc.retail_mode AS retailMode
+         FROM products p JOIN tech_cards tc ON tc.product_id=p.id
+        WHERE p.group_id=? AND p.id<>? AND tc.status<>'archived'
+        ORDER BY CASE WHEN tc.status='active' THEN 0 ELSE 1 END, tc.updated_at DESC, tc.id DESC`,
+    ).all(target.groupId, target.id) as Array<Record<string, unknown>>
+    for (const c of candidates) {
+      const sourceSize = parseProductSize(c.sizeValue, c.sizeUnit, (c.variantLabel as string | null) || (c.productName as string | null) || '')
+      if (!sourceSize || sourceSize.dimension !== targetSize.dimension || sourceSize.amount <= 0) continue
+      const factor = targetSize.amount / sourceSize.amount
+      if (!Number.isFinite(factor) || factor <= 0) continue
+      chosen = {
+        cardId: Number(c.cardId), cardName: String(c.cardName), sourceSize, factor,
+        kind: String(c.kind || 'dish'), outputQty: Number(c.outputQty) || 1, outputUnit: String(c.outputUnit || 'pcs'),
+        portionMode: String(c.portionMode || 'proportional'), categoryId: c.categoryId == null ? null : Number(c.categoryId),
+        methodText: c.methodText == null ? null : String(c.methodText), writeOffMode: String(c.writeOffMode || 'ingredients'),
+        retailPriceKop: c.retailPriceKop == null ? null : Number(c.retailPriceKop), markupPct: Number(c.markupPct ?? 300),
+        retailMode: String(c.retailMode || 'catalog'),
+      }
+      break
+    }
+  }
+
+  const t = Date.now()
+  const name = (input.name || target.name).trim().slice(0, 160) || target.name
+  const result = db.transaction(() => {
+    const info = db.prepare(
+      `INSERT INTO tech_cards(name, kind, output_qty, output_unit, portion_mode, product_id, category_id, method_text,
+                              status, write_off_mode, retail_price_kop, markup_pct, retail_mode, created_at, updated_at)
+       VALUES(?,?,?,?,?,?,?,?, 'draft',?,?,?,?,?,?)`,
+    ).run(
+      name, chosen?.kind ?? 'dish', chosen?.outputQty ?? 1, chosen?.outputUnit ?? 'pcs', chosen?.portionMode ?? 'proportional',
+      target.id, chosen?.categoryId ?? null, chosen?.methodText ?? null, chosen?.writeOffMode ?? 'ingredients',
+      chosen?.retailPriceKop ?? null, chosen?.markupPct ?? 300, chosen?.retailMode ?? 'catalog', t, t,
+    )
+    const cardId = Number(info.lastInsertRowid)
+    let methodText = chosen?.methodText ?? null
+    let sourceLines: LineRow[] = []
+    if (chosen) {
+      const version = db.prepare(
+        `SELECT id, method_text AS methodText FROM tech_card_versions WHERE card_id=? ORDER BY CASE WHEN valid_from<=? THEN 0 ELSE 1 END, valid_from DESC, id DESC LIMIT 1`,
+      ).get(chosen.cardId, t) as { id: number; methodText: string | null } | undefined
+      if (version) {
+        methodText = version.methodText ?? methodText
+        sourceLines = linesOf(version.id)
+      }
+    }
+    const ver = db.prepare(
+      `INSERT INTO tech_card_versions(card_id, valid_from, note, method_text, created_at) VALUES(?,?,?,?,?)`,
+    ).run(
+      cardId, t,
+      chosen ? `Пропорционально от «${chosen.cardName}» (${chosen.sourceSize.amount} → ${targetSize!.amount})` : 'создание из карточки товара',
+      methodText, t,
+    )
+    const versionId = Number(ver.lastInsertRowid)
+    if (chosen && sourceLines.length) {
+      const ins = db.prepare(
+        `INSERT INTO tech_card_lines(version_id, sort_order, stock_item_id, child_card_id, qty_brutto,
+                                     loss_cold_pct, loss_hot_pct, qty_netto, qty_yield, line_role, price_mode, manual_unit_cost_kop)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      sourceLines.forEach((l, i) => {
+        ins.run(
+          versionId, i, l.stockItemId, l.childCardId, l.qtyBrutto * chosen!.factor,
+          l.lossColdPct, l.lossHotPct,
+          l.qtyNetto == null ? null : l.qtyNetto * chosen!.factor,
+          l.qtyYield == null ? null : l.qtyYield * chosen!.factor,
+          l.lineRole, l.priceMode, l.manualUnitCostKop,
+        )
+      })
+    }
+    return {
+      cardId,
+      scaledFrom: chosen
+        ? { cardId: chosen.cardId, cardName: chosen.cardName, sourceSize: chosen.sourceSize.amount, targetSize: targetSize!.amount, factor: chosen.factor }
+        : undefined,
+    }
+  })()
+  return result
+}
+
 export function productTechCardCostKop(
   productId: number,
   at = now(),

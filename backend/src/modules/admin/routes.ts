@@ -129,7 +129,7 @@ import { adminAi } from './ai'
 import { adminAiV2 } from '../ai/routes'
 import { adminStock } from './stock'
 import { adminCost } from './cost'
-import { adminCostTechCards, projectCard } from './costTechCards'
+import { adminCostTechCards, createTechCardForProduct, projectCard } from './costTechCards'
 import { resolveProductUnitCost } from './productCost'
 import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
@@ -1147,28 +1147,13 @@ export const adminRoutes = new Hono()
       if (existing) {
         return c.json({ ok: true, techCardId: existing.id, productId, action: 'exists' })
       }
-      const name = (body.name || prod.name).trim().slice(0, 120)
-      const t = Date.now()
-      const techCardId = db.transaction(() => {
-        const info = db
-          .prepare(
-            `INSERT INTO tech_cards(name, kind, output_qty, output_unit, portion_mode, product_id, category_id, method_text,
-                                    status, write_off_mode, retail_price_kop, markup_pct, retail_mode, created_at, updated_at)
-             VALUES(?,?,?,?,?,?,?,?, 'draft',?,?,?,?,?,?)`,
-          )
-          .run(name, 'dish', 1, 'pcs', 'proportional', productId, null, null, 'ingredients', null, 300, 'catalog', t, t)
-        const cardId = Number(info.lastInsertRowid)
-        db.prepare(`INSERT INTO tech_card_versions(card_id, valid_from, note, created_at) VALUES(?,?,?,?)`).run(
-          cardId, t, 'создание из карточки товара', t,
-        )
-        return cardId
-      })()
+      const created = createTechCardForProduct({ targetProductId: productId, name: body.name || prod.name })
       c.set('audit', {
         entity: 'tech-cards',
-        entityId: String(techCardId),
-        summary: `Техкарта «${name}» создана для товара #${productId}`,
+        entityId: String(created.cardId),
+        summary: `Техкарта создана для товара #${productId}${created.scaledFrom ? ` пропорционально от «${created.scaledFrom.cardName}»` : ''}`,
       })
-      return c.json({ ok: true, techCardId, productId, action: 'create' })
+      return c.json({ ok: true, techCardId: created.cardId, productId, action: 'create', scaledFrom: created.scaledFrom })
     },
   )
 
