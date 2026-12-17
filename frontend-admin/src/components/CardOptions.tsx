@@ -377,7 +377,7 @@ export function SizeTechcardsBlock({ productId, onChanged }: { productId: number
                     <>
                       <a
                         className="text-[11px] font-semibold text-brand underline"
-                        href={`/cost?card=${r.techCardId}`}
+                        href={`#/cost?card=${r.techCardId}`}
                         target="_blank"
                         rel="noreferrer"
                       >
