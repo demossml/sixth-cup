@@ -32,7 +32,9 @@ export default function PeaksTab({ q }: { q: string }) {
   const [day, setDay] = useState<PeakDayResp | null>(null)
   const [dayErr, setDayErr] = useState<string | null>(null)
   const [series, setSeries] = useState({ revenue: true, cups: true, profit: true })
-  const m = useReport<PeaksResp>(`${B}/peaks?${q}&grain=${grain}&mode=${mode}&breakMinutes=${breakMinutes}`)
+  const selectedStores = (new URLSearchParams(q).get('stores') ?? '').split(',').filter(Boolean)
+  const oneStore = selectedStores.length === 1
+  const m = useReport<PeaksResp>(oneStore ? `${B}/peaks?${q}&grain=${grain}&mode=${mode}&breakMinutes=${breakMinutes}` : null)
 
   useEffect(() => { setDow(null); setCell(null); setCellDates([]); setDate(null); setDay(null); setDayErr(null) }, [q, grain, mode, breakMinutes])
 
@@ -93,8 +95,9 @@ export default function PeaksTab({ q }: { q: string }) {
         </div>
         {m.data && <div style={{ marginTop: 8, fontSize: 11, color: 'var(--c-fg-muted)' }}>Открытые дни: {m.data.occurrencesBasis === 'unknown' ? 'по продажам (часы работы не заданы)' : m.data.occurrencesBasis} · открытых дат: {m.data.coverageDays}{m.data.smallSample ? ' · мало данных (меньше 4 дат по некоторым дням)' : ''}</div>}
       </Card>
-      {m.error && <ErrorBox message={m.error} />}
-      {!m.data && !m.error && <Card><Spinner /></Card>}
+      {!oneStore && <Card><div style={{ fontSize: 13 }}>Пики продаж считаются по одной точке. Выберите одну точку в фильтре выше.</div></Card>}
+      {oneStore && m.error && <ErrorBox message={m.error} />}
+      {oneStore && !m.data && !m.error && <Card><Spinner /></Card>}
       {m.data && (
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>

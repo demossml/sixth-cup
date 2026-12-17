@@ -116,6 +116,7 @@ export const adminAnalyticsV2 = new Hono()
  if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
  delete raw.grain; delete raw.peakGrain
  const ctx = ctxOfQuery(raw)
+ if (ctx.stores.length > 1) throw bad('Peaks need one store', 400)
  const bm = Number(c.req.query('breakMinutes') ?? 30)
  const breakMinutes = bm === 45 ? 45 : bm === 60 ? 60 : 30
  return c.json({ meta: meta(ctx), ...buildPeaks(db, ctx, { grain: grainRaw === '30m' ? '30m' : 'hour', mode: c.req.query('mode') === 'sum' ? 'sum' : 'avg', breakMinutes }) })
@@ -128,6 +129,7 @@ export const adminAnalyticsV2 = new Hono()
  if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
  delete raw.grain; delete raw.peakGrain; delete raw.date
  const base = ctxOfQuery(raw)
+ if (base.stores.length > 1) throw bad('Peaks need one store', 400)
  const fromMs = dayStartMs(date, base.tz, base.dayStartHour)
  const toMs = dayStartMs(addDays(date, 1), base.tz, base.dayStartHour)
  const ctx = { ...base, range: { fromMs, toMs, fromDay: date, toDay: date, days: 1 } }
@@ -148,6 +150,7 @@ export const adminAnalyticsV2 = new Hono()
  if (grainRaw != null && grainRaw !== '' && grainRaw !== 'hour' && grainRaw !== '30m') throw bad('grain must be hour or 30m', 400)
  delete raw.grain; delete raw.peakGrain; delete raw.dow; delete raw.slot
  const ctx = ctxOfQuery(raw)
+ if (ctx.stores.length > 1) throw bad('Peaks need one store', 400)
  const grain = grainRaw === '30m' ? '30m' : 'hour'
  const dow = Number(c.req.query('dow')); const slot = Number(c.req.query('slot'))
  const maxSlot = grain === '30m' ? 47 : 23
