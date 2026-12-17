@@ -636,26 +636,43 @@ export const adminStock = new Hono()
     const inv = db
       .prepare(
         `SELECT i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.store_uuid AS storeUuid,
+                COALESCE(st.name, i.store_uuid) AS storeName,
                 i.number, i.status, i.total_kop AS totalKop, i.paid_kop AS paidKop,
                 i.due_at AS dueAt, i.posted_at AS postedAt, i.notes,
                 i.created_at AS createdAt, i.updated_at AS updatedAt
          FROM purchase_invoices i
          JOIN suppliers s ON s.id = i.supplier_id
+         LEFT JOIN evotor_stores e ON e.store_uuid = i.store_uuid
+         LEFT JOIN stores st ON st.id = e.local_store_id
          WHERE i.id=?`,
       )
       .get(id) as Record<string, unknown> | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
-    const lines = db
+    const rawLines = db
       .prepare(
         `SELECT l.id, l.stock_item_id AS stockItemId, si.name AS itemName, si.unit,
                 l.qty, l.unit_cost_kop AS unitCostKop, l.expires_at AS expiresAt,
                 l.lot_code AS lotCode, l.batch_id AS batchId
          FROM purchase_invoice_lines l
          JOIN stock_items si ON si.id = l.stock_item_id
-         WHERE l.invoice_id=?`,
+         WHERE l.invoice_id=? ORDER BY l.id`,
       )
-      .all(id)
-    return c.json({ invoice: inv, lines })
+      .all(id) as Array<Record<string, unknown>>
+    const totalQty = rawLines.reduce((s, l) => s + Number(l.qty ?? 0), 0)
+    const lines = rawLines.map((l) => {
+      const qty = Number(l.qty ?? 0), unitCostKop = Number(l.unitCostKop ?? 0)
+      return {
+        id: Number(l.id), stockItemId: Number(l.stockItemId), itemName: String(l.itemName ?? ''), unit: String(l.unit ?? ''),
+        qty, unitCostKop, expiresAt: (l.expiresAt as number | null) ?? null,
+        lotCode: (l.lotCode as string | null) ?? null, batchId: (l.batchId as number | null) ?? null,
+        lineTotalKop: Math.round(qty * unitCostKop),
+      }
+    })
+    const totalKop = Number(inv.totalKop ?? 0), paidKop = Number(inv.paidKop ?? 0)
+    return c.json({
+      invoice: { ...inv, debtKop: Math.max(0, totalKop - paidKop), linesCount: lines.length, totalQty },
+      lines,
+    })
   })
 
   .post(

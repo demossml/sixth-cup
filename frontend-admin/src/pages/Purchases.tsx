@@ -16,6 +16,7 @@ import { csvName, downloadCsv } from '../lib/csv'
 import { StorePicker, defaultStoreUuid, type StoreOption } from './shared'
 import { setParams } from '../lib/query'
 import ReturnsTab from './purchases/ReturnsTab'
+import InvoiceDetailDrawer from './purchases/InvoiceDetailDrawer'
 
 type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
 type Invoice = {
@@ -47,6 +48,9 @@ export default function Purchases() {
   const setTab = (next: PurchasesTab) =>
     setSp(setParams(sp, { tab: next === 'invoices' ? null : next }), { replace: true })
   const [showInvoice, setShowInvoice] = useState(false)
+  const selectedInvoiceId = Number(sp.get('invoice')) || null
+  const openInvoice = (id: number) => setSp(setParams(sp, { invoice: String(id) }), { replace: false })
+  const closeInvoice = () => setSp(setParams(sp, { invoice: null }), { replace: true })
   const [busy, setBusy] = useState(false)
   // R-03: правка и удаление поставщика без SQL.
   type SupplierForm = { id?: number; name: string; inn: string; contact: string; bankDetails: string; paymentDelayDays: string; active: boolean }
@@ -406,6 +410,7 @@ export default function Purchases() {
             <DataTable
               rows={invoices.data.invoices}
               rowKey={(inv) => inv.id}
+              onRowClick={(inv) => openInvoice(inv.id)}
               columns={[
                 { key: 'num', header: '№', primary: true, render: (inv) => <span className="num">{inv.number || inv.id}</span> },
                 { key: 'supplier', header: 'Поставщик', render: (inv) => <span className="font-medium">{inv.supplierName}</span> },
@@ -419,12 +424,12 @@ export default function Purchases() {
                   render: (inv) => (
                     <>
                       {inv.status === 'draft' && (
-                        <Button size="sm" variant="secondary" loading={busy} onClick={() => postInvoice(inv.id)}>
+                        <Button size="sm" variant="secondary" loading={busy} onClick={(e) => { e.stopPropagation(); void postInvoice(inv.id) }}>
                           Провести
                         </Button>
                       )}
                       {inv.status === 'posted' && inv.paidKop < inv.totalKop && (
-                        <Button size="sm" variant="secondary" loading={busy} onClick={() => payInvoice(inv)}>
+                        <Button size="sm" variant="secondary" loading={busy} onClick={(e) => { e.stopPropagation(); void payInvoice(inv) }}>
                           Оплатить долг
                         </Button>
                       )}
@@ -436,6 +441,8 @@ export default function Purchases() {
           )}
         </Card>
       )}
+
+      <InvoiceDetailDrawer invoiceId={selectedInvoiceId} onClose={closeInvoice} onChanged={() => { reloadAll(); items.reload() }} />
 
       {tab === 'suppliers' && (
         <Card pad={false}>
