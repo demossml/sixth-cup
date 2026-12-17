@@ -1,0 +1,32 @@
+name: Stage 0 compatibility gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace @sixth-cup/backend
+      - run: npm test --workspace @sixth-cup/backend
+
+  frontend-admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace @sixth-cup/frontend-admin
+      - run: npm test --workspace @sixth-cup/frontend-admin
+      - run: npm run build --workspace @sixth-cup/frontend-admin
