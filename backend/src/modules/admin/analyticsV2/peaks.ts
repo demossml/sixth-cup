@@ -254,7 +254,7 @@ export function buildPeaks(db: Database.Database, ctx: Ctx, opts: { grain?: Peak
         runStart = null
       }
     }
-    const recommendedBreaks = lowWindows.filter((w) => !w.requiresCover)
+    const recommendedBreaks = lowWindows.filter((w) => !w.requiresCover).sort((a, b) => a.avgRevenue - b.avgRevenue || a.minutes - b.minutes)
     const shortageSlots = dowCells.filter((c) => c.open && c.staffStatus === 'shortage').map((c) => c.slot)
     const dowAllDates = dowOpen.map((day) => {
       const x = dayAgg.get(day)

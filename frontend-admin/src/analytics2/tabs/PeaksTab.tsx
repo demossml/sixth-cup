@@ -24,6 +24,7 @@ export default function PeaksTab({ q }: { q: string }) {
   const [metric, setMetric] = useState<Metric>('revenue')
   const [breakMinutes, setBreakMinutes] = useState<30 | 45 | 60>(30)
   const [showForecast, setShowForecast] = useState(false)
+  const [showBreaks, setShowBreaks] = useState(false)
   const [dow, setDow] = useState<number | null>(null)
   const [chartDow, setChartDow] = useState(0)
   const [cell, setCell] = useState<PeaksCell | null>(null)
@@ -87,7 +88,10 @@ export default function PeaksTab({ q }: { q: string }) {
             {metrics.map(([k, label]) => <button key={k} type="button" style={chip(metric === k)} onClick={() => setMetric(k)}>{label}</button>)}
             <Select value={grain} onChange={(e) => setGrain(e.target.value as 'hour' | '30m')} style={{ width: 'auto' }}><option value="hour">по часам</option><option value="30m">30 минут</option></Select>
             <Select value={mode} onChange={(e) => setMode(e.target.value as 'avg' | 'sum')} style={{ width: 'auto' }}><option value="avg">среднее</option><option value="sum">сумма</option></Select>
-            <Select value={breakMinutes} onChange={(e) => setBreakMinutes(Number(e.target.value) as 30 | 45 | 60)} style={{ width: 'auto' }}><option value={30}>перерыв 30м</option><option value={45}>45м</option><option value={60}>60м</option></Select>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, cursor: 'pointer' }}>
+              <input type="checkbox" checked={showBreaks} onChange={(e) => setShowBreaks(e.target.checked)} /> перерывы на обед
+            </label>
+            <Select aria-label="Длительность перерыва" value={breakMinutes} onChange={(e) => setBreakMinutes(Number(e.target.value) as 30 | 45 | 60)} style={{ width: 'auto' }}><option value={30}>перерыв 30м</option><option value={45}>45м</option><option value={60}>60м</option></Select>
             <Button size="sm" variant="secondary" onClick={() => setShowForecast((v) => !v)}>{showForecast ? 'Скрыть прогноз' : 'Прогноз недели'}</Button>
             <Button size="sm" variant="secondary" onClick={csv}>CSV</Button>
             <Button size="sm" variant="secondary" onClick={() => window.print()}>Печать</Button>
@@ -131,6 +135,60 @@ export default function PeaksTab({ q }: { q: string }) {
                   {DOWS.map((label, d) => <Row key={d} d={d} label={label} slots={slots} cells={cells} metric={metric} max={max} onDow={() => setDow(d)} onCell={(c) => void openCell(c)} selectedDow={dow} />)}
                 </div>
               </div>
+            </Card>
+          )}
+          {showBreaks && (
+            <Card>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <div>
+                  <div style={{ fontWeight: 700 }}>Рекомендация перерывов на обед · {breakMinutes} мин</div>
+                  <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>Выбрано по истории за период фильтра: меньше всего продаж + есть запас сотрудников в графике</div>
+                </div>
+                {selectedDow && <div style={{ fontSize: 12 }}><b>{selectedDow.label}</b></div>}
+              </div>
+              <div style={{ marginTop: 10, display: 'grid', gap: 8, gridTemplateColumns: mobile ? '1fr' : 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+                {m.data.weekdays.map((w) => {
+                  const best = w.recommendedBreaks[0]
+                  const fallback = w.lowWindows[0]
+                  return (
+                    <button key={w.dow} type="button" onClick={() => setDow(w.dow)} style={{ textAlign: 'left', border: `1px solid ${dow === w.dow ? 'var(--an2-accent)' : 'var(--an2-line)'}`, background: dow === w.dow ? 'var(--an2-accent-bg)' : '#fff', borderRadius: 10, padding: 10, cursor: 'pointer' }}>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{w.label}</div>
+                      {best ? (
+                        <>
+                          <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3 }}>{best.startLabel}–{best.endLabel}</div>
+                          <div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>{best.minutes} мин · в среднем {fmtKop(best.avgRevenue)} ₽ за слот · в графике {best.staffAvailable}</div>
+                          <div style={{ fontSize: 11, color: 'var(--an2-peak)', marginTop: 3 }}>лучшее окно по истории</div>
+                        </>
+                      ) : fallback ? (
+                        <>
+                          <div style={{ fontSize: 13, fontWeight: 600, marginTop: 3 }}>{fallback.startLabel}–{fallback.endLabel}</div>
+                          <div style={{ fontSize: 11, color: 'var(--an2-warn)' }}>есть окно, но {fallback.reason}</div>
+                        </>
+                      ) : <div style={{ fontSize: 11, color: 'var(--c-fg-muted)', marginTop: 4 }}>нет подходящего окна</div>}
+                    </button>
+                  )
+                })}
+              </div>
+              {selectedDow && (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--an2-line)' }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{selectedDow.label}: варианты перерыва по {breakMinutes} мин</div>
+                  {selectedDow.recommendedBreaks.length > 0 ? (
+                    <div style={{ display: 'grid', gap: 5, marginTop: 6 }}>
+                      {selectedDow.recommendedBreaks.slice(0, 5).map((w, i) => (
+                        <div key={`${w.startSlot}-${w.endSlot}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', fontSize: 12, padding: '5px 8px', borderRadius: 8, background: i === 0 ? 'var(--an2-peak-bg)' : 'var(--c-bg-subtle, #f7f8fa)' }}>
+                          <span><b>{w.startLabel}–{w.endLabel}</b> · {w.minutes} мин</span>
+                          <span>средняя выручка {fmtKop(w.avgRevenue)} ₽ за слот · сотрудников в графике {w.staffAvailable}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 12, color: 'var(--c-fg-muted)', marginTop: 6 }}>
+                      Нет окна без риска. Попробуйте другую длительность или период.
+                      {selectedDow.lowWindows.length > 0 && <> Ближайшее окно: {selectedDow.lowWindows.slice(0, 3).map((w) => `${w.startLabel}–${w.endLabel} (${w.reason})`).join('; ')}</>}
+                    </div>
+                  )}
+                </div>
+              )}
             </Card>
           )}
           <Card>
