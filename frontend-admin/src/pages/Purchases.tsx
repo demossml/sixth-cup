@@ -17,6 +17,7 @@ import { StorePicker, defaultStoreUuid, type StoreOption } from './shared'
 import { setParams } from '../lib/query'
 import ReturnsTab from './purchases/ReturnsTab'
 import InvoiceDetailDrawer from './purchases/InvoiceDetailDrawer'
+import Stage2Tab from './purchases/Stage2Tab'
 
 type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
 type Invoice = {
@@ -36,8 +37,8 @@ function statusBadge(s: string) {
   return <Badge tone="neutral">{s}</Badge>
 }
 
-type PurchasesTab = 'invoices' | 'orders' | 'returns' | 'suppliers' | 'debt' | 'bank' | 'recon'
-const PURCHASES_TABS: PurchasesTab[] = ['invoices', 'orders', 'returns', 'suppliers', 'debt', 'bank', 'recon']
+type PurchasesTab = 'invoices' | 'orders' | 'returns' | 'suppliers' | 'debt' | 'bank' | 'recon' | 'v2'
+const PURCHASES_TABS: PurchasesTab[] = ['invoices', 'orders', 'returns', 'suppliers', 'debt', 'bank', 'recon', 'v2']
 
 export default function Purchases() {
   const toast = useToast()
@@ -220,6 +221,7 @@ export default function Purchases() {
     { key: 'debt' as const, label: 'Долги', count: debt.data?.debts.length },
     { key: 'bank' as const, label: 'Банк' },
     { key: 'recon' as const, label: 'Сверки' },
+    { key: 'v2' as const, label: 'Закупки v2' },
   ], [invoices.data, suppliers.data, debt.data])
 
   const openDebt = invoices.data?.summary.openDebt ?? 0
@@ -489,6 +491,7 @@ export default function Purchases() {
           onInvoiceCreated={() => { invoices.reload(); debt.reload() }}
         />
       )}
+      {tab === 'v2' && <Stage2Tab suppliers={suppliers.data?.suppliers ?? []} items={items.data?.items ?? []} stores={stores.data?.stores ?? []} />}
       {tab === 'returns' && <ReturnsTab suppliers={suppliers.data?.suppliers ?? []} items={items.data?.items ?? []} />}
       {tab === 'bank' && <BankTab onPaid={reloadAll} />}
       {tab === 'recon' && <ReconTab suppliers={suppliers.data?.suppliers ?? []} />}

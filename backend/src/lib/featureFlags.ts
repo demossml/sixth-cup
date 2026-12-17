@@ -19,6 +19,7 @@ export const FEATURE_FLAGS = [
   'FEATURE_STOCK_TRANSFERS',
   'FEATURE_INVENTORY_MOBILE',
   'FEATURE_STOP_LIST',
+ 'FEATURE_STOP_LIST_SYNC',
   'FEATURE_INVOICE_OCR',
 ] as const
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[number]

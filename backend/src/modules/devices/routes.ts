@@ -27,6 +27,7 @@ import { applyOnlineSale } from './sales'
 import { checkEvotorProxyAuth } from '../../middleware/evotorProxy'
 import { evotorIdentity } from '../../middleware/evotorIdentity'
 import { config } from '../../config'
+import { featureFlagEnabled } from '../../lib/featureFlags'
 import { resolveAndReserve } from '../loyalty/reservations'
 import { normalizeCardCode } from '../loyalty/proof'
 import {
@@ -781,7 +782,20 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       const milkRequiredCache = new Map<string, boolean>()
       // Схема объёмов — третий независимый тип конфигурации: шаблон объёмов, цены — на товаре.
       ensureVolumeSchemeSchema(db)
+      const stopFlag = featureFlagEnabled(db, 'FEATURE_STOP_LIST_SYNC')
+      const stopByProduct = new Map<number, { reason: string; until: number | null }>()
+      if (stopFlag) {
+        try {
+          const rows = db.prepare(`SELECT product_id AS productId, reason, active_to AS activeTo
+            FROM product_stop_list
+            WHERE cancelled_at IS NULL AND active_from<=? AND (active_to IS NULL OR active_to>?)
+              AND (store_uuid IS NULL OR store_uuid='' OR store_uuid=?)
+            ORDER BY active_from DESC, id DESC`).all(nowMs, nowMs, storeUuid || '') as { productId: number; reason: string; activeTo: number | null }[]
+          for (const r of rows) if (!stopByProduct.has(Number(r.productId))) stopByProduct.set(Number(r.productId), { reason: r.reason, until: r.activeTo })
+        } catch { /* таблица ещё не создана до миграции 146 */ }
+      }
       const out = products.map((p) => {
+        const stop = stopByProduct.get(Number(p.id))
         const id = Number(p.id)
         // Группы, отмеченные галками на карточке: null — все группы (легаси).
         const visible = visibleGroupsFromRow(p as { visibleAddonGroups?: string | null; groupVisibleAddonGroups?: string | null })
@@ -942,6 +956,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
           isGroup: Number(p.isGroup) === 1,
           parentProductId: (p.parentProductId as number | null) ?? null,
           hideFromMenu: modifierProductIds.has(id) || Number(p.isGroup) === 1,
+          ...(stop ? { stopped: true, stopReason: stop.reason, stoppedUntil: stop.until } : {}),
         }
       })
 
@@ -1046,7 +1061,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
         ok: true,
         generatedAt: Math.floor(Date.now() / 1000),
         storeUuid: storeUuid || null,
-        features: { serverCatalog, combos: combos.length > 0 },
+        features: { serverCatalog, combos: combos.length > 0, stopList: stopFlag },
         // Рекомендации на кассе: рубильник точки и общий список. При false списки пустые.
         upsell: { enabled: upsellCfg.enabled, defaults: upsellDefaults },
         upsellEnabled: upsellCfg.enabled,

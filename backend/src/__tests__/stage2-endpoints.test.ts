@@ -8,7 +8,7 @@ process.env.KEYS_PATH = join(dir, 'keys.json')
 process.env.UPLOADS_DIR = join(dir, 'uploads')
 process.env.ADMIN_TOKEN = 'test-admin'
 process.env.NODE_ENV = 'development'
-for (const k of ['FEATURE_PROCUREMENT_PRICE_LISTS','FEATURE_STOP_LIST','FEATURE_PROCUREMENT_PARTIAL_RECEIPT','FEATURE_STOCK_TRANSFERS','FEATURE_STOCK_WRITEOFF_ACTS','FEATURE_INVOICE_OCR']) delete process.env[k]
+for (const k of ['FEATURE_PROCUREMENT_PRICE_LISTS','FEATURE_STOP_LIST','FEATURE_PROCUREMENT_PARTIAL_RECEIPT','FEATURE_STOCK_TRANSFERS','FEATURE_STOCK_WRITEOFF_ACTS','FEATURE_INVOICE_OCR','FEATURE_STOP_LIST_SYNC']) delete process.env[k]
 const { app } = await import('../app')
 const { db } = await import('../db')
 const { setFeatureFlag } = await import('../lib/featureFlags')
@@ -22,7 +22,7 @@ const S1 = '11111111-1111-4111-8111-111111111111'
 const S2 = '22222222-2222-4222-8222-222222222222'
 describe('этап 2: закупки и склад', () => {
   it('цена/стоп-лист/частичная приёмка/перемещение/акт/CSV', async () => {
-    for (const k of ['FEATURE_PROCUREMENT_PRICE_LISTS','FEATURE_STOP_LIST','FEATURE_PROCUREMENT_PARTIAL_RECEIPT','FEATURE_STOCK_TRANSFERS','FEATURE_STOCK_WRITEOFF_ACTS','FEATURE_INVOICE_OCR'] as const) setFeatureFlag(db, k, true, 'test')
+    for (const k of ['FEATURE_PROCUREMENT_PRICE_LISTS','FEATURE_STOP_LIST','FEATURE_PROCUREMENT_PARTIAL_RECEIPT','FEATURE_STOCK_TRANSFERS','FEATURE_STOCK_WRITEOFF_ACTS','FEATURE_INVOICE_OCR','FEATURE_STOP_LIST_SYNC'] as const) setFeatureFlag(db, k, true, 'test')
     db.prepare(`INSERT INTO evotor_stores(store_uuid,name,address,local_store_id,updated_at) VALUES(?,?,?,?,?)`).run(S1,'Точка 1','a',1,Date.now())
     db.prepare(`INSERT INTO evotor_stores(store_uuid,name,address,local_store_id,updated_at) VALUES(?,?,?,?,?)`).run(S2,'Точка 2','b',2,Date.now())
     const sup = (await call('POST', '/suppliers', { name: 'Поставщик' })).j.id
@@ -34,6 +34,10 @@ describe('этап 2: закупки и склад', () => {
     const sl = await call('POST', '/stop-list', { productId, reason: 'нет' })
     expect(sl.s).toBe(201)
     expect((await call('GET', '/stop-list')).j.rows.length).toBe(1)
+    const catalog = await app.request(`/api/devices/catalog?storeUuid=${S1}`)
+    expect(catalog.status).toBe(200)
+    const cat = await catalog.json() as { products: { id: number; stopped?: boolean }[] }
+    expect(cat.products.find((p) => p.id === productId)?.stopped).toBe(true)
     expect((await call('POST', `/stop-list/${sl.j.id}/cancel`)).s).toBe(200)
     const inv = await call('POST', '/purchases/invoices', { supplierId: sup, storeUuid: S1, lines: [{ stockItemId: item, qty: 10, unitCostKop: 1000 }] })
     expect(inv.s).toBe(201)
@@ -52,5 +56,10 @@ describe('этап 2: закупки и склад', () => {
     const csv = await call('POST', '/purchases/invoices/import-csv', { supplierId: sup, storeUuid: S1, text: 'Мука;2;10' })
     expect(csv.s).toBe(201)
     expect(csv.j.lines).toBe(1)
+    const doc = await call('POST', '/purchases/invoices/import-document', { supplierId: sup, storeUuid: S1, number: 'DOC-1', text: 'Мука;1;5' })
+    expect(doc.s).toBe(201)
+    expect(doc.j.lines).toBe(1)
+    const dup = await call('POST', '/purchases/invoices/import-document', { supplierId: sup, storeUuid: S1, number: 'DOC-1', text: 'Мука;1;5' })
+    expect(dup.s).toBe(409)
   })
 })

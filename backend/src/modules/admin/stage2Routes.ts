@@ -5,6 +5,7 @@ import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { featureFlagEnabled } from '../../lib/featureFlags'
 import { consumeFefo, hasMovementCostColumns } from './stockFefo'
+import { extractDocumentText } from '../ai/documents'
 import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
 
@@ -224,6 +225,48 @@ export const adminStage2Routes = new Hono()
       db.prepare(`UPDATE stock_writeoffs SET status='posted', posted_at=? WHERE id=?`).run(t, id)
     })()
     return c.json({ ok: true })
+  })
+  .post('/purchases/invoices/import-document', zValidator('json', z.object({
+    supplierId: z.number().int().positive(), storeUuid: z.string().max(80).nullable().optional(),
+    number: z.string().max(80).nullable().optional(), text: z.string().max(200000).optional(),
+    fileBase64: z.string().max(30_000_000).optional(), filename: z.string().max(255).optional(),
+  })), async (c) => {
+    requireFlag('FEATURE_INVOICE_OCR')
+    const p = c.req.valid('json')
+    if (!db.prepare(`SELECT id FROM suppliers WHERE id=?`).get(p.supplierId)) throw bad('Поставщик не найден', 404)
+    let text = (p.text ?? '').trim()
+    if (!text && p.fileBase64) {
+      const blob = new Blob([Buffer.from(p.fileBase64, 'base64')])
+      const extracted = await extractDocumentText(blob, p.filename || 'document.pdf')
+      text = extracted.text.trim()
+    }
+    if (!text) throw bad('Нет текста документа', 400)
+    if (p.number) {
+      const dup = db.prepare(`SELECT id FROM purchase_invoices WHERE supplier_id=? AND number=? AND status<>'cancelled' LIMIT 1`).get(p.supplierId, p.number) as { id: number } | undefined
+      if (dup) throw bad(`Дубликат накладной: уже есть №${p.number}`, 409)
+    }
+    const rows: { stockItemId: number; qty: number; unitCostKop: number }[] = []
+    for (const raw of text.split(/\r?\n/).slice(0, 2000)) {
+      const line = raw.trim(); if (!line) continue
+      const parts = line.split(/[;\t,]/).map((x) => x.trim())
+      if (parts.length < 3) continue
+      const qty = Number(parts[1].replace(',', '.')); const priceRub = Number(parts[2].replace(',', '.'))
+      if (!(qty > 0) || !Number.isFinite(priceRub) || priceRub < 0) throw bad('Документ: некорректное количество или цена', 400)
+      const item = /^\d+$/.test(parts[0]) ? db.prepare(`SELECT id FROM stock_items WHERE id=?`).get(Number(parts[0])) : db.prepare(`SELECT id FROM stock_items WHERE name=? COLLATE NOCASE`).get(parts[0])
+      if (!item) throw bad(`Документ: складская позиция не найдена: ${parts[0]}`, 400)
+      rows.push({ stockItemId: Number((item as { id: number }).id), qty, unitCostKop: Math.round(priceRub * 100) })
+    }
+    if (!rows.length) throw bad('В документе не найдено строк накладной', 400)
+    const total = rows.reduce((s, r) => s + Math.round(r.qty * r.unitCostKop), 0)
+    const t = now()
+    const id = db.transaction(() => {
+      const info = db.prepare(`INSERT INTO purchase_invoices(supplier_id,store_uuid,number,status,total_kop,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)`).run(p.supplierId, p.storeUuid ?? null, p.number ?? null, total, t, t)
+      const iid = Number(info.lastInsertRowid)
+      const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id,stock_item_id,qty,unit_cost_kop) VALUES(?,?,?,?)`)
+      for (const r of rows) ins.run(iid, r.stockItemId, r.qty, r.unitCostKop)
+      return iid
+    })()
+    return c.json({ ok: true, invoiceId: id, lines: rows.length, totalKop: total }, 201)
   })
   .post('/purchases/invoices/import-csv', zValidator('json', z.object({ supplierId: z.number().int().positive(), storeUuid: z.string().max(80).nullable().optional(), number: z.string().max(80).nullable().optional(), text: z.string().min(1).max(200000) })), (c) => {
     requireFlag('FEATURE_INVOICE_OCR')
