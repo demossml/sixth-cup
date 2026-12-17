@@ -317,6 +317,7 @@ export const adminStock = new Hono()
       const p = c.req.valid('json')
       const storeUuid = normalizeStoreUuid(p.storeUuid)
       const t = now()
+      if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, storeUuid, localDayString(t))
 
       // Одинаковые позиции суммируются: иначе остаток можно обойти двумя строками.
       const byItem = new Map<number, number>()
