@@ -1095,6 +1095,10 @@ export const adminRoutes = new Hono()
         if (card.productId != null && card.productId !== productId) {
           throw bad(`Техкарта уже привязана к товару #${card.productId}`, 409)
         }
+        if (card.status === 'active') {
+          const conflict = db.prepare(`SELECT id, name FROM tech_cards WHERE product_id=? AND id<>? AND status='active' LIMIT 1`).get(productId, tid) as { id: number; name: string } | undefined
+          if (conflict) throw bad(`У товара уже есть активная техкарта #${conflict.id} («${conflict.name}»). Сначала отвяжите или архивируйте её.`, 409)
+        }
         db.transaction(() => {
           db.prepare(`UPDATE tech_cards SET product_id=?, updated_at=? WHERE id=?`).run(productId, Date.now(), tid)
           if (card.status === 'active') projectCard(tid)
@@ -1113,8 +1117,14 @@ export const adminRoutes = new Hono()
         if (card.productId !== productId) throw bad('Техкарта привязана к другому товару', 409)
         db.transaction(() => {
           db.prepare(`UPDATE tech_cards SET product_id=NULL, updated_at=? WHERE id=?`).run(Date.now(), tid)
-          db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(productId)
-          db.prepare(`DELETE FROM product_recipe_modes WHERE product_id=?`).run(productId)
+          const remainingActive = db.prepare(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' ORDER BY id`).all(productId) as { id: number }[]
+          if (remainingActive.length) {
+            projectCard(remainingActive[0].id)
+          } else {
+            // Убираем только нормы, спроецированные техкартой; ручные нормы не трогаем.
+            db.prepare(`DELETE FROM product_stock_norms WHERE product_id=? AND source='techcard'`).run(productId)
+            db.prepare(`UPDATE products SET cost_price_kopecks=0, updated_at=? WHERE id=?`).run(Date.now(), productId)
+          }
         })()
         c.set('audit', { entity: 'tech-cards', entityId: String(tid), summary: `Отвязка техкарты «${card.name}» от товара #${productId}` })
         return c.json({ ok: true, techCardId: tid, productId, action: 'unlink' })

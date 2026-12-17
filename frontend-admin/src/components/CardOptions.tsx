@@ -246,7 +246,7 @@ type SizeTechcardRow = {
  * «Размеры и техкарты» — основное место работы с техкартой.
  * Не отдельный раздел меню: привязка и создание только к SKU карточки, без дублей.
  */
-export function SizeTechcardsBlock({ productId }: { productId: number | undefined }) {
+export function SizeTechcardsBlock({ productId, onChanged }: { productId: number | undefined; onChanged?: () => void }) {
   const toast = useToast()
   const { data, error, loading, reload } = useApi<{ rows: SizeTechcardRow[]; notes: string[] }>(
     productId ? `/products/${productId}/size-techcards` : null,
@@ -277,6 +277,7 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
       toast.push('Техкарта создана и привязана к этому размеру')
       reload()
       unlinked.reload()
+      onChanged?.()
     } catch (e: unknown) {
       toast.push(String((e as Error)?.message ?? e), 'bad')
     } finally {
@@ -296,6 +297,7 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
       setPickId('')
       reload()
       unlinked.reload()
+      onChanged?.()
     } catch (e: unknown) {
       toast.push(String((e as Error)?.message ?? e), 'bad')
     } finally {
@@ -313,6 +315,7 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
       toast.push('Техкарта отвязана от размера')
       reload()
       unlinked.reload()
+      onChanged?.()
     } catch (e: unknown) {
       toast.push(String((e as Error)?.message ?? e), 'bad')
     } finally {

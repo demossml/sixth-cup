@@ -32,7 +32,7 @@ export type TechCardBadge = {
   title: string
   tone: 'neutral' | 'ok' | 'warn'
   /** Статус для подсветки списка. */
-  status: 'ok' | 'missing' | 'draft' | 'no_price'
+  status: 'ok' | 'missing' | 'draft' | 'no_price' | 'conflict'
   /** Карта опубликована и есть расчёт — можно показывать как «есть карта». */
   hasCard: boolean
 }
@@ -108,5 +108,19 @@ export function techCardsByProduct(cards: TechCardLike[] | null | undefined): Ma
     const nextPublished = !!c.version
     if (nextPublished && !prevPublished) out.set(c.productId, c)
   }
+  return out
+}
+
+/** Товары, у которых больше одной активной техкарты. */
+export function techCardConflictProducts(cards: TechCardLike[] | null | undefined): Set<number> {
+  const counts = new Map<number, number>()
+  for (const c of cards ?? []) {
+    if (c.productId == null) continue
+    const active = c.status === 'active' || (!c.status && !!c.version)
+    if (!active) continue
+    counts.set(c.productId, (counts.get(c.productId) ?? 0) + 1)
+  }
+  const out = new Set<number>()
+  for (const [id, n] of counts) if (n > 1) out.add(id)
   return out
 }

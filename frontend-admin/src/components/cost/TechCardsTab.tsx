@@ -348,6 +348,7 @@ function TechCardEditor({
   const [semiCards, setSemiCards] = useState<CardListItem[]>([])
   const [picker, setPicker] = useState<false | 'item' | 'semi'>(false)
   const [busy, setBusy] = useState(false)
+  const [unlinkBusy, setUnlinkBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [usage, setUsage] = useState<{ cardId: number; name: string; qty: number; costPerUnitRub: number | null }[] | null>(null)
   const [versionsOpen, setVersionsOpen] = useState(false)
@@ -724,13 +725,18 @@ function TechCardEditor({
                 <Button
                   type="button"
                   variant="secondary"
+                  loading={unlinkBusy}
+                  disabled={unlinkBusy}
                   onClick={async () => {
+                    setUnlinkBusy(true)
                     try {
                       await api(`/products/${productId}/tech-card`, { method: 'POST', body: { action: 'unlink', techCardId: cardId } })
                       setProductId('')
                       toast.push('Техкарта отвязана от товара')
                     } catch (e) {
                       toast.push(e instanceof Error ? e.message : 'Не удалось отвязать', 'bad')
+                    } finally {
+                      setUnlinkBusy(false)
                     }
                   }}
                 >

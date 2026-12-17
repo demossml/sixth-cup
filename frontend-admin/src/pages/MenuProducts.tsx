@@ -12,7 +12,7 @@ import { newProductDefaults } from '../lib/productDefaults'
 import { schemeToDraft, type AddonGroup, type SchemeOptionDraft } from '../lib/addonScheme'
 import { CategoryPicker, MilkEditor, RolesEditor, SizeTechcardsBlock } from '../components/CardOptions'
 import { parseVisibleGroups, type VisibleGroupsState } from '../lib/visibleGroups'
-import { techCardBadge, techCardsByProduct } from '../lib/techCardSummary'
+import { techCardBadge, techCardConflictProducts, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
 import type { TechCardLike } from '../lib/techCardSummary'
 import { setParams } from '../lib/query'
@@ -27,6 +27,10 @@ const SYNC: Record<string, { tone: 'ok' | 'warn' | 'bad' | 'neutral'; label: str
 }
 
 type Draft = Partial<Product> & { name: string; price: number; storeUuids: string[] }
+
+function techCardNotRequired(p: Product): boolean {
+  return p.isMono === 1 || (p.isMono == null && p.groupIsMono === 1) || p.isCombo === 1 || p.isModifier === true
+}
 
 /** Строка размера в карточке: цена и объём собственные, остальное наследуется от карточки. */
 type VariantDraft = { id?: number; label: string; price: number; sizeValue: number | null; sizeUnit: 'g' | 'ml'; available: boolean }
@@ -539,7 +543,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         onChange={setAddonCategories}
         onSaved={onSaved}
       />
-      <SizeTechcardsBlock productId={d.id} />
+      <SizeTechcardsBlock productId={d.id} onChanged={onSaved} />
       <RolesEditor
         productId={d.id}
         isMono={d.isMono ?? null}
@@ -927,11 +931,16 @@ export default function MenuProducts() {
   const cardByProduct = useMemo(() => techCardsByProduct(techCards.data?.cards), [techCards.data])
   const counts = useMemo(() => tabCounts(all), [all])
   const [techFilter, setTechFilter] = useState<'all' | 'no_techcard' | 'tech_issues'>('all')
-  const statusByProduct = useMemo(() => new Map(all.map((p) => [p.id, techCardBadge(cardByProduct.get(p.id)).status])), [all, cardByProduct])
+  const conflictProducts = useMemo(() => techCardConflictProducts(techCards.data?.cards), [techCards.data])
+  const statusByProduct = useMemo(() => new Map(all.map((p) => {
+    if (techCardNotRequired(p)) return [p.id, 'not_required' as const]
+    if (conflictProducts.has(p.id)) return [p.id, 'conflict' as const]
+    return [p.id, techCardBadge(cardByProduct.get(p.id)).status]
+  })), [all, cardByProduct, conflictProducts])
   const groupSummary = useMemo(() => {
     const out = new Map<number, { total: number; linked: number }>()
     for (const p of all) {
-      if (p.groupId == null) continue
+      if (p.groupId == null || techCardNotRequired(p)) continue
       const g = out.get(p.groupId) ?? { total: 0, linked: 0 }
       g.total += 1
       if (statusByProduct.get(p.id) && statusByProduct.get(p.id) !== 'missing') g.linked += 1
@@ -944,13 +953,13 @@ export default function MenuProducts() {
     [all, tab, q, group, sort],
   )
   const techCounts = useMemo(() => ({
-    no_techcard: all.filter((p) => statusByProduct.get(p.id) === 'missing').length,
-    tech_issues: all.filter((p) => ['draft', 'no_price'].includes(statusByProduct.get(p.id) ?? '')).length,
-  }), [all, statusByProduct])
+    no_techcard: baseRows.filter((p) => statusByProduct.get(p.id) === 'missing').length,
+    tech_issues: baseRows.filter((p) => ['draft', 'no_price', 'conflict'].includes(statusByProduct.get(p.id) ?? '')).length,
+  }), [baseRows, statusByProduct])
   const rows = useMemo(() => baseRows.filter((p) => {
     const st = statusByProduct.get(p.id)
     if (techFilter === 'no_techcard') return st === 'missing'
-    if (techFilter === 'tech_issues') return st === 'draft' || st === 'no_price'
+    if (techFilter === 'tech_issues') return st === 'draft' || st === 'no_price' || st === 'conflict'
     return true
   }), [baseRows, techFilter, statusByProduct])
 
@@ -1009,13 +1018,18 @@ export default function MenuProducts() {
       render: (p) => {
         const b = techCardBadge(cardByProduct.get(p.id))
         const g = p.groupId != null ? groupSummary.get(p.groupId) : undefined
-        const badge = b.status === 'missing'
-          ? <Badge tone="warn" icon={false}>нет техкарты</Badge>
-          : b.status === 'draft'
-            ? <Badge tone="warn" icon={false}>черновик</Badge>
-            : b.status === 'no_price'
-              ? <Badge tone="bad" icon={false}>нет цены</Badge>
-              : <Badge tone={b.tone === 'ok' ? 'ok' : b.tone === 'warn' ? 'warn' : 'neutral'} icon={false}>{b.label}</Badge>
+        const st = statusByProduct.get(p.id)
+        const badge = st === 'not_required'
+          ? <span title="Техкарта не требуется: монопродукт/комбо/модификатор" className="text-ink-tertiary">не требуется</span>
+          : st === 'conflict'
+            ? <Badge tone="bad" icon={false}>конфликт карт</Badge>
+            : st === 'missing'
+              ? <Badge tone="warn" icon={false}>нет техкарты</Badge>
+              : st === 'draft'
+                ? <Badge tone="warn" icon={false}>черновик</Badge>
+                : st === 'no_price'
+                  ? <Badge tone="bad" icon={false}>нет цены</Badge>
+                  : <Badge tone={b.tone === 'ok' ? 'ok' : b.tone === 'warn' ? 'warn' : 'neutral'} icon={false}>{b.label}</Badge>
         return <span title={b.title} className="inline-flex items-center gap-1">{badge}{g && g.total > 1 ? <span className="text-[11px] text-ink-tertiary">{g.linked}/{g.total}</span> : null}</span>
       },
     },
@@ -1086,13 +1100,13 @@ export default function MenuProducts() {
           onRowClick={openEdit}
           rowClassName={(p) => {
             const st = statusByProduct.get(p.id)
-            return st === 'missing' ? 'an2-row-missing' : st === 'draft' ? 'an2-row-draft' : st === 'no_price' ? 'an2-row-noprice' : undefined
+            return st === 'conflict' ? 'an2-row-conflict' : st === 'missing' ? 'an2-row-missing' : st === 'draft' ? 'an2-row-draft' : st === 'no_price' ? 'an2-row-noprice' : undefined
           }}
         />
       )}
       <p className="mt-3 text-xs text-ink-secondary">Показано {fmtNum(rows.length)} из {fmtNum(all.length)}. «Убрать из продажи» скрывает товар, а не удаляет: история чеков остаётся целой.</p>
 
-      <ProductDrawer draft={edit} onClose={() => setEdit(null)} onSaved={products.reload} categories={categories}
+      <ProductDrawer draft={edit} onClose={() => setEdit(null)} onSaved={() => { products.reload(); techCards.reload() }} categories={categories}
         schemes={schemes.data?.schemes ?? []} milkSchemes={milkSchemes.data?.schemes ?? []} choiceSchemes={choiceSchemes.data?.schemes ?? []}
         stores={syncStores} products={all} />
       {bulk && <BulkDrawer ids={selIds} onClose={() => setBulk(false)} onDone={() => { setSel(new Set()); products.reload() }} categories={categories} stores={syncStores} />}
