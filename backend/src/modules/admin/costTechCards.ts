@@ -809,11 +809,11 @@ export function projectCard(cardId: number, opts: { confirmOverwriteManual?: boo
   }
   db.transaction(() => {
     if (card.productId) {
-      const manualNorms = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=? AND (source='manual' OR source IS NULL)`).all(card.productId) as { stockItemId: number; qty: number }[]
+      const manualNorms = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM product_stock_norms WHERE product_id=? AND (source='manual' OR source='legacy_unknown' OR source IS NULL)`).all(card.productId) as { stockItemId: number; qty: number }[]
       const oldMode = db.prepare(`SELECT mode, source FROM product_recipe_modes WHERE product_id=?`).get(card.productId) as { mode: string; source: string } | undefined
       const hasManual = manualNorms.length > 0 || oldMode?.source === 'manual'
       if (hasManual && !opts.confirmOverwriteManual) {
-        throw bad('У товара есть ручная рецептура. Подтвердите замену техкартой', 409)
+        throw bad('У товара есть ручная или legacy-рецептура. Подтвердите замену техкартой', 409)
       }
       if (hasManual) {
         db.prepare(

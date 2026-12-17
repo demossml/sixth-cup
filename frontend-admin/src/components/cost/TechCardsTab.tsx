@@ -1299,7 +1299,16 @@ function BulkReplaceDrawer({ open, onClose }: { open: boolean; onClose: () => vo
               }
               setBusy(true)
               try {
-                const r = await costApi.bulkReplace({ fromStockItemId: from, toStockItemId: to, factor })
+                let r
+                try {
+                  r = await costApi.bulkReplace({ fromStockItemId: from, toStockItemId: to, factor })
+                } catch (e) {
+                  if (e instanceof Error && /рецептур/i.test(e.message) && window.confirm('Есть ручная или legacy-рецептура. Заменить её во всех выбранных картах?')) {
+                    r = await costApi.bulkReplace({ fromStockItemId: from, toStockItemId: to, factor, confirmOverwriteManual: true })
+                  } else {
+                    throw e
+                  }
+                }
                 toast.push(`Заменено в картах: ${r.cards}, строк: ${r.lines}`, 'ok')
                 onClose()
               } catch (e) {

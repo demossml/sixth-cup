@@ -397,8 +397,8 @@ export const costApi = {
     api<{ overheads: OverheadsState }>(`/cost/overheads/${id}`, { method: 'DELETE' }),
   updateCostSettings: (body: { allocation?: 'units' | 'revenue'; plannedUnitsPerMonth?: number; enabled?: boolean }) =>
     api<{ overheads: OverheadsState }>('/cost/settings', { method: 'PUT', body }),
-  bulkReplace: (body: { fromStockItemId: number; toStockItemId: number; factor?: number; cardIds?: number[] }) =>
+  bulkReplace: (body: { fromStockItemId: number; toStockItemId: number; factor?: number; cardIds?: number[]; confirmOverwriteManual?: boolean }) =>
     api<{ cards: number; lines: number }>('/cost/bulk/replace-ingredient', { method: 'POST', body }),
-  bulkLoss: (body: { cardIds: number[]; stockItemId?: number; lossColdPct: number; lossHotPct?: number }) =>
+  bulkLoss: (body: { cardIds: number[]; stockItemId?: number; lossColdPct: number; lossHotPct?: number; confirmOverwriteManual?: boolean }) =>
     api<{ lines: number }>('/cost/bulk/loss-pct', { method: 'POST', body }),
 }

@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { app } from './app'
+import { backfillVoucherExpiry } from './modules/vouchers/service'
 import { config } from './config'
 import { seedIfEmpty } from './db/seed'
 import { migrateMilkFromAddonSchemes } from './modules/catalog/milkFromAddons'
@@ -33,6 +34,7 @@ try {
 
 seedIfEmpty()
 
+try { const bf = backfillVoucherExpiry(); if (bf.updated) console.log('[vouchers] expiry backfill', bf) } catch (e) { console.warn('[vouchers] expiry backfill skipped', e) }
 serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`6.7 Coffee API: http://localhost:${info.port}`)
   log.info('server started', { port: info.port, env: config.isDev ? 'dev' : 'production', evotor: (evotorConfig.enabled || anyTokenConfigured(db)) ? 'on' : 'off' })

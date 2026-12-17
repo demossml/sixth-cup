@@ -1,21 +1,41 @@
 import { z } from 'zod'
 import { db } from '../../db'
 import { config } from '../../config'
-import { addDays, dayStartMs, localParts } from '../admin/analyticsV2/time'
+import { expiresAtForDay as businessExpiresAtForDay, todayDay as businessTodayDay } from '../../lib/businessDay'
 
 export type VoucherTuple = [number, 'p' | 'f', number, number]
 
-const VOUCHER_TZ = process.env.BUSINESS_TZ || 'Europe/Moscow'
-function dayNumber(day: string): number {
-  const [y, m, d] = day.split('-').map(Number)
-  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000)
-}
-function dayStringFromNumber(n: number): string {
-  return new Date(n * 86_400_000).toISOString().slice(0, 10)
-}
-export const todayDay = () => dayNumber(localParts(Date.now(), VOUCHER_TZ, 0).day)
+export const todayDay = () => businessTodayDay()
 export function expiresAtForDay(day: number): number {
-  return dayStartMs(addDays(dayStringFromNumber(day), 1), VOUCHER_TZ, 0) - 1
+  return businessExpiresAtForDay(day)
+}
+
+/**
+ * Backfill legacy UTC expires_at (141/142) to business-day expiry.
+ * Idempotent: rows already using the current business-day value are untouched.
+ */
+export function backfillVoucherExpiry(): { total: number; updated: number; skipped: number } {
+  const rows = db.prepare(`SELECT id, expires_day AS expiresDay, expires_at AS expiresAt FROM vouchers WHERE expires_at IS NOT NULL`).all() as
+    { id: number; expiresDay: number; expiresAt: number }[]
+  let updated = 0
+  let skipped = 0
+  const legacyUtc = (day: number) => (day + 1) * 86_400_000
+  const legacyMsk = (day: number) => legacyUtc(day) - 3 * 3_600_000
+  const logStmt = db.prepare(`INSERT INTO voucher_expiry_backfill_log(voucher_id, old_expires_at, new_expires_at, reason, applied_at) VALUES(?,?,?,?,?)`)
+  const upd = db.prepare(`UPDATE vouchers SET expires_at=? WHERE id=?`)
+  db.transaction(() => {
+    for (const r of rows) {
+      const day = Number(r.expiresDay)
+      const old = Number(r.expiresAt)
+      if (old !== legacyUtc(day) && old !== legacyMsk(day)) { skipped++; continue }
+      const next = expiresAtForDay(day)
+      if (next === old) { skipped++; continue }
+      upd.run(next, r.id)
+      logStmt.run(r.id, old, next, 'business_day_backfill', Date.now())
+      updated++
+    }
+  })()
+  return { total: rows.length, updated, skipped }
 }
 
 export function grantVoucher(userId: number, code: string) {

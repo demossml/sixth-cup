@@ -64,7 +64,16 @@ export function applyStockForDocument(
     const recordSales = deps.recordSales
       ?? ((d: Database.Database, st: string, dc: Record<string, unknown>) => recordSalesForDocument(d as never, st, dc))
     recordSalesSafely(db, storeUuid, docId, doc, recordSales)
-    return { kind: 'sell', ...writeOffSellByNorms(db, storeUuid, docId, positions) }
+    const result = writeOffSellByNorms(db, storeUuid, docId, positions)
+    if (result.skippedDirectInvalid > 0) {
+      log.warn('evotor direct recipe invalid', { doc: docId.slice(0, 8), products: result.invalidDirectProductIds })
+      db.prepare(`INSERT INTO disputes(kind, details, created_at) VALUES(?,?,?)`).run(
+        'stock_writeoff_failed',
+        `direct recipe invalid: doc ${docId.slice(0, 8)} products ${result.invalidDirectProductIds.join(',')}`,
+        Date.now(),
+      )
+    }
+    return { kind: 'sell', ...result }
   }
   if (type === 'PAYBACK') {
     const baseId = s.baseDocumentIdOf(doc)

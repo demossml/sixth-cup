@@ -25,6 +25,7 @@ export type WriteOffResult = {
   skippedModeNone: number
   /** direct-рецептура должна иметь ровно одну норму; старые multi-нормы не списываем вслепую. */
   skippedDirectInvalid: number
+  invalidDirectProductIds: number[]
 }
 
 /**
@@ -48,7 +49,7 @@ export function writeOffSellByNorms(
   docId: string,
   positions: { productUuid: string | null; qty: number }[],
 ): WriteOffResult {
-  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0, skippedDirectInvalid: 0 }
+  const res: WriteOffResult = { duplicate: false, written: 0, skippedNoProduct: 0, skippedNoNorms: 0, skippedModeNone: 0, skippedDirectInvalid: 0, invalidDirectProductIds: [] }
   if (!positions.length) return res
   const netMode = milkNettingMode()
   // P11: режим читается только при флаге; без флага — прежнее поведение байт-в-байт.
@@ -127,6 +128,7 @@ export function writeOffSellByNorms(
       }
       if (mode === 'direct' && norms.length !== 1) {
         res.skippedDirectInvalid++
+        res.invalidDirectProductIds.push(prod.id)
         continue
       }
       for (const n of norms) {
