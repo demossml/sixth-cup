@@ -129,7 +129,7 @@ import { adminAi } from './ai'
 import { adminAiV2 } from '../ai/routes'
 import { adminStock } from './stock'
 import { adminCost } from './cost'
-import { adminCostTechCards } from './costTechCards'
+import { adminCostTechCards, projectCard } from './costTechCards'
 import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
 import { adminMenuLayouts } from './menuLayouts'
@@ -1070,7 +1070,7 @@ export const adminRoutes = new Hono()
     zValidator(
       'json',
       z.object({
-        action: z.enum(['create', 'link']),
+        action: z.enum(['create', 'link', 'unlink']),
         techCardId: z.number().int().positive().optional(),
         name: z.string().min(1).max(120).optional(),
       }),
@@ -1088,19 +1088,36 @@ export const adminRoutes = new Hono()
         const tid = body.techCardId
         if (!tid) throw bad('Укажите techCardId', 400)
         const card = db
-          .prepare(`SELECT id, name, product_id AS productId FROM tech_cards WHERE id=?`)
-          .get(tid) as { id: number; name: string; productId: number | null } | undefined
+          .prepare(`SELECT id, name, product_id AS productId, status FROM tech_cards WHERE id=?`)
+          .get(tid) as { id: number; name: string; productId: number | null; status: string } | undefined
         if (!card) throw bad('Техкарта не найдена', 404)
+        if (card.status === 'archived') throw bad('Архивную техкарту нельзя привязать', 409)
         if (card.productId != null && card.productId !== productId) {
           throw bad(`Техкарта уже привязана к товару #${card.productId}`, 409)
         }
-        db.prepare(`UPDATE tech_cards SET product_id=?, updated_at=? WHERE id=?`).run(productId, Date.now(), tid)
+        db.transaction(() => {
+          db.prepare(`UPDATE tech_cards SET product_id=?, updated_at=? WHERE id=?`).run(productId, Date.now(), tid)
+          if (card.status === 'active') projectCard(tid)
+        })()
         c.set('audit', {
-          entity: 'tech-cards',
-          entityId: String(tid),
+          entity: 'tech-cards', entityId: String(tid),
           summary: `Привязка техкарты «${card.name}» → товар #${productId}`,
         })
         return c.json({ ok: true, techCardId: tid, productId, action: 'link' })
+      }
+      if (body.action === 'unlink') {
+        const tid = body.techCardId
+        if (!tid) throw bad('Укажите techCardId', 400)
+        const card = db.prepare(`SELECT id, name, product_id AS productId FROM tech_cards WHERE id=?`).get(tid) as { id: number; name: string; productId: number | null } | undefined
+        if (!card) throw bad('Техкарта не найдена', 404)
+        if (card.productId !== productId) throw bad('Техкарта привязана к другому товару', 409)
+        db.transaction(() => {
+          db.prepare(`UPDATE tech_cards SET product_id=NULL, updated_at=? WHERE id=?`).run(Date.now(), tid)
+          db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(productId)
+          db.prepare(`DELETE FROM product_recipe_modes WHERE product_id=?`).run(productId)
+        })()
+        c.set('audit', { entity: 'tech-cards', entityId: String(tid), summary: `Отвязка техкарты «${card.name}» от товара #${productId}` })
+        return c.json({ ok: true, techCardId: tid, productId, action: 'unlink' })
       }
 
       // create

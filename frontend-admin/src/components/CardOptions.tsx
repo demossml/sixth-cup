@@ -303,6 +303,23 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
     }
   }
 
+  const unlinkFrom = async (skuId: number, techCardId: number) => {
+    setBusy(`unlink-${skuId}`)
+    try {
+      await api(`/products/${skuId}/tech-card`, {
+        method: 'POST',
+        body: { action: 'unlink', techCardId },
+      })
+      toast.push('Техкарта отвязана от размера')
+      reload()
+      unlinked.reload()
+    } catch (e: unknown) {
+      toast.push(String((e as Error)?.message ?? e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <div className="mb-3 rounded-xl border border-line p-3">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -319,6 +336,9 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
       {(data?.notes ?? []).map((n) => (
         <p key={n} className="mb-1 text-[12px] text-warn">{n}</p>
       ))}
+      <div className="mb-2 text-[12px] font-medium text-ink-secondary">
+        Привязано {rows.filter((r) => r.techCardId).length} из {rows.length} техкарт по размерам
+      </div>
       <table className="w-full text-[12px]">
         <thead className="text-left text-ink-secondary">
           <tr>
@@ -331,7 +351,7 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.productId} className="border-t border-line align-top">
+            <tr key={r.productId} className="border-t border-line align-top" style={!r.techCardId ? { background: '#fff4e5' } : r.techCardStatus === 'draft' ? { background: '#fff9db' } : undefined}>
               <td className="py-2">{r.label} · {r.price} ₽</td>
               <td className="py-2">
                 {r.techCardId ? (
@@ -351,14 +371,24 @@ export function SizeTechcardsBlock({ productId }: { productId: number | undefine
               <td className="py-2 text-right">
                 <div className="flex flex-col items-end gap-1">
                   {r.techCardId ? (
-                    <a
-                      className="text-[11px] font-semibold text-brand underline"
-                      href={`/cost?card=${r.techCardId}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Состав / правка
-                    </a>
+                    <>
+                      <a
+                        className="text-[11px] font-semibold text-brand underline"
+                        href={`/cost?card=${r.techCardId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Состав / правка
+                      </a>
+                      <button
+                        type="button"
+                        className="text-[11px] underline text-ink-tertiary disabled:opacity-50"
+                        disabled={busy === `unlink-${r.productId}`}
+                        onClick={() => void unlinkFrom(r.productId, r.techCardId!)}
+                      >
+                        Отвязать
+                      </button>
+                    </>
                   ) : (
                     <>
                       <button

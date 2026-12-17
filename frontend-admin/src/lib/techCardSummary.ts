@@ -31,6 +31,8 @@ export type TechCardBadge = {
   /** Подсказка с полным контекстом (наведение). */
   title: string
   tone: 'neutral' | 'ok' | 'warn'
+  /** Статус для подсветки списка. */
+  status: 'ok' | 'missing' | 'draft' | 'no_price'
   /** Карта опубликована и есть расчёт — можно показывать как «есть карта». */
   hasCard: boolean
 }
@@ -40,6 +42,7 @@ const dash = (): TechCardBadge => ({
   title: 'Техкарты нет — продажи этой позиции не списывают склад',
   tone: 'neutral',
   hasCard: false,
+  status: 'missing',
 })
 
 /** Формат процента без лишних нулей: 24.3 → «24,3 %», 25 → «25 %». */
@@ -63,6 +66,7 @@ export function techCardBadge(card: TechCardLike | null | undefined): TechCardBa
       title: `«${card.name}» — черновик техкарты: нормы появятся на складе после публикации`,
       tone: 'warn',
       hasCard: true,
+      status: 'draft',
     }
   }
   const fc = card.foodCostPct
@@ -72,6 +76,7 @@ export function techCardBadge(card: TechCardLike | null | undefined): TechCardBa
       title: `«${card.name}» — карта опубликована, но нет закупочной цены: фудкост не считается`,
       tone: 'warn',
       hasCard: true,
+      status: 'no_price',
     }
   }
   const margin = card.marginRub
@@ -82,6 +87,7 @@ export function techCardBadge(card: TechCardLike | null | undefined): TechCardBa
     title: `«${card.name}»: себестоимость ${card.costPerUnitRub != null ? formatRub(card.costPerUnitRub) : '—'}, цена ${card.retailRub != null ? formatRub(card.retailRub) : '—'}`,
     tone: fc <= 30 ? 'ok' : 'warn',
     hasCard: true,
+    status: 'ok',
   }
 }
 

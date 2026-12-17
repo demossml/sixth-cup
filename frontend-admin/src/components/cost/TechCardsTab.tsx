@@ -719,6 +719,25 @@ function TechCardEditor({
                 </option>
               ))}
             </Select>
+            {typeof cardId === 'number' && productId !== '' && (
+              <div className="mt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      await api(`/products/${productId}/tech-card`, { method: 'POST', body: { action: 'unlink', techCardId: cardId } })
+                      setProductId('')
+                      toast.push('Техкарта отвязана от товара')
+                    } catch (e) {
+                      toast.push(e instanceof Error ? e.message : 'Не удалось отвязать', 'bad')
+                    }
+                  }}
+                >
+                  Отвязать от товара
+                </Button>
+              </div>
+            )}
             {kind !== 'semi' && (
               <div className="mt-2">
                 <Button

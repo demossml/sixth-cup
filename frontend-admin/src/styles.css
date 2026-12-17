@@ -64,3 +64,8 @@ body.tg-mini .barista-app {
   padding-left: var(--tg-safe-left);
   padding-right: var(--tg-safe-right);
 }
+
+/* Карточки товаров: подсветка проблем с техкартами */
+.an2-row-missing { background: #fff4e5 !important; }
+.an2-row-draft { background: #fff9db !important; }
+.an2-row-noprice { background: #fdecec !important; }

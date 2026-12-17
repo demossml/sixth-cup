@@ -926,10 +926,33 @@ export default function MenuProducts() {
   const categories = cats.data?.categories ?? []
   const cardByProduct = useMemo(() => techCardsByProduct(techCards.data?.cards), [techCards.data])
   const counts = useMemo(() => tabCounts(all), [all])
-  const rows = useMemo(
+  const [techFilter, setTechFilter] = useState<'all' | 'no_techcard' | 'tech_issues'>('all')
+  const statusByProduct = useMemo(() => new Map(all.map((p) => [p.id, techCardBadge(cardByProduct.get(p.id)).status])), [all, cardByProduct])
+  const groupSummary = useMemo(() => {
+    const out = new Map<number, { total: number; linked: number }>()
+    for (const p of all) {
+      if (p.groupId == null) continue
+      const g = out.get(p.groupId) ?? { total: 0, linked: 0 }
+      g.total += 1
+      if (statusByProduct.get(p.id) && statusByProduct.get(p.id) !== 'missing') g.linked += 1
+      out.set(p.groupId, g)
+    }
+    return out
+  }, [all, statusByProduct])
+  const baseRows = useMemo(
     () => sortProducts(filterProducts(all, { tab, q, categoryId: group === 'all' ? 'all' : Number(group) }), sort.key, sort.dir),
     [all, tab, q, group, sort],
   )
+  const techCounts = useMemo(() => ({
+    no_techcard: all.filter((p) => statusByProduct.get(p.id) === 'missing').length,
+    tech_issues: all.filter((p) => ['draft', 'no_price'].includes(statusByProduct.get(p.id) ?? '')).length,
+  }), [all, statusByProduct])
+  const rows = useMemo(() => baseRows.filter((p) => {
+    const st = statusByProduct.get(p.id)
+    if (techFilter === 'no_techcard') return st === 'missing'
+    if (techFilter === 'tech_issues') return st === 'draft' || st === 'no_price'
+    return true
+  }), [baseRows, techFilter, statusByProduct])
 
   const quick = async (p: Product, body: Record<string, unknown>) => {
     setBusyId(p.id)
@@ -985,9 +1008,15 @@ export default function MenuProducts() {
       key: 'techcard', header: 'Техкарта · фудкост', hideOnPhone: true,
       render: (p) => {
         const b = techCardBadge(cardByProduct.get(p.id))
-        return b.hasCard
-          ? <span title={b.title}><Badge tone={b.tone === 'ok' ? 'ok' : b.tone === 'warn' ? 'warn' : 'neutral'} icon={false}>{b.label}</Badge></span>
-          : <span title={b.title} className="text-ink-tertiary">—</span>
+        const g = p.groupId != null ? groupSummary.get(p.groupId) : undefined
+        const badge = b.status === 'missing'
+          ? <Badge tone="warn" icon={false}>нет техкарты</Badge>
+          : b.status === 'draft'
+            ? <Badge tone="warn" icon={false}>черновик</Badge>
+            : b.status === 'no_price'
+              ? <Badge tone="bad" icon={false}>нет цены</Badge>
+              : <Badge tone={b.tone === 'ok' ? 'ok' : b.tone === 'warn' ? 'warn' : 'neutral'} icon={false}>{b.label}</Badge>
+        return <span title={b.title} className="inline-flex items-center gap-1">{badge}{g && g.total > 1 ? <span className="text-[11px] text-ink-tertiary">{g.linked}/{g.total}</span> : null}</span>
       },
     },
     { key: 'sync', header: 'Касса', render: (p) => { const s = SYNC[syncState(p)]; return <Badge tone={s.tone}>{s.label}</Badge> } },
@@ -1024,6 +1053,11 @@ export default function MenuProducts() {
           {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </Select>
       </div>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Button size="sm" variant={techFilter === 'all' ? 'secondary' : 'ghost'} onClick={() => setTechFilter('all')}>Все техкарты</Button>
+        <Button size="sm" variant={techFilter === 'no_techcard' ? 'secondary' : 'ghost'} onClick={() => setTechFilter('no_techcard')}>Без техкарты ({techCounts.no_techcard})</Button>
+        <Button size="sm" variant={techFilter === 'tech_issues' ? 'secondary' : 'ghost'} onClick={() => setTechFilter('tech_issues')}>Проблемные ({techCounts.tech_issues})</Button>
+      </div>
       {sel.size > 0 && (
         <div className="sticky top-14 z-20 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand p-3 text-white shadow-soft">
           <span className="text-sm font-semibold">Выбрано: {sel.size}</span>
@@ -1050,6 +1084,10 @@ export default function MenuProducts() {
           sort={sort}
           onSort={(k) => setSort((s) => ({ key: k as SortKey, dir: s.key === k && s.dir === 'asc' ? 'desc' : 'asc' }))}
           onRowClick={openEdit}
+          rowClassName={(p) => {
+            const st = statusByProduct.get(p.id)
+            return st === 'missing' ? 'an2-row-missing' : st === 'draft' ? 'an2-row-draft' : st === 'no_price' ? 'an2-row-noprice' : undefined
+          }}
         />
       )}
       <p className="mt-3 text-xs text-ink-secondary">Показано {fmtNum(rows.length)} из {fmtNum(all.length)}. «Убрать из продажи» скрывает товар, а не удаляет: история чеков остаётся целой.</p>
