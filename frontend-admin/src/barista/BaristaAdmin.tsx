@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import './barista.css'
+import { isMiniActive, logoutMini } from '../mini/bootstrap'
+import { closeTelegramMiniApp } from '../mini/telegram'
 
 const STAFF_TOKEN_KEY = 'barista_staff_token'
 
@@ -138,6 +140,7 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
 }
 
 export default function BaristaAdmin() {
+  const [miniMode] = useState(() => isMiniActive())
   const [token, setSessionToken] = useState(() => getToken())
   const [user, setUser] = useState<StaffUser | null>(null)
   const [orders, setOrders] = useState<KitchenOrder[]>([])
@@ -150,7 +153,8 @@ export default function BaristaAdmin() {
     clearToken()
     setSessionToken('')
     setUser(null)
-  }, [])
+    if (miniMode) void logoutMini()
+  }, [miniMode])
 
   const refresh = useCallback(async () => {
     if (!token) return
@@ -240,6 +244,18 @@ export default function BaristaAdmin() {
     }
   }
 
+  if (!token && miniMode) {
+    return (
+      <main className="barista-login">
+        <div className="barista-login-card">
+          <div className="barista-login-brand">6.7 COFFEE</div>
+          <h1>Сессия завершена</h1>
+          <p>Откройте приложение снова из кнопки в Telegram.</p>
+          <button type="button" className="barista-primary" onClick={() => closeTelegramMiniApp()}>Закрыть</button>
+        </div>
+      </main>
+    )
+  }
   if (!token) return <Login onLogin={onLogin} />
 
   return (

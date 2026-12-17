@@ -33,3 +33,34 @@ html, body, #root {
   .an2-print-report button, .an2-print-report select, .an2-print-report input { display: none !important; }
   .an2-print-report .no-print { display: none !important; }
 }
+
+/* ===== Telegram Mini App chrome ===== */
+:root {
+  --tg-safe-top: 0px;
+  --tg-safe-bottom: 0px;
+  --tg-safe-left: 0px;
+  --tg-safe-right: 0px;
+}
+body.tg-mini {
+  overscroll-behavior: none;
+}
+body.tg-mini #root > .app {
+  height: var(--tg-viewport-height, 100dvh);
+  padding-top: var(--tg-safe-top);
+  padding-bottom: var(--tg-safe-bottom);
+  padding-left: var(--tg-safe-left);
+  padding-right: var(--tg-safe-right);
+  box-sizing: border-box;
+}
+body.tg-mini .mobile-nav {
+  padding-bottom: calc(6px + var(--tg-safe-bottom));
+}
+body.tg-mini .main-scroll {
+  padding-bottom: calc(78px + var(--tg-safe-bottom));
+}
+body.tg-mini .barista-app {
+  padding-top: var(--tg-safe-top);
+  padding-bottom: var(--tg-safe-bottom);
+  padding-left: var(--tg-safe-left);
+  padding-right: var(--tg-safe-right);
+}

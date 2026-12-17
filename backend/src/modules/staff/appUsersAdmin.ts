@@ -20,6 +20,7 @@ const createSchema = z.object({
   password: passwordSchema,
   role: roleSchema,
   storeUuid: z.string().max(80).nullish(),
+  telegramId: z.string().regex(/^\d{5,20}$/, 'Telegram ID — 5–20 цифр').nullish(),
   alertBlink: z.boolean().optional(),
   displayName: z.string().max(120).nullish(),
 })
@@ -29,6 +30,7 @@ const patchSchema = z.object({
   password: passwordSchema.optional(),
   role: roleSchema.optional(),
   storeUuid: z.string().max(80).nullish(),
+  telegramId: z.string().regex(/^\d{5,20}$/, 'Telegram ID — 5–20 цифр').nullish(),
   active: z.boolean().optional(),
   alertBlink: z.boolean().optional(),
   displayName: z.string().max(120).nullish(),

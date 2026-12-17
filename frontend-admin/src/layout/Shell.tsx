@@ -12,6 +12,7 @@ import { useApi } from '../api/useApi'
 import type { Health } from '../api/types'
 import { ago } from '../lib/format'
 import VoiceAssistant from '../components/VoiceAssistant'
+import { isMiniActive } from '../mini/bootstrap'
 
 /** `external` — отдельное приложение: открывается в новой вкладке, а не маршрутом админки. */
 type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean; badge?: 'ai'; external?: boolean }
@@ -117,10 +118,11 @@ const TITLES: Record<string, string> = {
 
 function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate?: () => void }) {
   if (!items.length) return null
+  const mini = isMiniActive()
   return (
     <>
       {title ? <div className="nav-cap">{title}</div> : null}
-      {items.map((item) => item.external ? (
+      {items.map((item) => item.external && !(mini && item.to === '/barista') ? (
         <a
           key={item.to}
           href={item.to}

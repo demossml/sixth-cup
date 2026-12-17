@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { api, setUnauthorizedHandler, tokenStore } from './api/client'
+import { isMiniActive, logoutMini } from './mini/bootstrap'
+import { closeTelegramMiniApp } from './mini/telegram'
 import { MetaCtx } from './meta'
 import type { Meta } from './meta'
 import Shell from './layout/Shell'
@@ -46,6 +48,7 @@ const CoffeePass = lazy(() => import('./pages/CoffeePass'))
 const PaymentMethods = lazy(() => import('./pages/PaymentMethods'))
 // P2-5: просмотр макета по ссылке — публичная страница, вне входа в админку.
 const MenuShare = lazy(() => import('./pages/MenuShare'))
+const BaristaAdmin = lazy(() => import('./barista/BaristaAdmin'))
 
 
 
@@ -163,9 +166,17 @@ function Login({ onOk }: { onOk: (m: Meta) => void }) {
 }
 
 export default function App() {
-  const [state, setState] = useState<'checking' | 'out' | 'in'>(tokenStore.get() ? 'checking' : 'out')
+  const [miniMode] = useState(() => isMiniActive())
+  const [state, setState] = useState<'checking' | 'out' | 'in'>(miniMode || tokenStore.get() ? 'checking' : 'out')
   const [meta, setMeta] = useState<Meta>({ production: true, resetAllowed: false })
-  const logout = useCallback(() => { tokenStore.clear(); setState('out') }, [])
+  const logout = useCallback(() => {
+    if (miniMode) {
+      void logoutMini().finally(() => setState('out'))
+      return
+    }
+    tokenStore.clear()
+    setState('out')
+  }, [miniMode])
   const location = useLocation()
   // Ссылка на просмотр макета не требует входа: страница живёт вне админ-оболочки.
   const isShare = location.pathname.startsWith('/share/')
@@ -191,6 +202,17 @@ export default function App() {
     )
 
   if (state === 'checking') return <Spinner />
+  if (state === 'out' && miniMode) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-page p-4">
+        <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
+          <h1 className="text-lg font-extrabold text-ink">Сессия завершена</h1>
+          <p className="mt-2 text-[13px] text-ink-secondary">Откройте приложение снова из кнопки в Telegram.</p>
+          <Button className="mt-4 w-full" onClick={() => closeTelegramMiniApp()}>Закрыть</Button>
+        </div>
+      </div>
+    )
+  }
   if (state === 'out') return <Login onOk={(m) => { setMeta(m); setState('in') }} />
   return (
     <MetaCtx.Provider value={meta}>
@@ -199,6 +221,7 @@ export default function App() {
         <Routes>
           {/* Печать технологической карты живёт без Shell: лист А4 без интерфейса. */}
           <Route path="cost/card/:id/print" element={<CostCardPrint />} />
+          <Route path="barista/*" element={<BaristaAdmin />} />
           <Route element={<Shell onLogout={logout} />}>
             <Route index element={<Today />} />
             <Route path="operations" element={<Operations />} />

@@ -1,6 +1,17 @@
 /** One place that talks to /api/admin. The token lives in localStorage under the same key as the legacy admin. */
+import { isMiniActive } from '../mini/bootstrap'
 const API = (import.meta as any).env?.VITE_API_URL ?? ''
 const KEY = 'admin_token'
+
+function adminHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra }
+  // В Mini App вход держится на HttpOnly cookie; ADMIN_TOKEN в localStorage не трогаем.
+  if (!isMiniActive()) {
+    const token = tokenStore.get()
+    if (token) headers['X-Admin-Token'] = token
+  }
+  return headers
+}
 
 export const tokenStore = {
   get(): string {
@@ -49,7 +60,8 @@ async function raw(path: string, init: Init = {}): Promise<Response> {
   const res = await fetch(`${API}/api/admin${path}`, {
     method: init.method ?? 'GET',
     signal: init.signal,
-    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': tokenStore.get() },
+    credentials: 'include',
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
   if (!res.ok) {
@@ -86,7 +98,8 @@ export async function uploadFile(file: File): Promise<{ url: string; urlFull?: s
   fd.append('file', file)
   const res = await fetch(`${API}/api/admin/upload`, {
     method: 'POST',
-    headers: { 'X-Admin-Token': tokenStore.get() },
+    credentials: 'include',
+    headers: adminHeaders(),
     body: fd,
   })
   if (!res.ok) {
@@ -105,7 +118,8 @@ export async function uploadAdminFile<T>(path: string, file: File): Promise<T> {
   fd.append('file', file)
   const res = await fetch(`${API}/api/admin${path}`, {
     method: 'POST',
-    headers: { 'X-Admin-Token': tokenStore.get() },
+    credentials: 'include',
+    headers: adminHeaders(),
     body: fd,
   })
   if (!res.ok) {
@@ -125,7 +139,8 @@ export async function uploadMenuFont(file: File, bold?: File | null): Promise<{ 
   if (bold) fd.append('bold', bold)
   const res = await fetch(`${API}/api/admin/menu-fonts`, {
     method: 'POST',
-    headers: { 'X-Admin-Token': tokenStore.get() },
+    credentials: 'include',
+    headers: adminHeaders(),
     body: fd,
   })
   if (!res.ok) {

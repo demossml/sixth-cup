@@ -32,6 +32,7 @@ import { orderGuestRoutes, orderDeviceRoutes } from './modules/orders/routes'
 import { paymentRoutes } from './modules/payments/routes'
 import { analyticsRoutes } from './modules/analytics/routes'
 import { agentRoutes } from './modules/agent/routes'
+import { miniRoutes } from './modules/mini/routes'
 
 const app = new Hono()
 /** Routes that already write their own, richer log lines (or are polled by the UI itself). */
@@ -64,6 +65,14 @@ app.use('/api/*', async (c, next) => {
   writeLog('server', status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', redact(msg))
 })
 app.use('*', logger())
+app.use('*', async (c, next) => {
+  await next()
+  if (isMiniHost(c.req.header('host'))) {
+    c.header('Referrer-Policy', 'no-referrer')
+    c.header('Content-Security-Policy', "frame-ancestors 'self'")
+    c.header('X-Content-Type-Options', 'nosniff')
+  }
+})
 // CORS: только известные origin (P2-6). Прод отдаёт PWA и админку с того же домена,
 // поэтому список нужен лишь для отдельно размещённых клиентов — env CORS_ORIGINS.
 app.use('/api/*', cors({
@@ -184,6 +193,7 @@ const routes = app
   .route('/api/devices', kitchenDeviceRoutes)
   .route('/api/analytics', analyticsRoutes)
   .route('/api/agent/v1', agentRoutes)
+  .route('/api/mini', miniRoutes)
 
 export type AppType = typeof routes
 export { app }
@@ -201,11 +211,17 @@ function isAllowedOrigin(origin: string | undefined): boolean {
   }
 }
 
-/** admin.example.com or ADMIN_HOST → admin SPA; else customer SPA */
-function isAdminHost(host: string | undefined): boolean {
+export function isMiniHost(host: string | undefined): boolean {
+  if (!host || !config.miniHost) return false
+  return host.split(':')[0].toLowerCase() === config.miniHost.toLowerCase()
+}
+
+/** admin.example.com, ADMIN_HOST или MINI_HOST → admin SPA; else customer SPA */
+export function isAdminHost(host: string | undefined): boolean {
   if (!host) return false
   const h = host.split(':')[0].toLowerCase()
   if (config.adminHost && h === config.adminHost.toLowerCase()) return true
+  if (config.miniHost && h === config.miniHost.toLowerCase()) return true
   if (h.startsWith('admin.')) return true
   if (h === 'admin.localhost' || h === 'localhost' && process.env.FORCE_ADMIN_UI === '1') return true
   return false

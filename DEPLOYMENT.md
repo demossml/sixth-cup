@@ -109,8 +109,11 @@ curl -fsS http://127.0.0.1:3000/health
 
 Backend по заголовку `Host`:
 
-- начинается с `admin.` **или** равен `ADMIN_HOST` → `frontend-admin/dist`  
+- начинается с `admin.` **или** равен `ADMIN_HOST` (или `MINI_HOST`) → `frontend-admin/dist`  
 - иначе → `frontend/dist`
+
+Telegram Mini App (вход по `initData`, cookie, `MINI_HOST` и helper кнопок бота) описан в
+[`docs/TELEGRAM-MINI-APP.md`](docs/TELEGRAM-MINI-APP.md).
 
 ## Кэш статики PWA (обновление после деплоя)
 

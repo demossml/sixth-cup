@@ -18,6 +18,16 @@ export const config = {
   /** Доверять X-Forwarded-For только за нашим прокси (иначе IP подделывается). */
   trustProxyHeaders: (process.env.TRUST_PROXY_HEADERS ?? '0') === '1',
   adminHost: process.env.ADMIN_HOST ?? '',
+  /** Telegram Mini App. Enabled only when MINI_ENABLED=1; legacy admin is not affected. */
+  miniEnabled: (process.env.MINI_ENABLED ?? '0') === '1',
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? '',
+  telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME ?? '',
+  miniAppUrl: (process.env.MINI_APP_URL ?? '').replace(/\/$/, ''),
+  miniHost: process.env.MINI_HOST ?? '',
+  miniAppShortName: process.env.MINI_APP_SHORT_NAME ?? 'app',
+  miniSessionSecret: process.env.MINI_SESSION_SECRET ?? '',
+  miniSessionTtlSec: Number(process.env.MINI_SESSION_TTL_SEC ?? 28800),
+  miniInitDataMaxAgeSec: Number(process.env.MINI_INITDATA_MAX_AGE_SEC ?? 300),
   /** POST /api/admin/reset. Defaults to allowed outside production; production must opt in with ADMIN_ALLOW_RESET=1. */
   /** Optional second token: read-only admin (GET only). */
   adminViewerToken: process.env.ADMIN_VIEWER_TOKEN || '',
@@ -112,6 +122,13 @@ export function productionConfigIssues(env: NodeJS.ProcessEnv): string[] {
   if (tph && tph !== '0' && tph !== '1') issues.push('TRUST_PROXY_HEADERS (только 0 или 1)')
   const pbu = val('PUBLIC_BASE_URL')
   if (pbu && !/^https?:\/\//i.test(pbu)) issues.push('PUBLIC_BASE_URL (нужен http(s)://)')
+  if (val('MINI_ENABLED') === '1') {
+    for (const name of ['TELEGRAM_BOT_TOKEN', 'MINI_HOST', 'MINI_APP_URL'] as const) {
+      if (!val(name)) issues.push(`${name} (не задана при MINI_ENABLED=1)`)
+    }
+    const miniUrl = val('MINI_APP_URL')
+    if (miniUrl && !/^https:\/\//i.test(miniUrl)) issues.push('MINI_APP_URL (нужен https://)')
+  }
   return [...new Set(issues)]
 }
 

@@ -20,6 +20,7 @@ export type AppUserRow = {
   password_hash: string
   role: StaffRole
   store_uuid: string | null
+  telegram_id: string | null
   active: number
   alert_blink: number
   display_name: string | null
@@ -33,6 +34,7 @@ export type PublicAppUser = {
   login: string
   role: StaffRole
   storeUuid: string | null
+  telegramId: string | null
   active: boolean
   alertBlink: boolean
   displayName: string | null
@@ -46,6 +48,7 @@ export function toPublicUser(row: AppUserRow): PublicAppUser {
     login: row.login,
     role: row.role,
     storeUuid: row.store_uuid,
+    telegramId: row.telegram_id,
     active: row.active === 1,
     alertBlink: row.alert_blink === 1,
     displayName: row.display_name,
@@ -67,6 +70,20 @@ export function findAppUserByLogin(login: string): AppUserRow | null {
 export function findAppUserById(id: number): AppUserRow | null {
   const row = db.prepare('SELECT * FROM app_users WHERE id=?').get(id) as AppUserRow | undefined
   return row ?? null
+}
+
+export function findAppUserByTelegramId(telegramId: string): AppUserRow | null {
+  const row = db.prepare('SELECT * FROM app_users WHERE telegram_id=?').get(telegramId) as AppUserRow | undefined
+  return row ?? null
+}
+
+export function normalizeTelegramId(value: string | null | undefined): string | null {
+  const trimmed = (value ?? '').trim()
+  if (!trimmed) return null
+  if (!/^\d{5,20}$/.test(trimmed)) {
+    throw bad('Telegram ID должен состоять из 5–20 цифр', 400)
+  }
+  return trimmed
 }
 
 export function listAppUsers(): PublicAppUser[] {
@@ -93,6 +110,7 @@ export type CreateAppUserInput = {
   password: string
   role: StaffRole
   storeUuid?: string | null
+  telegramId?: string | null
   alertBlink?: boolean
   displayName?: string | null
 }
@@ -103,17 +121,19 @@ export async function createAppUser(input: CreateAppUserInput): Promise<PublicAp
   const issues = passwordPolicyIssues(input.password)
   if (issues.length) throw bad(issues.join('. '), 400)
   const storeUuid = resolveStoreUuid(input.role, input.storeUuid)
+  const telegramId = normalizeTelegramId(input.telegramId)
   const passwordHash = await hashPassword(input.password)
   const now = Date.now()
   try {
     const r = db.prepare(`
-      INSERT INTO app_users(login, password_hash, role, store_uuid, active, alert_blink, display_name, created_at, updated_at)
-      VALUES(?,?,?,?,1,?,?,?,?)
+      INSERT INTO app_users(login, password_hash, role, store_uuid, telegram_id, active, alert_blink, display_name, created_at, updated_at)
+      VALUES(?,?,?,?,?,1,?,?,?,?)
     `).run(
       login,
       passwordHash,
       input.role,
       storeUuid,
+      telegramId,
       input.alertBlink === false ? 0 : 1,
       (input.displayName ?? '').trim().slice(0, 120) || null,
       now,
@@ -122,6 +142,8 @@ export async function createAppUser(input: CreateAppUserInput): Promise<PublicAp
     return toPublicUser(findAppUserById(Number(r.lastInsertRowid))!)
   } catch (e) {
     if (String((e as { code?: string }).code ?? '').startsWith('SQLITE_CONSTRAINT')) {
+      const message = String((e as Error).message ?? '')
+      if (message.includes('telegram_id')) throw bad('Этот Telegram ID уже привязан к другому пользователю', 409)
       throw bad('Пользователь с таким логином уже существует', 409)
     }
     throw e
@@ -133,6 +155,7 @@ export type UpdateAppUserInput = {
   password?: string
   role?: StaffRole
   storeUuid?: string | null
+  telegramId?: string | null
   active?: boolean
   alertBlink?: boolean
   displayName?: string | null
@@ -154,6 +177,7 @@ export async function updateAppUser(id: number, patch: UpdateAppUserInput): Prom
   const storeUuid = resolveStoreUuid(role, storeInput)
   const login = patch.login === undefined ? current.login : normalizeLogin(patch.login)
   if (login.length < 3) throw bad('Логин короче 3 символов', 400)
+  const telegramId = patch.telegramId === undefined ? current.telegram_id : normalizeTelegramId(patch.telegramId)
 
   let passwordHash = current.password_hash
   // Сброс пароля отзывает уже выданные токены: версия уходит вперёд, старые JWT перестают проверяться.
@@ -164,11 +188,13 @@ export async function updateAppUser(id: number, patch: UpdateAppUserInput): Prom
     passwordHash = await hashPassword(patch.password)
     tokenVersion += 1
   }
+  // Привязка/смена Telegram ID тоже закрывает старые mini-сессии.
+  if (telegramId !== current.telegram_id) tokenVersion += 1
 
   try {
     db.prepare(`
       UPDATE app_users
-      SET login=?, password_hash=?, role=?, store_uuid=?, active=?, alert_blink=?, display_name=?,
+      SET login=?, password_hash=?, role=?, store_uuid=?, telegram_id=?, active=?, alert_blink=?, display_name=?,
           token_version=?, updated_at=?
       WHERE id=?
     `).run(
@@ -176,6 +202,7 @@ export async function updateAppUser(id: number, patch: UpdateAppUserInput): Prom
       passwordHash,
       role,
       storeUuid,
+      telegramId,
       patch.active === undefined ? current.active : patch.active ? 1 : 0,
       patch.alertBlink === undefined ? current.alert_blink : patch.alertBlink ? 1 : 0,
       patch.displayName === undefined
@@ -187,6 +214,8 @@ export async function updateAppUser(id: number, patch: UpdateAppUserInput): Prom
     )
   } catch (e) {
     if (String((e as { code?: string }).code ?? '').startsWith('SQLITE_CONSTRAINT')) {
+      const message = String((e as Error).message ?? '')
+      if (message.includes('telegram_id')) throw bad('Этот Telegram ID уже привязан к другому пользователю', 409)
       throw bad('Пользователь с таким логином уже существует', 409)
     }
     throw e

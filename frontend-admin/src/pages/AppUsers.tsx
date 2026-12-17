@@ -15,6 +15,7 @@ type AppUser = {
   login: string
   role: 'owner' | 'admin' | 'barista'
   storeUuid: string | null
+  telegramId: string | null
   active: boolean
   alertBlink: boolean
   displayName: string | null
@@ -37,9 +38,11 @@ export default function AppUsers() {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [telegramId, setTelegramId] = useState('')
   const [role, setRole] = useState<AppUser['role']>('barista')
   const [storeUuid, setStoreUuid] = useState('')
   const [busy, setBusy] = useState(false)
+  const [telegramDrafts, setTelegramDrafts] = useState<Record<number, string>>({})
 
   const [resetId, setResetId] = useState<number | null>(null)
   const [resetPassword, setResetPassword] = useState('')
@@ -61,6 +64,11 @@ export default function AppUsers() {
       push('Для бариста выберите точку', 'bad')
       return
     }
+    const tg = telegramId.trim()
+    if (tg && !/^\d{5,20}$/.test(tg)) {
+      push('Telegram ID должен состоять из 5–20 цифр', 'bad')
+      return
+    }
     setBusy(true)
     try {
       await api('/app-users', {
@@ -70,6 +78,7 @@ export default function AppUsers() {
           password,
           role,
           storeUuid: role === 'barista' ? storeUuid : null,
+          telegramId: tg || null,
           displayName: displayName.trim() || null,
         },
       })
@@ -77,6 +86,7 @@ export default function AppUsers() {
       setLogin('')
       setPassword('')
       setDisplayName('')
+      setTelegramId('')
       usersApi.reload()
     } catch (e) {
       push(e instanceof Error ? e.message : 'Ошибка', 'bad')
@@ -85,16 +95,34 @@ export default function AppUsers() {
     }
   }
 
-  const patch = async (user: AppUser, body: Record<string, unknown>, okText: string) => {
+  const patch = async (user: AppUser, body: Record<string, unknown>, okText: string): Promise<boolean> => {
     setRowBusy(user.id)
     try {
       await api(`/app-users/${user.id}`, { method: 'PATCH', body })
       push(okText)
       usersApi.reload()
+      return true
     } catch (e) {
       push(e instanceof Error ? e.message : 'Ошибка', 'bad')
+      return false
     } finally {
       setRowBusy(null)
+    }
+  }
+
+  const saveTelegramId = async (user: AppUser) => {
+    const raw = (telegramDrafts[user.id] ?? user.telegramId ?? '').trim()
+    if (raw && !/^\d{5,20}$/.test(raw)) {
+      push('Telegram ID должен состоять из 5–20 цифр', 'bad')
+      return
+    }
+    const ok = await patch(user, { telegramId: raw || null }, raw ? 'Telegram ID сохранён' : 'Привязка Telegram снята')
+    if (ok) {
+      setTelegramDrafts((prev) => {
+        const next = { ...prev }
+        delete next[user.id]
+        return next
+      })
     }
   }
 
@@ -146,12 +174,20 @@ export default function AppUsers() {
             autoComplete="new-password"
             className="min-w-[11rem]"
           />
-          <Input
+           <Input
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Имя (необязательно)"
             aria-label="Имя"
             className="min-w-[10rem]"
+          />
+          <Input
+            value={telegramId}
+            onChange={(e) => setTelegramId(e.target.value)}
+            placeholder="Telegram ID (необязательно)"
+            aria-label="Telegram ID"
+            inputMode="numeric"
+            className="min-w-[12rem]"
           />
           <Select value={role} onChange={(e) => setRole(e.target.value as AppUser['role'])} aria-label="Роль">
             <option value="barista">Бариста</option>
@@ -175,11 +211,14 @@ export default function AppUsers() {
             Создать
           </Button>
         </div>
-        {role === 'barista' && stores.length === 0 && !storesApi.loading && (
-          <p className="mt-2 text-[12px] text-ink-secondary">
-            Нет точек с uuid Эвотора. Сначала привяжите точку в разделе «Касса».
-          </p>
-        )}
+         {role === 'barista' && stores.length === 0 && !storesApi.loading && (
+           <p className="mt-2 text-[12px] text-ink-secondary">
+             Нет точек с uuid Эвотора. Сначала привяжите точку в разделе «Касса».
+           </p>
+         )}
+         <p className="mt-2 text-[12px] text-ink-secondary">
+           Telegram ID — числовой ID сотрудника из Telegram (например, через @userinfobot). Он нужен для входа в Telegram Mini App.
+         </p>
       </Card>
 
       <Card>
@@ -193,10 +232,11 @@ export default function AppUsers() {
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-[12rem] flex-1">
                     <div className="font-semibold">{u.login}</div>
-                    <div className="text-[12px] text-ink-secondary">
-                      {ROLE_LABEL[u.role]} · {storeName(u.storeUuid)}
-                      {u.displayName ? ` · ${u.displayName}` : ''}
-                    </div>
+                     <div className="text-[12px] text-ink-secondary">
+                       {ROLE_LABEL[u.role]} · {storeName(u.storeUuid)}
+                       {u.displayName ? ` · ${u.displayName}` : ''}
+                       {` · TG: ${u.telegramId ?? 'не привязан'}`}
+                     </div>
                   </div>
                   <label className="flex items-center gap-2 text-[13px]">
                     <input
@@ -216,10 +256,29 @@ export default function AppUsers() {
                     />
                     Моргание
                   </label>
-                  <Button size="sm" variant="ghost" onClick={() => { setResetId(u.id); setResetPassword('') }}>
-                    Сбросить пароль
-                  </Button>
-                </div>
+                   <Button size="sm" variant="ghost" onClick={() => { setResetId(u.id); setResetPassword('') }}>
+                     Сбросить пароль
+                   </Button>
+                 </div>
+                 <div className="mt-2 flex flex-wrap items-center gap-2">
+                   <Input
+                     value={telegramDrafts[u.id] ?? u.telegramId ?? ''}
+                     onChange={(e) => setTelegramDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                     placeholder="Telegram ID"
+                     aria-label={`Telegram ID для ${u.login}`}
+                     inputMode="numeric"
+                     className="min-w-[12rem]"
+                   />
+                   <Button
+                     size="sm"
+                     variant="ghost"
+                     loading={rowBusy === u.id}
+                     disabled={(telegramDrafts[u.id] ?? u.telegramId ?? '').trim() === (u.telegramId ?? '')}
+                     onClick={() => void saveTelegramId(u)}
+                   >
+                     Сохранить Telegram ID
+                   </Button>
+                 </div>
                 {resetId === u.id && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Input

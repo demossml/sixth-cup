@@ -136,6 +136,7 @@ import { adminPoster } from './poster'
 import { adminMenuAssets } from './menuAssets'
 import { adminStudio } from './studio'
 import { getAiSettingsPublic } from '../../lib/aiSettings'
+import { isMiniMutationOriginAllowed, miniAdminRole, resolveMiniSession } from '../mini/session'
 
 /** Constant-time token comparison. */
 function safeEq(given: string, expected: string): boolean {
@@ -310,7 +311,21 @@ export const MANAGER_READ_BLOCKED =
   /(?:^|\/)api\/admin\/(staff|app-users)(\/|$)|^\/(staff|app-users)(\/|$)/
 
 const adminAuth = createMiddleware(async (c, next) => {
-  const role = resolveAdminRole(c.req.header('X-Admin-Token'))
+  let role = resolveAdminRole(c.req.header('X-Admin-Token'))
+  if (!role) {
+    const mini = await resolveMiniSession(c)
+    if (mini) {
+      const miniRole = miniAdminRole(mini.user.role)
+      if (!miniRole) {
+        hitRate(`admin-ip:${adminIp(c)}`, 30, 15 * 60_000)
+        throw bad('Forbidden', 403)
+      }
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !isMiniMutationOriginAllowed(c.req.header('origin'), c.req.header('host'))) {
+        throw bad('Forbidden', 403)
+      }
+      role = miniRole
+    }
+  }
   if (!role) {
     hitRate(`admin-ip:${adminIp(c)}`, 30, 15 * 60_000)
     throw bad('Forbidden', 403)
