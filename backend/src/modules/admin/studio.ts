@@ -819,7 +819,7 @@ export const adminStudio = new Hono()
   .get('/stock/recipes', (c) => {
     const products = all<{ id: number; name: string; groupName: string | null; price: number }>(
       `SELECT p.id, p.name, p.price, g.name AS groupName FROM products p LEFT JOIN product_groups g ON g.id = p.group_id
-       WHERE p.available=1 ORDER BY p.name COLLATE NOCASE`).map((p) => p)
+       ORDER BY p.name COLLATE NOCASE`).map((p) => p)
     const norms = all<{ productId: number }>(
       `SELECT n.product_id AS productId, n.stock_item_id AS stockItemId, n.qty, n.source,
               i.name AS itemName, i.unit
@@ -865,11 +865,16 @@ export const adminStudio = new Hono()
       const pid = idParam(c.req.param('productId'))
       if (!one(`SELECT id FROM products WHERE id=?`, pid)) throw bad('Товар не найден', 404)
       const p = c.req.valid('json')
+      const manualMode = p.mode === 'piece' ? 'direct' : p.mode
+      if ((p.mode === 'direct' || p.mode === 'piece') && p.components.length !== 1) {
+        throw bad('Цельный продукт: выберите одну складскую позицию', 400)
+      }
       if (p.mode !== 'none' && !p.components.length) throw bad('Добавьте хотя бы один компонент или выберите «Без списания»', 400)
-      if (p.mode === 'direct' && p.components.length !== 1) throw bad('Цельный продукт: выберите одну складскую позицию', 400)
+      const activeCard = one<{ id: number }>(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' LIMIT 1`, pid)
+      if (activeCard) throw bad('У товара есть активная техкарта — списание настраивается в техкарте', 409)
       db.transaction(() => {
         db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, updated_at) VALUES(?,?,?)
-                    ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`).run(pid, p.mode, now())
+                    ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`).run(pid, manualMode, now())
         db.prepare(`DELETE FROM product_stock_norms WHERE product_id=?`).run(pid)
         // P10: ручная норма — источник 'manual' (публикация карты перезапишет на 'techcard').
         const ins = db.prepare(

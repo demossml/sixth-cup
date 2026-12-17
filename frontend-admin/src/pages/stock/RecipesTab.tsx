@@ -25,7 +25,7 @@ type StockItem = { id: number; name: string; unit: string }
 const MODE: Record<string, { label: string; tone: Tone; hint: string }> = {
   raw: { label: 'по норме', tone: 'ok', hint: 'Сырьё списывается в граммах/миллилитрах по норме' },
   direct: { label: 'цельный продукт', tone: 'brand', hint: 'Цельный продукт: одна складская позиция × количество за продажу (1:1 или упаковка/кг)' },
-  piece: { label: 'поштучно', tone: 'brand', hint: 'Штучная позиция, списание 1:1' },
+  piece: { label: 'поштучно (устар.)', tone: 'warn', hint: 'Устаревший режим: при сохранении будет преобразован в «Цельный продукт»' },
   none: { label: 'без списания', tone: 'warn', hint: 'Продажа не уменьшает склад' },
   unset: { label: 'не задано', tone: 'bad', hint: 'Норма не задана — склад не уменьшается' },
 }
@@ -52,7 +52,11 @@ export default function RecipesTab({
 
   const open = (r: Recipe) => {
     setEdit(r)
-    setMode(r.mode === 'unset' ? 'raw' : r.mode)
+    const initialMode: 'raw' | 'piece' | 'direct' | 'none' =
+      r.mode === 'unset' ? 'raw'
+        : r.mode === 'piece' ? (r.components.length <= 1 ? 'direct' : 'raw')
+          : r.mode
+    setMode(initialMode)
     setDrafts(
       r.components.length
         ? r.components.map((c) => ({ key: `c${c.stockItemId}`, stockItemId: String(c.stockItemId), qty: String(c.qty) }))
@@ -65,12 +69,12 @@ export default function RecipesTab({
     const components = drafts
       .map((d) => ({ stockItemId: Number(d.stockItemId), qty: Number(d.qty) || 0 }))
       .filter((d) => d.stockItemId > 0 && d.qty > 0)
-    if (mode !== 'none' && !components.length) {
-      toast.push('Добавьте компонент или выберите «Без списания»', 'bad')
+    if ((mode === 'direct' || mode === 'piece') && components.length !== 1) {
+      toast.push('Цельный продукт: выберите одну складскую позицию и количество', 'bad')
       return
     }
-    if (mode === 'direct' && components.length !== 1) {
-      toast.push('Цельный продукт: выберите одну складскую позицию', 'bad')
+    if (mode !== 'none' && !components.length) {
+      toast.push('Добавьте компонент или выберите «Без списания»', 'bad')
       return
     }
     setBusy(true)
@@ -179,10 +183,18 @@ export default function RecipesTab({
         }
       >
         <Field label="Режим списания">
-          <Select value={mode} onChange={(e) => { const next = e.target.value as 'raw' | 'piece' | 'direct' | 'none'; setMode(next); if (next === 'direct') setDrafts((ds) => ds.slice(0, 1)) }}>
+          <Select value={mode} onChange={(e) => {
+            const next = e.target.value as 'raw' | 'piece' | 'direct' | 'none'
+            setMode(next)
+            if (next === 'direct') {
+              setDrafts((ds) => {
+                const filled = ds.find((d) => Number(d.stockItemId) > 0)
+                return [filled ?? ds[0] ?? emptyDraft()]
+              })
+            }
+          }}>
             <option value="raw">По норме (сырьё)</option>
             <option value="direct">Цельный продукт (складская позиция)</option>
-            <option value="piece">Поштучно</option>
             <option value="none">Без списания</option>
           </Select>
         </Field>

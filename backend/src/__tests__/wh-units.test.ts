@@ -66,6 +66,33 @@ describe('Q-06: цельный продукт (direct)', () => {
     const bad = await admin('PUT', '/stock/recipes/605', { mode: 'direct', components: [{ stockItemId: pcs, qty: 1 }, { stockItemId: second, qty: 1 }] })
     expect(bad.status).toBe(400)
   })
+
+  it('direct без складской позиции даёт понятную ошибку', async () => {
+    db.prepare(`INSERT OR REPLACE INTO products(id,name,price) VALUES(606,'Пустой direct',100)`).run()
+    const r = await admin('PUT', '/stock/recipes/606', { mode: 'direct', components: [] })
+    expect(r.status).toBe(400)
+    expect(r.json.error ?? r.json.message).toMatch(/Цельный продукт/i)
+  })
+
+  it('устаревший piece сохраняется как direct', async () => {
+    const pcs = await createItem('Штука piece', 'pcs')
+    db.prepare(`INSERT OR REPLACE INTO products(id,name,price) VALUES(607,'Штука',100)`).run()
+    const r = await admin('PUT', '/stock/recipes/607', { mode: 'piece', components: [{ stockItemId: pcs, qty: 1 }] })
+    expect(r.status).toBe(200)
+    const row = db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=607`).get() as { mode: string }
+    expect(row.mode).toBe('direct')
+  })
+
+  it('активная техкарта блокирует ручную рецептуру', async () => {
+    const item = await createItem('Сырьё для карты', 'pcs')
+    db.prepare(`INSERT OR REPLACE INTO products(id,name,price) VALUES(608,'С картой',100)`).run()
+    const tc = await admin('POST', '/cost/tech-cards', { name: 'Карта 608', kind: 'dish', productId: 608, lines: [{ stockItemId: item, qtyBrutto: 1 }] })
+    expect(tc.status).toBe(200)
+    expect((await admin('POST', `/cost/tech-cards/${Number(tc.json.card.id)}/publish`, {})).status).toBe(200)
+    const r = await admin('PUT', '/stock/recipes/608', { mode: 'raw', components: [{ stockItemId: item, qty: 1 }] })
+    expect(r.status).toBe(409)
+    expect(r.json.error ?? r.json.message).toMatch(/техкарт/i)
+  })
 })
 
 describe('Q-06: смена единицы позиции', () => {
