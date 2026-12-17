@@ -164,7 +164,7 @@ export default function GrihaControl() {
       setProviderDraft(r.settings.provider)
       setOwnerInput(r.settings.ownerUserId ?? '')
       if (r.changed.length === 0) toast.push('Без изменений', 'neutral')
-      else if (r.restartRequired) toast.push('Сохранено. Провайдер/модель начнут работать после перезапуска Гриши', 'neutral')
+      else if (r.restartRequired) toast.push('Сохранено. Изменение начнёт работать после перезапуска Гриши', 'neutral')
       else toast.push('Сохранено')
       if (r.restartRequired) {
         const note = document.getElementById('gr-restart-note')
@@ -355,7 +355,7 @@ export default function GrihaControl() {
           {settings.secrets.providerApiKeyConfigured === false && (
             <div className="gr-banner gr-banner--warn"><AlertTriangle size={18} /><span>Ключ провайдера не настроен. Пока он не сохранён, Гриша не сможет отвечать.</span></div>
           )}
-          <div id="gr-restart-note" className="gr-banner gr-banner--info"><RefreshCw size={18} /><span>Смена провайдера, модели или ключа применяется после перезапуска Гриши. Остальные настройки — сразу.</span></div>
+          <div id="gr-restart-note" className="gr-banner gr-banner--info"><RefreshCw size={18} /><span>Смена владельца, провайдера, модели или ключа применяется после перезапуска Гриши. Остальные настройки — сразу.</span></div>
 
           <Card className="gr-card">
             <div className="gr-section-title"><Sparkles size={16} /> Характер ответов</div>
