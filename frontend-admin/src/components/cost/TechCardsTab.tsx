@@ -69,6 +69,8 @@ type DraftLine = {
   nettoInput: number | null
   yieldInput: number | null
   lineRole: 'base' | 'optional'
+  priceMode: 'auto' | 'manual'
+  manualUnitCostKop: number | null
 }
 
 const key = () => Math.random().toString(36).slice(2, 9)
@@ -89,6 +91,8 @@ function draftFromLine(l: CardLine): DraftLine {
     nettoInput: null,
     yieldInput: null,
     lineRole: l.lineRole,
+    priceMode: l.priceMode ?? 'auto',
+    manualUnitCostKop: l.manualUnitCostKop ?? null,
   }
 }
 
@@ -108,6 +112,8 @@ function draftPayload(lines: DraftLine[]): CardPayload['lines'] {
       lossColdPct: n.lossColdPct,
       lossHotPct: n.lossHotPct,
       lineRole: l.lineRole,
+      priceMode: l.priceMode,
+      manualUnitCostKop: l.priceMode === 'manual' ? l.manualUnitCostKop : null,
     }
   })
 }
@@ -402,7 +408,9 @@ function TechCardEditor({
           cost = childCard?.costPerUnitRub != null ? l.qtyBrutto * childCard.costPerUnitRub : null
         }
       } else if (l.stockItemId) {
-        cost = lineCostRub(n.netto > 0 ? l.qtyBrutto : l.qtyBrutto, itemById.get(l.stockItemId)?.costRub ?? null)
+        const manualRub = l.priceMode === 'manual' && l.manualUnitCostKop != null ? l.manualUnitCostKop / 100 : null
+        const unitCost = manualRub ?? itemById.get(l.stockItemId)?.costRub ?? null
+        cost = lineCostRub(n.netto > 0 ? l.qtyBrutto : l.qtyBrutto, unitCost)
       }
       if (cost == null) {
         if (l.lineRole !== 'optional') missing = true
@@ -782,6 +790,14 @@ function TechCardEditor({
         </div>
       </Card>
 
+      {card?.costIncomplete && (
+        <Banner tone="warn">
+          <div className="text-sm font-semibold">Себестоимость неполная: есть нулевые или отсутствующие цены</div>
+          <div className="mt-1 text-xs">
+            {(card.priceIssues ?? []).map((x) => `${x.name}: ${x.status === 'zero' ? 'цена 0' : 'нет цены'}`).join(' · ')}
+          </div>
+        </Banner>
+      )}
       <Card className="mb-3">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-sm font-semibold">Состав</span>
@@ -814,6 +830,11 @@ function TechCardEditor({
                           ? `целая партия ${childCard.outputQty} ${UNIT_LABELS[childCard.outputUnit]} · ${money(childCard.costRub)}`
                           : `${money(childCard.costPerUnitRub)}/${UNIT_LABELS[childCard.outputUnit]}`
                       }
+                    </span>
+                  )}
+                  {(card?.lines?.[idx]?.priceStatus === 'missing' || card?.lines?.[idx]?.priceStatus === 'zero') && (
+                    <span className="rounded bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
+                      {card.lines[idx]?.priceStatus === 'zero' ? 'Цена 0' : 'Нет цены'}
                     </span>
                   )}
                   <Select
@@ -891,6 +912,22 @@ function TechCardEditor({
                       }
                       aria-label={`Выход строки ${idx + 1}`}
                     />
+                  </Field>
+                  <Field label="Цена за ед., ₽">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        disabled={row.priceMode !== 'manual'}
+                        value={row.priceMode === 'manual' && row.manualUnitCostKop != null ? row.manualUnitCostKop / 100 : (itemById.get(row.stockItemId ?? -1)?.costRub ?? '')}
+                        onChange={(e) =>
+                          setLines((ls) => ls.map((l) => (l.key === row.key ? { ...l, priceMode: 'manual', manualUnitCostKop: Math.max(0, Math.round((Number(e.target.value) || 0) * 100)) } : l)))
+                        }
+                        aria-label={`Ручная цена строки ${idx + 1}`}
+                      />
+                      <button type="button" onClick={() => setLines((ls) => ls.map((l) => (l.key === row.key ? { ...l, priceMode: l.priceMode === 'manual' ? 'auto' : 'manual', manualUnitCostKop: l.priceMode === 'manual' ? null : l.manualUnitCostKop } : l)))} style={{ fontSize: 10, border: '1px solid #e5e7eb', borderRadius: 6, padding: '4px 5px', cursor: 'pointer', background: row.priceMode === 'manual' ? '#111827' : '#fff', color: row.priceMode === 'manual' ? '#fff' : '#374151' }}>{row.priceMode === 'manual' ? 'ручная' : 'авто'}</button>
+                    </div>
                   </Field>
                   <Field label="Сумма">
                     <div className="flex h-10 items-center text-sm font-semibold">{money(row.cost)}</div>
@@ -1048,6 +1085,8 @@ function TechCardEditor({
               nettoInput: null,
               yieldInput: null,
               lineRole: 'base',
+              priceMode: 'auto',
+              manualUnitCostKop: null,
             },
           ])
           setPicker(false)

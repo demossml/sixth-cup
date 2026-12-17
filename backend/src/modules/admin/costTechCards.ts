@@ -335,6 +335,8 @@ type LineRow = {
   qtyNetto: number | null
   qtyYield: number | null
   lineRole: 'base' | 'optional'
+  priceMode: 'auto' | 'manual'
+  manualUnitCostKop: number | null
 }
 
 function versionsOf(cardId: number): VersionRow[] {
@@ -363,7 +365,8 @@ function linesOf(versionId: number): LineRow[] {
       `SELECT id, version_id AS versionId, sort_order AS sortOrder, stock_item_id AS stockItemId,
               child_card_id AS childCardId, qty_brutto AS qtyBrutto,
               loss_cold_pct AS lossColdPct, loss_hot_pct AS lossHotPct,
-              qty_netto AS qtyNetto, qty_yield AS qtyYield, line_role AS lineRole
+              qty_netto AS qtyNetto, qty_yield AS qtyYield, line_role AS lineRole,
+              price_mode AS priceMode, manual_unit_cost_kop AS manualUnitCostKop
          FROM tech_card_lines WHERE version_id=? ORDER BY sort_order, id`,
     )
     .all(versionId) as LineRow[]
@@ -421,6 +424,7 @@ function computeTotals(
       }
     }
     const item = l.stockItemId ? itemById(l.stockItemId) : undefined
+    const manualLine = l.priceMode === 'manual' && l.manualUnitCostKop != null
     return {
       qtyBrutto: l.qtyBrutto,
       lossColdPct: l.lossColdPct,
@@ -428,7 +432,7 @@ function computeTotals(
       qtyNetto: l.qtyNetto,
       qtyYield: l.qtyYield,
       lineRole: l.lineRole,
-      unitCostKop: l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null,
+      unitCostKop: manualLine ? l.manualUnitCostKop : l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null,
       fromUnit: item?.unit,
       toUnit: item?.unit,
       meta: item ? { unit: item.unit, weightPerPcKg: item.weightPerPcKg, densityKgL: item.densityKgL } : undefined,
@@ -477,6 +481,15 @@ export function serializeCard(id: number, opts: { versionId?: number } = {}) {
   const overheadPerUnit = overheadForCard(overhead, card.id, retail)
   const fullCostPerUnit = costPerUnit != null && overheadPerUnit != null ? costPerUnit + overheadPerUnit : costPerUnit
   const fullFc = foodCostPct(fullCostPerUnit, retail)
+  const priceIssueRows = lines.map((l) => {
+    const manualLine = l.priceMode === 'manual' && l.manualUnitCostKop != null
+    const item = l.stockItemId ? itemById(l.stockItemId) : undefined
+    const effective = manualLine ? l.manualUnitCostKop : l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null
+    const childCost = l.childCardId ? totalCostOf(l.childCardId, costs, memo, new Set([id])) : null
+    const status: 'ok' | 'missing' | 'zero' = l.childCardId ? (childCost == null ? 'missing' : childCost <= 0 ? 'zero' : 'ok') : effective == null ? 'missing' : effective <= 0 ? 'zero' : 'ok'
+    return status === 'ok' ? null : { lineId: l.id, status, name: item?.name ?? (l.childCardId ? `Заготовка #${l.childCardId}` : '—') }
+  }).filter((x): x is { lineId: number; status: 'missing' | 'zero'; name: string } => x !== null)
+  const costIncomplete = totals.missing || priceIssueRows.length > 0
 
   return {
     id: card.id,
@@ -525,6 +538,8 @@ export function serializeCard(id: number, opts: { versionId?: number } = {}) {
       perUnitRub: rub(b.perUnitKop),
     })),
     missingPrices: totals.missing,
+    costIncomplete,
+    priceIssues: priceIssueRows,
     insights: [
       // Блюдо без товара каталога — главная дыра аудита 14.11.2026: карта считается,
       // но ни к кассе, ни к цене меню не привязана. Заготовка может быть без товара.
@@ -543,6 +558,9 @@ export function serializeCard(id: number, opts: { versionId?: number } = {}) {
       const resolved = cardTotals([input]).lines[0]!
       const item = l.stockItemId ? itemById(l.stockItemId) : undefined
       const child = l.childCardId ? cardRow(l.childCardId) : undefined
+      const manualLine = l.priceMode === 'manual' && l.manualUnitCostKop != null
+      const effectiveCost = manualLine ? l.manualUnitCostKop : l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null
+      const priceStatus: 'ok' | 'missing' | 'zero' = l.childCardId ? (resolved.costKop == null ? 'missing' : resolved.costKop <= 0 ? 'zero' : 'ok') : effectiveCost == null ? 'missing' : effectiveCost <= 0 ? 'zero' : 'ok'
       return {
         id: l.id,
         stockItemId: l.stockItemId,
@@ -560,9 +578,12 @@ export function serializeCard(id: number, opts: { versionId?: number } = {}) {
         computed: resolved.yield.computed,
         warnings: resolved.yield.warnings,
         lineRole: l.lineRole,
-        unitCostRub: l.stockItemId ? rub(costs.get(l.stockItemId)?.costKop ?? null) : null,
-        costSource: l.stockItemId ? costs.get(l.stockItemId)?.source ?? 'none' : 'card',
+        unitCostRub: rub(effectiveCost),
+        costSource: manualLine ? 'manual' : l.stockItemId ? costs.get(l.stockItemId)?.source ?? 'none' : 'card',
         lineCostRub: rub(resolved.costKop),
+        priceMode: l.priceMode ?? 'auto',
+        manualUnitCostKop: l.manualUnitCostKop ?? null,
+        priceStatus,
       }
     }),
   }
@@ -579,6 +600,8 @@ const lineZ = z.object({
   qtyNetto: z.number().nonnegative().nullable().optional(),
   qtyYield: z.number().nonnegative().nullable().optional(),
   lineRole: z.enum(['base', 'optional']).optional(),
+  priceMode: z.enum(['auto', 'manual']).optional(),
+  manualUnitCostKop: z.number().int().nonnegative().nullable().optional(),
 })
 
 const cardZ = z.object({
@@ -709,8 +732,8 @@ function replaceLines(versionId: number, lines: z.infer<typeof lineZ>[]) {
   db.prepare(`DELETE FROM tech_card_lines WHERE version_id=?`).run(versionId)
   const ins = db.prepare(
     `INSERT INTO tech_card_lines(version_id, sort_order, stock_item_id, child_card_id, qty_brutto,
-                                 loss_cold_pct, loss_hot_pct, qty_netto, qty_yield, line_role)
-     VALUES(?,?,?,?,?,?,?,?,?,?)`,
+                                 loss_cold_pct, loss_hot_pct, qty_netto, qty_yield, line_role, price_mode, manual_unit_cost_kop)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
   lines.forEach((l, i) => {
     if (!l.stockItemId && !l.childCardId) throw bad('Строка без ингредиента и без заготовки', 400)
@@ -726,6 +749,8 @@ function replaceLines(versionId: number, lines: z.infer<typeof lineZ>[]) {
       l.qtyNetto ?? null,
       l.qtyYield ?? null,
       l.lineRole ?? 'base',
+      l.priceMode ?? 'auto',
+      l.manualUnitCostKop ?? null,
     )
   })
 }
@@ -1087,8 +1112,8 @@ export const adminCostTechCards = new Hono()
           const lines = linesOf(base.id)
           const ins = db.prepare(
             `INSERT INTO tech_card_lines(version_id, sort_order, stock_item_id, child_card_id, qty_brutto,
-                                         loss_cold_pct, loss_hot_pct, qty_netto, qty_yield, line_role)
-             VALUES(?,?,?,?,?,?,?,?,?,?)`,
+                                         loss_cold_pct, loss_hot_pct, qty_netto, qty_yield, line_role, price_mode, manual_unit_cost_kop)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
           )
           for (const l of lines) {
             ins.run(
@@ -1102,6 +1127,8 @@ export const adminCostTechCards = new Hono()
               l.qtyNetto,
               l.qtyYield,
               l.lineRole,
+              l.priceMode ?? 'auto',
+              l.manualUnitCostKop ?? null,
             )
           }
         }
@@ -2724,7 +2751,7 @@ export function productTechCardCostKop(
   productId: number,
   at = now(),
   storeUuid = '',
-): { unitCostKop: number; cardId: number; versionId: number } | null {
+): { unitCostKop: number | null; cardId: number; versionId: number; incomplete: boolean } | null {
   const cards = db
     .prepare(`SELECT id FROM tech_cards WHERE product_id=? AND status='active' ORDER BY id`)
     .all(productId) as { id: number }[]
@@ -2734,10 +2761,18 @@ export function productTechCardCostKop(
     const card = cardRow(row.id)
     const version = activeVersion(row.id, at)
     if (!card || !version) continue
-    const totals = computeTotals(linesOf(version.id), costs, new Map(), new Set([row.id]), at)
+    const versionLines = linesOf(version.id)
+    const totals = computeTotals(versionLines, costs, new Map(), new Set([row.id]), at)
     const unit = costPerUnitKop(totals.costKop, card.outputQty)
-    if (unit == null || unit < 0) continue
-    return { unitCostKop: Math.round(unit), cardId: row.id, versionId: version.id }
+    const hasZeroOrMissing = versionLines.some((l) => {
+      if (l.childCardId) return totalCostOf(l.childCardId, costs, new Map(), new Set([row.id]), at) == null
+      if (l.lineRole === 'optional') return false
+      const manual = l.priceMode === 'manual' && l.manualUnitCostKop != null
+      const c = manual ? l.manualUnitCostKop : l.stockItemId ? costs.get(l.stockItemId)?.costKop ?? null : null
+      return c == null || c <= 0
+    })
+    if (unit == null || unit < 0 || hasZeroOrMissing || totals.missing) return { unitCostKop: null, cardId: row.id, versionId: version.id, incomplete: true }
+    return { unitCostKop: Math.round(unit), cardId: row.id, versionId: version.id, incomplete: false }
   }
   return null
 }

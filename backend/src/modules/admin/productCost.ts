@@ -99,6 +99,9 @@ export function resolveProductUnitCost(
 
   const card = productTechCardCostKop(input.productId, at, storeUuid)
   if (card) {
+    if (card.unitCostKop == null || card.incomplete) {
+      return { unitCostKop: null, source: 'missing', details: { cardId: card.cardId, versionId: card.versionId, reason: 'tech_card_incomplete' } }
+    }
     return {
       unitCostKop: card.unitCostKop,
       source: 'tech_card',

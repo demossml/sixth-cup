@@ -59,6 +59,9 @@ export type CardLine = {
   unitCostRub: number | null
   costSource: string
   lineCostRub: number | null
+  priceMode?: 'auto' | 'manual'
+  manualUnitCostKop?: number | null
+  priceStatus?: 'ok' | 'missing' | 'zero'
 }
 
 export type TechCard = {
@@ -80,6 +83,8 @@ export type TechCard = {
   /** Как задана цена продажи: из меню, своя цена карты или наценка от себестоимости. */
   retailMode: RetailMode
   methodText: string | null
+  costIncomplete?: boolean
+  priceIssues?: Array<{ lineId: number; status: 'missing' | 'zero'; name: string }>
   version: { id: number; validFrom: number; note: string | null; methodText?: string | null } | null
   versions: { id: number; validFrom: number; note: string | null; methodText?: string | null; active: boolean }[]
   costRub: number | null
@@ -158,6 +163,8 @@ export type LinePayload = {
   qtyNetto?: number | null
   qtyYield?: number | null
   lineRole?: 'base' | 'optional'
+  priceMode?: 'auto' | 'manual'
+  manualUnitCostKop?: number | null
 }
 
 export type CardPayload = {
