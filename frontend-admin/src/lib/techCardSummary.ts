@@ -59,6 +59,15 @@ export function formatRub(v: number): string {
 /** Одна карточка → бейдж. Значения берём с сервера, не пересчитываем. */
 export function techCardBadge(card: TechCardLike | null | undefined): TechCardBadge {
   if (!card) return dash()
+  if (card.status === 'draft') {
+    return {
+      label: 'черновик',
+      title: `«${card.name}» — черновик техкарты: нормы появятся на складе после публикации`,
+      tone: 'warn',
+      hasCard: true,
+      status: 'draft',
+    }
+  }
   const published = !!card.version
   if (!published) {
     return {

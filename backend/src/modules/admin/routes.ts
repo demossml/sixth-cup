@@ -130,6 +130,7 @@ import { adminAiV2 } from '../ai/routes'
 import { adminStock } from './stock'
 import { adminCost } from './cost'
 import { adminCostTechCards, projectCard } from './costTechCards'
+import { resolveProductUnitCost } from './productCost'
 import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
 import { adminMenuLayouts } from './menuLayouts'
@@ -1112,7 +1113,7 @@ export const adminRoutes = new Hono()
       if (body.action === 'unlink') {
         const tid = body.techCardId
         if (!tid) throw bad('Укажите techCardId', 400)
-        const card = db.prepare(`SELECT id, name, product_id AS productId FROM tech_cards WHERE id=?`).get(tid) as { id: number; name: string; productId: number | null } | undefined
+        const card = db.prepare(`SELECT id, name, product_id AS productId, write_off_mode AS writeOffMode FROM tech_cards WHERE id=?`).get(tid) as { id: number; name: string; productId: number | null; writeOffMode: string | null } | undefined
         if (!card) throw bad('Техкарта не найдена', 404)
         if (card.productId !== productId) throw bad('Техкарта привязана к другому товару', 409)
         db.transaction(() => {
@@ -1121,9 +1122,18 @@ export const adminRoutes = new Hono()
           if (remainingActive.length) {
             projectCard(remainingActive[0].id)
           } else {
-            // Убираем только нормы, спроецированные техкартой; ручные нормы не трогаем.
-            db.prepare(`DELETE FROM product_stock_norms WHERE product_id=? AND source='techcard'`).run(productId)
-            db.prepare(`UPDATE products SET cost_price_kopecks=0, updated_at=? WHERE id=?`).run(Date.now(), productId)
+            // Убираем нормы, спроецированные техкартой (включая старые строки без source); ручные нормы не трогаем.
+            db.prepare(`DELETE FROM product_stock_norms WHERE product_id=? AND (source='techcard' OR source IS NULL)`).run(productId)
+            const manualNorms = (db.prepare(`SELECT COUNT(*) AS n FROM product_stock_norms WHERE product_id=? AND source='manual'`).get(productId) as { n: number }).n
+            const derived = card.writeOffMode === 'ingredients' ? 'raw' : card.writeOffMode === 'none' ? 'none' : 'piece'
+            if (!manualNorms) {
+              db.prepare(`DELETE FROM product_recipe_modes WHERE product_id=? AND mode=?`).run(productId, derived)
+            }
+            const resolved = resolveProductUnitCost(db, { productId, storeUuid: '', at: Date.now() })
+            db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(
+              resolved.unitCostKop != null ? Math.round(resolved.unitCostKop) : 0,
+              Date.now(), productId,
+            )
           }
         })()
         c.set('audit', { entity: 'tech-cards', entityId: String(tid), summary: `Отвязка техкарты «${card.name}» от товара #${productId}` })

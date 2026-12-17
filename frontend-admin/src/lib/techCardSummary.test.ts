@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatPct, formatRub, techCardBadge, techCardsByProduct } from './techCardSummary'
+import { formatPct, formatRub, techCardBadge, techCardConflictProducts, techCardsByProduct } from './techCardSummary'
 
 const published = (over: Partial<Parameters<typeof techCardBadge>[0]> = {}) => ({
   id: 1,
@@ -80,5 +80,26 @@ describe('P05: форматы', () => {
     expect(formatPct(25)).toBe('25\u00A0%')
     expect(formatRub(137.4)).toBe('137\u00A0₽')
     expect(formatRub(1250)).toMatch(/1\s?250\u00A0₽/)
+  })
+})
+
+describe('tech card status helpers', () => {
+  it('draft with a version row is still shown as draft', () => {
+    const b = techCardBadge({
+      id: 1, name: 'Латте', status: 'draft', productId: 10,
+      version: { id: 1, validFrom: '2026-12-17' },
+      foodCostPct: 20, marginRub: 150,
+    })
+    expect(b.status).toBe('draft')
+    expect(b.label).toBe('черновик')
+  })
+
+  it('detects two active cards for one product', () => {
+    const set = techCardConflictProducts([
+      { id: 1, name: 'A', status: 'active', productId: 10, version: { id: 1, validFrom: '2026-12-17' } },
+      { id: 2, name: 'B', status: 'active', productId: 10, version: { id: 2, validFrom: '2026-12-17' } },
+      { id: 3, name: 'C', status: 'draft', productId: 10, version: { id: 3, validFrom: '2026-12-17' } },
+    ])
+    expect(set.has(10)).toBe(true)
   })
 })
