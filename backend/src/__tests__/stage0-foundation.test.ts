@@ -63,4 +63,12 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     })
     expect(denied.status).toBe(403)
   })
+  it('cogs-shadow отдаёт сравнение техкарточного и FEFO COGS', async () => {
+    const r = await app.request('/api/admin/analytics/v2/cogs-shadow?preset=7d', { headers: H })
+    expect(r.status).toBe(200)
+    const body = await r.json() as { techcard?: unknown; fefo?: { available?: boolean } }
+    expect(body.techcard).toBeTruthy()
+    expect(typeof body.fefo?.available).toBe('boolean')
+  })
+
 })

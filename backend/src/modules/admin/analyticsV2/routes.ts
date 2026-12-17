@@ -22,6 +22,7 @@ import { backfillCashDocuments } from '../../../integrations/evotor/cash/cashBac
 import { clientForStore, resolveToken } from '../../../integrations/evotor/tokenStore'
 import { formatDateWithTime } from '../../../integrations/evotor/client/EvotorClient'
 import { margin } from './margin'
+import { cogsShadow } from './cogsShadow'
 import { buildPeaks } from './peaks'
 import { customers } from './customers'
 import { receiptDetail, receiptList } from './receipts'
@@ -180,6 +181,10 @@ export const adminAnalyticsV2 = new Hono()
 .get('/analytics/v2/margin', (c) => {
     const ctx = ctxOf(c)
     return c.json({ meta: meta(ctx), ...margin(db, ctx) })
+  })
+  .get('/analytics/v2/cogs-shadow', (c) => {
+    const ctx = ctxOf(c)
+    return c.json({ meta: meta(ctx), ...cogsShadow(db, ctx) })
   })
   .get('/analytics/v2/customers', (c) => {
     const ctx = ctxOf(c)
