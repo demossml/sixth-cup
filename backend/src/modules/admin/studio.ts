@@ -858,7 +858,7 @@ export const adminStudio = new Hono()
   .put(
     '/stock/recipes/:productId',
     zValidator('json', z.object({
-      mode: z.enum(['raw', 'piece', 'none']),
+      mode: z.enum(['raw', 'piece', 'direct', 'none']),
       components: z.array(z.object({ stockItemId: z.number().int().positive(), qty: z.number().positive() })).default([]),
     })),
     (c) => {
@@ -866,6 +866,7 @@ export const adminStudio = new Hono()
       if (!one(`SELECT id FROM products WHERE id=?`, pid)) throw bad('Товар не найден', 404)
       const p = c.req.valid('json')
       if (p.mode !== 'none' && !p.components.length) throw bad('Добавьте хотя бы один компонент или выберите «Без списания»', 400)
+      if (p.mode === 'direct' && p.components.length !== 1) throw bad('Цельный продукт: выберите одну складскую позицию', 400)
       db.transaction(() => {
         db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, updated_at) VALUES(?,?,?)
                     ON CONFLICT(product_id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`).run(pid, p.mode, now())

@@ -36,7 +36,9 @@ export type WriteOffResult = {
  * `semi_then_ingredients` пока не определена (нужны остатки заготовок) — см. отчёт P11.
  */
 export function respectsWriteOffMode(): boolean {
-  return process.env.STOCK_RESPECT_WRITE_OFF_MODE === '1'
+  // Режим списания уважаем по умолчанию: none = не списывать, direct/raw/piece = списывать по нормам.
+  // Явное отключение оставлено для обратной совместимости: STOCK_RESPECT_WRITE_OFF_MODE=0.
+  return process.env.STOCK_RESPECT_WRITE_OFF_MODE !== '0'
 }
 
 /** Списание по нормам для одного документа продажи. Бросает ошибки — их ловит вызывающий. */

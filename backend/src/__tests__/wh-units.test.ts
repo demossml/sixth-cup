@@ -54,6 +54,20 @@ describe('Q-06: рецептуры подчиняются тому же конт
   })
 })
 
+describe('Q-06: цельный продукт (direct)', () => {
+  it('direct принимает одну складскую позицию и отклоняет несколько', async () => {
+    const pcs = await createItem('Эклер шт', 'pcs')
+    const second = await createItem('Упаковка', 'pcs')
+    db.prepare(`INSERT OR REPLACE INTO products(id,name,price) VALUES(605,'Эклер',120)`).run()
+    const ok = await admin('PUT', '/stock/recipes/605', { mode: 'direct', components: [{ stockItemId: pcs, qty: 1 }] })
+    expect(ok.status).toBe(200)
+    const row = db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=605`).get() as { mode: string }
+    expect(row.mode).toBe('direct')
+    const bad = await admin('PUT', '/stock/recipes/605', { mode: 'direct', components: [{ stockItemId: pcs, qty: 1 }, { stockItemId: second, qty: 1 }] })
+    expect(bad.status).toBe(400)
+  })
+})
+
 describe('Q-06: смена единицы позиции', () => {
   it('позиция без истории: единицу менять можно', async () => {
     const id = await createItem('Без истории', 'g')

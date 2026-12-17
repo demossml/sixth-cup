@@ -72,11 +72,12 @@ const sell = (docId: string) =>
   writeOffSellByNorms(db as never, STORE, docId, [{ productUuid: UUID, qty: 1 }])
 
 describe('P11: режим списания за флагом', () => {
-  it('флаг по умолчанию выключен', () => {
-    expect(respectsWriteOffMode()).toBe(false)
+  it('флаг по умолчанию включён (режим списания уважается)', () => {
+    expect(respectsWriteOffMode()).toBe(true)
   })
 
   it('флаг off: режим none не влияет — списание как раньше (регресс ноль)', () => {
+    process.env.STOCK_RESPECT_WRITE_OFF_MODE = '0'
     setMode('none')
     const res = sell('doc-off-none')
     expect(res.written).toBe(1)

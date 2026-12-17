@@ -7,13 +7,14 @@ import { Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import ImportPanel from '../../components/cost/ImportPanel'
 import { manualNormWarning, normSourceBadge } from '../../lib/stockItemCard'
 import { Banner } from '../../ui/kit'
+import { HelpLink } from '../../components/HelpLink'
 
 type Component = { stockItemId: number; qty: number; itemName: string; unit: string; source?: 'techcard' | 'manual' | null }
 type Recipe = {
   productId: number
   product: string
   group: string | null
-  mode: 'raw' | 'piece' | 'none' | 'unset'
+  mode: 'raw' | 'piece' | 'direct' | 'none' | 'unset'
   sold30d: number
   /** P10: имя техкарты товара — для предупреждения о перезаписи ручной нормы. */
   techCardName?: string | null
@@ -23,6 +24,7 @@ type StockItem = { id: number; name: string; unit: string }
 
 const MODE: Record<string, { label: string; tone: Tone; hint: string }> = {
   raw: { label: 'по норме', tone: 'ok', hint: 'Сырьё списывается в граммах/миллилитрах по норме' },
+  direct: { label: 'цельный продукт', tone: 'brand', hint: 'Цельный продукт: одна складская позиция × количество за продажу (1:1 или упаковка/кг)' },
   piece: { label: 'поштучно', tone: 'brand', hint: 'Штучная позиция, списание 1:1' },
   none: { label: 'без списания', tone: 'warn', hint: 'Продажа не уменьшает склад' },
   unset: { label: 'не задано', tone: 'bad', hint: 'Норма не задана — склад не уменьшается' },
@@ -42,7 +44,7 @@ export default function RecipesTab({
   const list = useApi<{ recipes: Recipe[] }>('/stock/recipes')
   const [importOpen, setImportOpen] = useState(false)
   const [edit, setEdit] = useState<Recipe | null>(null)
-  const [mode, setMode] = useState<'raw' | 'piece' | 'none'>('raw')
+  const [mode, setMode] = useState<'raw' | 'piece' | 'direct' | 'none'>('raw')
   const [drafts, setDrafts] = useState<Draft[]>([emptyDraft()])
   const [busy, setBusy] = useState(false)
   // D-14: количество вводится в единице выбранной позиции — показываем её в подписи.
@@ -65,6 +67,10 @@ export default function RecipesTab({
       .filter((d) => d.stockItemId > 0 && d.qty > 0)
     if (mode !== 'none' && !components.length) {
       toast.push('Добавьте компонент или выберите «Без списания»', 'bad')
+      return
+    }
+    if (mode === 'direct' && components.length !== 1) {
+      toast.push('Цельный продукт: выберите одну складскую позицию', 'bad')
       return
     }
     setBusy(true)
@@ -98,9 +104,12 @@ export default function RecipesTab({
         <p className="text-sm text-ink-secondary">
           Добавьте ингредиенты из письма или прайса — проверьте распознанные фасовки и цены до сохранения.
         </p>
-        <Button onClick={() => setImportOpen((open) => !open)}>
-          <Upload size={14} /> Импорт ингредиентов
-        </Button>
+        <div className="flex items-center gap-2">
+          <HelpLink article="logic-writeoff" />
+          <Button onClick={() => setImportOpen((open) => !open)}>
+            <Upload size={14} /> Импорт ингредиентов
+          </Button>
+        </div>
       </div>
       {importOpen && (
         <div className="mb-3">
@@ -170,8 +179,9 @@ export default function RecipesTab({
         }
       >
         <Field label="Режим списания">
-          <Select value={mode} onChange={(e) => setMode(e.target.value as 'raw' | 'piece' | 'none')}>
+          <Select value={mode} onChange={(e) => { const next = e.target.value as 'raw' | 'piece' | 'direct' | 'none'; setMode(next); if (next === 'direct') setDrafts((ds) => ds.slice(0, 1)) }}>
             <option value="raw">По норме (сырьё)</option>
+            <option value="direct">Цельный продукт (складская позиция)</option>
             <option value="piece">Поштучно</option>
             <option value="none">Без списания</option>
           </Select>
@@ -216,9 +226,9 @@ export default function RecipesTab({
                 </Button>
               </div>
             ))}
-            <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setDrafts([...drafts, emptyDraft()])}>
+            {mode !== 'direct' && <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setDrafts([...drafts, emptyDraft()])}>
               Ещё компонент
-            </Button>
+            </Button>}
           </div>
         )}
       </Drawer>
