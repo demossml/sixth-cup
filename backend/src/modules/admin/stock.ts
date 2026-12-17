@@ -743,6 +743,8 @@ export const adminStock = new Hono()
       | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
     if (inv.status !== 'draft') throw bad('Провести можно только черновик', 400)
+    const partial = db.prepare(`SELECT COUNT(*) AS n FROM purchase_acceptances WHERE invoice_id=?`).get(id) as { n: number } | undefined
+    if (Number(partial?.n ?? 0) > 0) throw bad('Накладная уже принимается частично; используйте приёмки', 409)
     if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, inv.storeUuid, localDayString())
     const lines = db
       .prepare(

@@ -122,7 +122,19 @@ export const adminStage2Routes = new Hono()
     const acceptanceId = db.transaction(() => {
       const info = db.prepare(`INSERT INTO purchase_acceptances(invoice_id,store_uuid,notes,accepted_by,accepted_at,created_at) VALUES(?,?,?,?,?,?)`).run(id, inv.storeUuid, p.notes ?? null, 'admin', t, t)
       const accId = Number(info.lastInsertRowid)
+      const byLine = new Map<number, { invoiceLineId: number; qty: number; unitCostKop?: number; expiresAt?: number | null; lotCode?: string | null }>()
       for (const l of p.lines) {
+        const cur = byLine.get(l.invoiceLineId)
+        if (cur) {
+          if ((cur.unitCostKop ?? null) !== (l.unitCostKop ?? null) || (cur.expiresAt ?? null) !== (l.expiresAt ?? null) || (cur.lotCode ?? null) !== (l.lotCode ?? null)) {
+            throw bad(`Дублирующаяся строка приёмки ${l.invoiceLineId} с разными параметрами`, 400)
+          }
+          cur.qty += l.qty
+        } else {
+          byLine.set(l.invoiceLineId, { invoiceLineId: l.invoiceLineId, qty: l.qty, unitCostKop: l.unitCostKop, expiresAt: l.expiresAt, lotCode: l.lotCode })
+        }
+      }
+      for (const l of byLine.values()) {
         const row = db.prepare(`SELECT id, stock_item_id AS stockItemId, qty, unit_cost_kop AS unitCostKop, expires_at AS expiresAt, lot_code AS lotCode, order_line_id AS orderLineId FROM purchase_invoice_lines WHERE id=? AND invoice_id=?`).get(l.invoiceLineId, id) as { id: number; stockItemId: number; qty: number; unitCostKop: number; expiresAt: number | null; lotCode: string | null; orderLineId: number | null } | undefined
         if (!row) throw bad(`Строка накладной ${l.invoiceLineId} не найдена`, 404)
         const accepted = Number((db.prepare(`SELECT COALESCE(SUM(qty),0) AS q FROM purchase_acceptance_lines l JOIN purchase_acceptances a ON a.id=l.acceptance_id WHERE l.invoice_line_id=? AND a.status='posted'`).get(row.id) as { q: number }).q) || 0
@@ -272,6 +284,10 @@ export const adminStage2Routes = new Hono()
     requireFlag('FEATURE_INVOICE_OCR')
     const p = c.req.valid('json')
     if (!db.prepare(`SELECT id FROM suppliers WHERE id=?`).get(p.supplierId)) throw bad('Поставщик не найден', 404)
+    if (p.number) {
+      const dup = db.prepare(`SELECT id FROM purchase_invoices WHERE supplier_id=? AND number=? AND status<>'cancelled' LIMIT 1`).get(p.supplierId, p.number) as { id: number } | undefined
+      if (dup) throw bad(`Дубликат накладной: уже есть №${p.number}`, 409)
+    }
     const rows: { stockItemId: number; qty: number; unitCostKop: number }[] = []
     for (const raw of p.text.split(/\r?\n/).slice(0, 2000)) {
       const line = raw.trim(); if (!line) continue

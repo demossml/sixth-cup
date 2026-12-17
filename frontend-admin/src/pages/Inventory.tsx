@@ -39,10 +39,12 @@ export default function Inventory() {
   const [openId, setOpenId] = useState<number | null>(null)
   const [facts, setFacts] = useState<Record<number, string>>({})
   const [recountIds, setRecountIds] = useState<number[]>([])
+  const [mobileMode, setMobileMode] = useState(false)
 
   const list = useApi<{ docs: InvDoc[] }>('/inventory')
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
   const detail = useApi<{ doc: InvDoc; lines: InvLine[] }>(openId != null ? `/inventory/${openId}` : null)
+  const mobile = useApi<{ doc: InvDoc; lines: InvLine[] }>(openId != null && mobileMode ? `/inventory/${openId}/mobile` : null)
   // R-09: прогресс «посчитано/всего» одним запросом для списка.
   const overview = useApi<{ docs: InvOverview[] }>('/inventory/overview')
   // D-19: точка инвентаризации; пусто — «общий склад».
@@ -84,6 +86,17 @@ export default function Inventory() {
 
   const saveFacts = async () => {
     if (openId == null || !detail.data) return
+    if (mobileMode) {
+      const entries = Object.entries(facts).filter(([, v]) => v !== '' && Number.isFinite(Number(v)))
+      if (!entries.length) { toast.push('Введите хотя бы один факт', 'bad'); return }
+      setBusy(true)
+      try {
+        for (const [sid, v] of entries) await api(`/inventory/${openId}/mobile/fact`, { method: 'POST', body: { stockItemId: Number(sid), factQty: Number(v) } })
+        toast.push('Мобильный факт сохранён')
+        setFacts({}); mobile.reload(); detail.reload()
+      } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy(false) }
+      return
+    }
     const lines = detail.data.lines
       .map((l) => ({
         stockItemId: l.stockItemId,
@@ -321,9 +334,10 @@ export default function Inventory() {
                 {statusBadge(detail.data.doc.status)}
                 <span>{detail.data.doc.kind === 'full' ? 'сплошная' : 'частичная'}</span>
                 <span>{detail.data.lines.length} поз.</span>
+                <Button size="sm" variant={mobileMode ? 'primary' : 'secondary'} onClick={() => { setMobileMode((v) => !v); setFacts({}) }}>Мобильный режим</Button>
               </div>
               <DataTable
-                rows={lines}
+                rows={mobileMode ? (mobile.data?.lines ?? []) : lines}
                 rowKey={(l) => l.id}
                 selection={new Set(recountIds)}
                 onSelectionChange={(next) => setRecountIds([...next].map(Number))}
