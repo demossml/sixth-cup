@@ -10,6 +10,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { config, corsOrigins } from './config'
+import { getMigrationStatus } from './db/migrate'
 import { adminRoutes } from './modules/admin/routes'
 import { authRoutes } from './modules/auth/routes'
 import { devRoutes } from './modules/dev/routes'
@@ -115,7 +116,18 @@ function buildInfo() {
 
 const BUILD_STARTED_AT = new Date().toISOString()
 
-app.get('/health', (c) => c.json({ ok: true, ...buildInfo() }))
+app.get('/health', (c) => {
+  const m = getMigrationStatus()
+  return c.json({
+    ok: m.migrationsOk,
+    ...buildInfo(),
+    schemaVersion: m.schemaVersion,
+    migrationsOk: m.migrationsOk,
+    pendingMigrations: m.pendingMigrations,
+    lastMigrationAt: m.lastMigrationAt,
+    migrationState: m.migrationState,
+  })
+})
 
 app.get('/uploads/:file', async (c) => {
   const file = c.req.param('file')

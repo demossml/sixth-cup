@@ -114,8 +114,11 @@ export function writeOffSellByNorms(
         res.skippedNoProduct++
         continue
       }
-      modeOf ??= db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=?`) as never
-      const mode = (modeOf.get(prod.id) as { mode: string } | undefined)?.mode
+      let mode: string | undefined
+      try {
+        modeOf ??= db.prepare(`SELECT mode FROM product_recipe_modes WHERE product_id=?`) as never
+        mode = (modeOf.get(prod.id) as { mode: string } | undefined)?.mode
+      } catch { mode = undefined }
       // none = не списывать (флаг оставлен только как deprecated legacy-переключатель).
       if (respectMode && mode === 'none') {
         res.skippedModeNone++

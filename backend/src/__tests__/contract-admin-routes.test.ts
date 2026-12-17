@@ -15,6 +15,7 @@ const BACKEND_SRC = join(REPO, 'backend/src')
 /** Монтирования из backend/src/app.ts — префикс зависит от файла роутера. */
 const MOUNTS: [string, string][] = [
   ['backend/src/modules/admin/', '/api/admin'],
+  ['backend/src/modules/griha/', '/api/admin/griha'],
   ['backend/src/modules/upload/routes.ts', '/api/admin/upload'],
   ['backend/src/modules/devices/routes.ts', '/api/devices'],
   ['backend/src/modules/staff/deviceRoutes.ts', '/api/devices'],
@@ -87,6 +88,9 @@ const KNOWN_ORPHAN_SERVER = [
   '/api/admin/suppliers/:id',
   '/api/admin/suppliers/:id/legal',
   '/api/admin/upload',
+  '/api/admin/system/migrations',
+  '/api/admin/system/feature-flags',
+  '/api/admin/system/feature-flags/:key',
 ]
 
 function walk(dir: string, out: string[] = []): string[] {

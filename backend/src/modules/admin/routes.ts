@@ -133,6 +133,8 @@ import { adminCostTechCards, createTechCardForProduct, projectCard } from './cos
 import { resolveProductUnitCost } from './productCost'
 import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
+import { getMigrationStatus, listMigrationEvents } from '../../db/migrate'
+import { listFeatureFlags, setFeatureFlag, FEATURE_FLAGS, type FeatureFlagKey } from '../../lib/featureFlags'
 import { adminMenuLayouts } from './menuLayouts'
 import { adminPoster } from './poster'
 import { adminMenuAssets } from './menuAssets'
@@ -3286,6 +3288,25 @@ export const adminRoutes = new Hono()
   .get('/disputes', (c) => c.json({
     disputes: db.prepare('SELECT * FROM disputes ORDER BY id DESC LIMIT 100').all(),
   }))
+  .get('/system/migrations', (c) => c.json({
+    status: getMigrationStatus(),
+    events: listMigrationEvents(db, 100),
+  }))
+  .get('/system/feature-flags', (c) => c.json({
+    flags: listFeatureFlags(db),
+    available: FEATURE_FLAGS,
+  }))
+  .put('/system/feature-flags/:key', async (c) => {
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner') throw bad('Только владелец может менять feature flags', 403)
+    const key = String(c.req.param('key')) as FeatureFlagKey
+    if (!FEATURE_FLAGS.includes(key)) throw bad('Неизвестный feature flag', 400)
+    const body = await c.req.json().catch(() => null) as { enabled?: unknown } | null
+    if (!body || typeof body.enabled !== 'boolean') throw bad('enabled должен быть boolean', 400)
+    const res = setFeatureFlag(db, key, body.enabled, role)
+    c.set('audit' as never, { entity: 'feature-flags', entityId: key, summary: `Feature flag ${key} = ${res.enabled}` } as never)
+    return c.json({ ok: true, ...res })
+  })
 
   .get('/cashback/:userId', (c) => {
     const id = Number(c.req.param('userId'))
