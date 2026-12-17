@@ -3327,16 +3327,39 @@ export const adminRoutes = new Hono()
     const outboxPending = count(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING'`)
     const outboxErrors = count(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING' AND last_error IS NOT NULL`)
     const disputes24h = count(`SELECT COUNT(*) AS n FROM disputes WHERE kind='stock_writeoff_failed' AND created_at >= ?`, Date.now() - 86_400_000)
+    const outboxStale = count(`SELECT COUNT(*) AS n FROM evotor_outbox WHERE status='PENDING' AND next_at < ?`, Date.now() - 5 * 60_000)
+    const stockSignals = stockExceptions(db as never)
+    const dataWarnings = stockSignals.length
     return c.json({
       migrations: getMigrationStatus(),
       flags: listFeatureFlags(db),
       checks: {
-        legacyNorms, directInvalid, legacyVoucherExpiry, outboxPending, outboxErrors, disputes24h,
-        stockSignals: stockExceptions(db as never),
+        legacyNorms, directInvalid, legacyVoucherExpiry, outboxPending, outboxErrors, outboxStale, disputes24h,
+        stockSignals,
+        dataWarnings,
         periodLocks: listPeriodLocks(db).length,
       },
-      ready: legacyNorms === 0 && directInvalid === 0 && outboxErrors === 0 && disputes24h === 0,
+      ready: legacyNorms === 0 && directInvalid === 0 && legacyVoucherExpiry === 0 && outboxErrors === 0 && outboxStale === 0 && disputes24h === 0 && dataWarnings === 0,
     })
+  })
+  .get('/system/outbox', (c) => {
+    const rows = (() => {
+      try {
+        return db.prepare(`SELECT store_uuid AS storeUuid, entity, status, COUNT(*) AS n,
+          SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS errors,
+          MIN(next_at) AS oldestNextAt, MAX(attempts) AS maxAttempts
+          FROM evotor_outbox GROUP BY store_uuid, entity, status ORDER BY status, store_uuid`).all() as Record<string, unknown>[]
+      } catch { return [] }
+    })()
+    const errors = (() => {
+      try {
+        return db.prepare(`SELECT id, store_uuid AS storeUuid, entity, entity_key AS entityKey, attempts, next_at AS nextAt, last_error AS lastError
+          FROM evotor_outbox WHERE status='PENDING' AND last_error IS NOT NULL ORDER BY id DESC LIMIT 30`).all() as Record<string, unknown>[]
+      } catch { return [] }
+    })()
+    const pending = rows.filter((r) => r.status === 'PENDING').reduce((s, r) => s + Number(r.n ?? 0), 0)
+    const errorCount = rows.reduce((s, r) => s + Number(r.errors ?? 0), 0)
+    return c.json({ pending, errors: errorCount, summary: rows, failed: errors })
   })
   .put('/system/feature-flags/:key', async (c) => {
     const role = c.get('adminRole' as never) as string | undefined

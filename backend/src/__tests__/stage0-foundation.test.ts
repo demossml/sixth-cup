@@ -76,6 +76,9 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     expect(r.status).toBe(200)
     const body = await r.json() as { checks?: { outboxPending?: number }; ready?: boolean }
     expect(typeof body.checks?.outboxPending).toBe('number')
+    const outbox = await app.request('/api/admin/system/outbox', { headers: H })
+    expect(outbox.status).toBe(200)
+    expect(typeof (await outbox.json() as { pending?: number }).pending).toBe('number')
     const lock = await app.request('/api/admin/system/period-locks', {
       method: 'POST', headers: H, body: JSON.stringify({ storeUuid: 'S1', dateFrom: '2026-12-01', dateTo: '2026-12-31', reason: 'test' }),
     })
