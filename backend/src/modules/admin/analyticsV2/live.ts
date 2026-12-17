@@ -53,7 +53,12 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
   const h = hourlyDemand(db, ctx, 'revenue')
   const m = margin(db, ctx)
   const marginByKey = new Map(m.rows.map((r) => [r.key, r]))
-  const topRows = products(db, { ...ctx, limit: 5 }).rows.map((r) => ({
+  const productRows = products(db, { ...ctx, limit: 200 }).rows
+  const topRows = productRows.slice(0, 5).map((r) => ({
+    key: r.key, name: r.name, qty: r.qty, revenueKop: r.revenue,
+    marginPct: marginByKey.get(r.key)?.marginPct ?? null,
+  }))
+  const bottomRows = [...productRows].filter((r) => r.qty > 0).sort((a, b) => a.revenue - b.revenue).slice(0, 5).map((r) => ({
     key: r.key, name: r.name, qty: r.qty, revenueKop: r.revenue,
     marginPct: marginByKey.get(r.key)?.marginPct ?? null,
   }))
@@ -62,7 +67,26 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
   const cash = cashLive(db, ctx)
   const lastOps = cashOps(db, ctx, { limit: 10 }).rows
   const cashAlerts = cash.alerts
-  const allAlerts = [...buildAlerts(db, ctx).rows, ...cashAlerts].filter((a, i, arr) => !(a.code === 'returns_high' && arr.some((x) => x.code === 'refund_share')))
+  const stockData = stockSummary(db, ctx)
+  const extraAlerts = [...buildAlerts(db, ctx).rows, ...cashAlerts]
+  if (m.totals.rowsWithoutCost > 0) extraAlerts.push({
+    code: 'cost_missing', level: 'warn', title: 'Есть товары без себестоимости',
+    detail: `Без себестоимости ${m.totals.rowsWithoutCost} поз., неоценённая выручка ${(Math.round(m.totals.unpricedRevenue ?? 0) / 100).toLocaleString('ru-RU')} ₽.`,
+    tab: 'menu',
+  } as any)
+  if (stockData) {
+    if (stockData.negativeCount > 0) extraAlerts.push({
+      code: 'stock_negative', level: 'bad', title: 'Отрицательные остатки на складе',
+      detail: `Отрицательных остатков: ${stockData.negativeCount}. Проверьте списания и приёмки.`,
+      tab: 'stock',
+    } as any)
+    if (stockData.lowCount > 0) extraAlerts.push({
+      code: 'stock_low', level: 'warn', title: 'Низкие остатки',
+      detail: `Позиций ниже минимума: ${stockData.lowCount}.`,
+      tab: 'stock',
+    } as any)
+  }
+  const allAlerts = extraAlerts.filter((a, i, arr) => !(a.code === 'returns_high' && arr.some((x) => x.code === 'refund_share')))
   const storeName = ctx.stores.length === 1
     ? (() => {
         try {
@@ -98,8 +122,9 @@ export function liveToday(db: Database.Database, ctx: Ctx) {
     hourly: h,
     alerts: allAlerts,
     topProducts: topRows,
+    bottomProducts: bottomRows,
     cash,
-    stock: stockSummary(db, ctx),
+    stock: stockData,
     queue: queueSummary(db, ctx),
     health: healthSummary(db, ctx),
     guests: {

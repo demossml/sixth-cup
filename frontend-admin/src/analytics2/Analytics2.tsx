@@ -203,6 +203,14 @@ function Pulse({ q, initialHour, onGo }: { q: string; initialHour?: number | nul
       >
         {hopt ? <EChart option={hopt} height={mobile ? 260 : 300} ariaLabel="Теплокарта выручки по дням и часам" /> : <Spinner />}
       </ChartFrame>
+      {s.data?.meta.definitions && (
+        <details style={{ margin: '8px 0 12px', fontSize: 12, color: 'var(--c-fg-secondary)' }}>
+          <summary style={{ cursor: 'pointer' }}>Определения метрик</summary>
+          <div style={{ display: 'grid', gap: 4, marginTop: 6 }}>
+            {Object.entries(s.data.meta.definitions).map(([k, v]) => <div key={k}><b>{k}:</b> {v}</div>)}
+          </div>
+        </details>
+      )}
       <HourlySection q={q} initialHour={initialHour} />
       <ReceiptsPanel q={q} />
       <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>

@@ -73,6 +73,8 @@ export default function Today() {
           </Select>
           <Button variant="ghost" size="sm" onClick={() => live.reload()}>Обновить</Button>
           <Button variant="primary" size="sm" loading={polling} onClick={() => void poll()}>Опросить кассу</Button>
+          <Button variant="secondary" size="sm" onClick={() => openAnalytics('peaks')}>Пики</Button>
+          <Button variant="secondary" size="sm" onClick={() => openAnalytics('menu')}>Маржа</Button>
           <Button variant="secondary" size="sm" onClick={() => openAnalytics()}>Открыть аналитику →</Button>
         </div>
       </div>
@@ -170,6 +172,15 @@ export default function Today() {
                   )}
                 </Card>
               </div>
+              <Card>
+                <div className="card-head"><div><div className="card-title">Антитоп сегодня</div><div className="card-sub">Что продаётся слабее всего</div></div><div className="right"><button type="button" className="card-link" onClick={() => openAnalytics('menu')}>Меню →</button></div></div>
+                <div className="today-list">
+                  {(d.bottomProducts ?? []).length === 0 && <div className="muted">Нет данных</div>}
+                  {(d.bottomProducts ?? []).map((p) => (
+                    <div className="today-row" key={p.key}><span className="truncate">{p.name}</span><span className="mono">{fmtKop(p.revenueKop)} ₽ · {fmtNum(p.qty)} шт</span></div>
+                  ))}
+                </div>
+              </Card>
             </div>
 
             <aside className="today-side">

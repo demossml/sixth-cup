@@ -201,6 +201,7 @@ export type LiveResp = {
   hourly: HourlyResp
   alerts: Alert[]
   topProducts: { key: string; name: string; qty: number; revenueKop: number; marginPct: number | null }[]
+  bottomProducts?: { key: string; name: string; qty: number; revenueKop: number; marginPct: number | null }[]
   cash: CashLiveResp
   stock: { stockValueKop: number; lowCount: number; negativeCount: number; expiringCount: number; writeoffFailed24h: number; lowItems: any[]; negativeItems: any[]; expiring: any[] } | null
   queue: { activePreorders: number; activeKitchen: number; overdue: number; avgWaitMin: number | null } | null
