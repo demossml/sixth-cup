@@ -22,9 +22,9 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
   it('миграции применены, checksum записан, повторный запуск идемпотентен', () => {
     const st = getMigrationStatus()
     expect(st.migrationsOk).toBe(true)
-    expect(st.schemaVersion).toBe('146_stage2_procurement_stock')
+    expect(st.schemaVersion).toBe('147_price_history')
     expect(st.pendingMigrations).toBe(0)
-    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('146_stage2_procurement_stock') as { checksum: string } | undefined
+    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('147_price_history') as { checksum: string } | undefined
     expect(row?.checksum).toMatch(/^[a-f0-9]{64}$/)
     const again = runMigrations(db)
     expect(again.pendingMigrations).toBe(0)
@@ -36,7 +36,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     expect(r.status).toBe(200)
     const body = await r.json() as Record<string, unknown>
     expect(body.ok).toBe(true)
-    expect(body.schemaVersion).toBe('146_stage2_procurement_stock')
+    expect(body.schemaVersion).toBe('147_price_history')
     expect(body.migrationsOk).toBe(true)
     expect(body.pendingMigrations).toBe(0)
   })
@@ -51,7 +51,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     const r = await app.request('/api/admin/system/migrations', { headers: H })
     expect(r.status).toBe(200)
     const body = await r.json() as { status: { schemaVersion: string }; events: unknown[] }
-    expect(body.status.schemaVersion).toBe('146_stage2_procurement_stock')
+    expect(body.status.schemaVersion).toBe('147_price_history')
     expect(Array.isArray(body.events)).toBe(true)
     const saved = await app.request('/api/admin/system/feature-flags/FEATURE_NEW_READ_MODELS', {
       method: 'PUT', headers: H, body: JSON.stringify({ enabled: false }),

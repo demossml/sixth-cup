@@ -133,6 +133,7 @@ import { adminCostTechCards, createTechCardForProduct, projectCard } from './cos
 import { resolveProductUnitCost } from './productCost'
 import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
+import { adminStage3Routes } from './stage3Routes'
 import { adminStage2Routes } from './stage2Routes'
 import { getMigrationStatus, listMigrationEvents } from '../../db/migrate'
 import { listFeatureFlags, setFeatureFlag, setFeatureFlagBundle, FEATURE_FLAGS, FEATURE_BUNDLES, type FeatureFlagKey, type FeatureBundleName } from '../../lib/featureFlags'
@@ -3585,7 +3586,8 @@ adminRoutes.route('/', adminPoster) // конструктор «Меню и Це
 adminRoutes.route('/', adminCostTechCards) // F3: техкарты v2 (/cost/tech-cards, /cost/items, /cost/insights)
 adminRoutes.route('/', adminAgentRoutes) // внешний агент: токены и предложения по табелю
 adminRoutes.route('/griha', adminGrihaRoutes)
-adminRoutes.route('/', adminStage2Routes) // Пульт Гриши: настройки, память, диагностика
+adminRoutes.route('/', adminStage2Routes)
+adminRoutes.route('/', adminStage3Routes) // Пульт Гриши: настройки, память, диагностика
 adminRoutes.route('/', adminMenuLayouts)
 adminRoutes.route('/', adminMenuAssets)
 adminRoutes.route('/', staffAdminRoutes)

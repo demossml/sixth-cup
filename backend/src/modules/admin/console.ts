@@ -23,6 +23,7 @@ import {
 } from '../loyalty/settings'
 import { maskPhone, normalizePhoneRu } from '../loyalty/phone'
 import { enqueueProductSync } from './enqueue'
+import { createPriceBatch, recordPriceChanges } from './priceHistory'
 import { writeAudit } from './audit'
 import type { AuditInput } from './audit'
 import {
@@ -821,13 +822,22 @@ export const adminConsole = new Hono<Env>()
     const changes = diffProduct(row, body)
     if (!changes.length) return c.json({ ok: true, changed: 0, updatedAt: row.updated_at })
     const now = Date.now()
-    setProductFields(id, changes, now)
+    const priceChange = changes.find((x) => x.field === 'price')
+    let batchId: number | undefined
+    if (priceChange) {
+      batchId = db.transaction(() => {
+        setProductFields(id, changes, now)
+        const b = createPriceBatch(db, { source: 'manual', actor: 'admin', reason: 'Изменение цены товара' })
+        recordPriceChanges(db, b, [{ productId: id, oldPrice: Number(priceChange.from), newPrice: Number(priceChange.to) }])
+        return b
+      })()
+    } else setProductFields(id, changes, now)
     enqueueProductSync([id])
     c.set('audit', {
       entity: 'products', entityId: String(id), summary: `Товар «${row.name}»: ${changes.map((x) => x.field).join(', ')}`,
       before: Object.fromEntries(changes.map((x) => [x.field, x.from])), after: Object.fromEntries(changes.map((x) => [x.field, x.to])),
     })
-    return c.json({ ok: true, changed: changes.length, updatedAt: now })
+    return c.json({ ok: true, changed: changes.length, updatedAt: now, batchId })
   })
 
   .post('/products/bulk', zValidator('json', z.object({
@@ -862,8 +872,19 @@ export const adminConsole = new Hono<Env>()
     if (dryRun) return c.json({ ok: true, ...result })
 
     const now = Date.now()
+    const hasPriceChange = plan.some((x) => x.changes.some((c) => c.field === 'price'))
+    let bulkBatchId: number | undefined
     db.transaction(() => {
-      for (const x of plan) if (x.changes.length) setProductFields(x.id, x.changes, now)
+      if (hasPriceChange) bulkBatchId = createPriceBatch(db, { source: 'bulk', actor: 'admin', reason: 'Массовое изменение цены' })
+      const priceChanges: { productId: number; oldPrice: number | null; newPrice: number }[] = []
+      for (const x of plan) {
+        if (x.changes.length) {
+          setProductFields(x.id, x.changes, now)
+          const pc = x.changes.find((c) => c.field === 'price')
+          if (pc && bulkBatchId) priceChanges.push({ productId: x.id, oldPrice: Number(pc.from), newPrice: Number(pc.to) })
+        }
+      }
+      if (bulkBatchId && priceChanges.length) recordPriceChanges(db, bulkBatchId, priceChanges)
       if (storeEnable.length || storeDisable.length) {
         for (const id of ids) {
           for (const s of storeEnable) {
@@ -883,7 +904,7 @@ export const adminConsole = new Hono<Env>()
       summary: `Массовая правка: ${ids.length} товаров, изменено ${result.changedProducts}`,
       after: { patch: patch ?? null, stores: result.stores, ids: ids.slice(0, 50), sample: result.plan.filter((x) => x.changes.length).slice(0, 20) },
     })
-    return c.json({ ok: true, ...result })
+    return c.json({ ok: true, ...result, batchId: bulkBatchId })
   })
 
   .get('/products.csv', (c) => {

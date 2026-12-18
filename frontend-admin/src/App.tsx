@@ -30,6 +30,7 @@ const TimesheetSettings = lazy(() => import('./pages/TimesheetSettings'))
 const AppUsers = lazy(() => import('./pages/AppUsers'))
 const Stock = lazy(() => import('./pages/Stock'))
 const Cost = lazy(() => import('./pages/Cost'))
+const Stage3Tools = lazy(() => import('./pages/Stage3Tools'))
 const TechcardCoverage = lazy(() => import('./pages/TechcardCoverage'))
 const MilkProposals = lazy(() => import('./pages/MilkProposals'))
 const Combos = lazy(() => import('./pages/Combos'))
@@ -254,6 +255,7 @@ export default function App() {
             <Route path="app-users" element={<AppUsers />} />
             <Route path="stock" element={<Stock />} />
             <Route path="cost" element={<Cost />} />
+            <Route path="menu-pricing" element={<Stage3Tools />} />
             <Route path="techcard-coverage" element={<TechcardCoverage />} />
             <Route path="milk-proposals" element={<MilkProposals />} />
             <Route path="combos" element={<Combos />} />

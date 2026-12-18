@@ -37,6 +37,7 @@ const MANAGE: NavItem[] = [
   { to: '/cash', label: 'Касса', icon: <Store size={17} /> },
   { to: '/stock', label: 'Склад', icon: <Box size={17} /> },
   { to: '/cost', label: 'Себестоимость', icon: <Calculator size={17} /> },
+  { to: '/menu-pricing', label: 'Цены и паспорт', icon: <Calculator size={17} /> },
   { to: '/menu-layouts', label: 'Лист меню (печать)', icon: <LayoutTemplate size={17} /> },
   { to: MENU_POSTER_URL, label: 'Меню и Ценники', icon: <Tags size={17} />, external: true },
   { to: '/purchases', label: 'Закупки', icon: <Package size={17} /> },
