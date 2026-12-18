@@ -17,12 +17,25 @@ export const FEATURE_FLAGS = [
   'FEATURE_PROCUREMENT_PARTIAL_RECEIPT',
   'FEATURE_STOCK_WRITEOFF_ACTS',
   'FEATURE_STOCK_TRANSFERS',
-  'FEATURE_INVENTORY_MOBILE',
   'FEATURE_STOP_LIST',
- 'FEATURE_STOP_LIST_SYNC',
+  'FEATURE_STOP_LIST_SYNC',
   'FEATURE_INVOICE_OCR',
 ] as const
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[number]
+
+export const FEATURE_BUNDLES = {
+  stage2_pilot: [
+    'FEATURE_PROCUREMENT_PRICE_LISTS',
+    'FEATURE_STOP_LIST',
+    'FEATURE_PROCUREMENT_ORDERS_V2',
+    'FEATURE_PROCUREMENT_PARTIAL_RECEIPT',
+    'FEATURE_STOCK_WRITEOFF_ACTS',
+    'FEATURE_STOCK_TRANSFERS',
+    'FEATURE_INVENTORY_MOBILE',
+    'FEATURE_INVOICE_OCR',
+  ] as const satisfies readonly FeatureFlagKey[],
+}
+export type FeatureBundleName = keyof typeof FEATURE_BUNDLES
 
 function envValue(key: string): boolean | null {
   const raw = process.env[key]
@@ -66,4 +79,13 @@ export function setFeatureFlag(db: Database.Database, key: FeatureFlagKey, enabl
   })()
   log.info('feature flag changed', { key, enabled, actor })
   return { key, enabled }
+}
+
+export function setFeatureFlagBundle(db: Database.Database, bundle: FeatureBundleName, enabled: boolean, actor: string): { keys: FeatureFlagKey[]; enabled: boolean } {
+  const keys = FEATURE_BUNDLES[bundle] as readonly FeatureFlagKey[]
+  const envBlocked = listFeatureFlags(db).filter((f) => keys.includes(f.key as FeatureFlagKey) && f.source === 'env').map((f) => f.key)
+  if (envBlocked.length) throw new Error(`Флаги переопределены env: ${envBlocked.join(', ')}`)
+  for (const key of keys) setFeatureFlag(db, key, enabled, actor)
+  log.info('feature flag bundle changed', { bundle, enabled, actor, keys })
+  return { keys: [...keys], enabled }
 }

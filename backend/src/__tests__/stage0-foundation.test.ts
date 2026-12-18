@@ -90,4 +90,18 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     expect(un.status).toBe(200)
   })
 
+  it('feature bundle stage2_pilot включает только безопасный набор и выключается одной кнопкой', async () => {
+    const on = await app.request('/api/admin/system/feature-flags/bundle', { method: 'PUT', headers: H, body: JSON.stringify({ bundle: 'stage2_pilot', enabled: true }) })
+    expect(on.status).toBe(200)
+    const body = await on.json() as { flags: { key: string; enabled: boolean }[] }
+    expect(new Set(body.flags.map((f) => f.key)).size).toBe(body.flags.length)
+    const by = new Map(body.flags.map((f) => [f.key, f.enabled]))
+    expect(by.get('FEATURE_PROCUREMENT_PRICE_LISTS')).toBe(true)
+    expect(by.get('FEATURE_INVOICE_OCR')).toBe(true)
+    expect(by.get('FEATURE_STOP_LIST_SYNC')).toBe(false)
+    expect(by.get('FEATURE_PERIOD_LOCKS')).toBe(false)
+    const off = await app.request('/api/admin/system/feature-flags/bundle', { method: 'PUT', headers: H, body: JSON.stringify({ bundle: 'stage2_pilot', enabled: false }) })
+    expect(off.status).toBe(200)
+  })
+
 })

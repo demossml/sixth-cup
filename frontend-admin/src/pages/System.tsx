@@ -11,7 +11,7 @@ import { Badge, Banner, Button, Card, Check, ConfirmDialog, DataTable, Drawer, E
 import { HelpLink } from '../components/HelpLink'
 import type { Column } from '../ui/kit'
 
-type Tab = 'logs' | 'audit' | 'ai' | 'orgs' | 'danger'
+type Tab = 'logs' | 'audit' | 'flags' | 'ai' | 'orgs' | 'danger'
 
 /* ───────── logs ───────── */
 function Logs() {
@@ -465,6 +465,74 @@ function Organizations() {
   )
 }
 
+
+/* ───────── feature flags ───────── */
+type FlagRow = { key: string; enabled: boolean; source: 'env' | 'db' | 'default' }
+function FeatureFlags() {
+  const toast = useToast()
+  const data = useApi<{ flags: FlagRow[] }>('/system/feature-flags')
+  const [busy, setBusy] = useState('')
+  const flags = data.data?.flags ?? []
+  const setOne = async (key: string, enabled: boolean) => {
+    setBusy(key)
+    try {
+      await api(`/system/feature-flags/${encodeURIComponent(key)}`, { method: 'PUT', body: { enabled } })
+      toast.push(`${key}: ${enabled ? 'включен' : 'выключен'}`)
+      data.reload()
+    } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const setBundle = async (enabled: boolean) => {
+    setBusy('stage2_pilot')
+    try {
+      await api('/system/feature-flags/bundle', { method: 'PUT', body: { bundle: 'stage2_pilot', enabled } })
+      toast.push(enabled ? 'Stage 2 pilot включен' : 'Stage 2 pilot выключен')
+      data.reload()
+    } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+  }
+  const stage2 = flags.filter((f) => f.key.startsWith('FEATURE_PROCUREMENT_') || f.key.startsWith('FEATURE_STOCK_') || f.key === 'FEATURE_STOP_LIST' || f.key === 'FEATURE_STOP_LIST_SYNC' || f.key === 'FEATURE_INVENTORY_MOBILE' || f.key === 'FEATURE_INVOICE_OCR')
+  const other = flags.filter((f) => !stage2.includes(f))
+  const pilotOn = ['FEATURE_PROCUREMENT_PRICE_LISTS','FEATURE_STOP_LIST','FEATURE_PROCUREMENT_ORDERS_V2','FEATURE_PROCUREMENT_PARTIAL_RECEIPT','FEATURE_STOCK_WRITEOFF_ACTS','FEATURE_STOCK_TRANSFERS','FEATURE_INVENTORY_MOBILE','FEATURE_INVOICE_OCR'].every((k) => flags.find((f) => f.key === k)?.enabled)
+  return (
+    <>
+      <Banner tone="warn">
+        Один общий рубильник «новая версия / старая» опасен: функции независимы и включение всех сразу может дать частично включённое состояние.
+        Используйте <b>Stage 2 pilot</b> как безопасный набор для пилота и отдельно включайте sync/period locks.
+      </Banner>
+      {data.error && <ErrorBox message={data.error} onRetry={data.reload} />}
+      <Card className="mb-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold">Stage 2 pilot</div>
+            <div className="text-xs text-ink-secondary">Прайсы, stop-list без sync, заказы, частичная приёмка, акты, перемещения, mobile inventory, OCR. Не включает STOP_LIST_SYNC и PERIOD_LOCKS.</div>
+          </div>
+          <Button loading={busy === 'stage2_pilot'} variant={pilotOn ? 'secondary' : 'primary'} onClick={() => void setBundle(!pilotOn)}>
+            {pilotOn ? 'Выключить пилот' : 'Включить пилот'}
+          </Button>
+        </div>
+      </Card>
+      {data.loading && <Skeleton className="h-24" />}
+      <div className="grid gap-3 md:grid-cols-2">
+        {[['Этап 2', stage2], ['Остальные', other]].map(([title, rows]) => (
+          <Card key={String(title)} className="p-4">
+            <div className="mb-2 font-semibold">{String(title)}</div>
+            <div className="grid gap-2">
+              {(rows as FlagRow[]).map((f) => (
+                <div key={f.key} className="flex items-center justify-between gap-3 rounded border border-line px-3 py-2 text-xs">
+                  <div>
+                    <div className="font-medium">{f.key}</div>
+                    <div className="text-ink-tertiary">источник: {f.source}</div>
+                  </div>
+                  <Check checked={f.enabled} onChange={(v) => { if (f.source === 'env' || busy !== '') { toast.push(f.source === 'env' ? 'Флаг задан в env' : 'Подождите', 'bad'); return } void setOne(f.key, v) }} label={f.enabled ? 'вкл' : 'выкл'} />
+                </div>
+              ))}
+            </div>
+          </Card>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export default function System() {
   const [sp, setSp] = useSearchParams()
   const tab = (sp.get('tab') ?? 'logs') as Tab
@@ -472,8 +540,8 @@ export default function System() {
   return (
     <>
       <PageHeader title="Система" subtitle={meta.production ? 'Рабочий сервер' : 'Режим разработки'} actions={<HelpLink article="roles" label="Роли" />} />
-      <Tabs items={[{ key: 'logs', label: 'Логи' }, { key: 'audit', label: 'Журнал' }, { key: 'ai', label: 'ИИ' }, { key: 'orgs', label: 'Юрлица' }, { key: 'danger', label: 'Опасная зона' }]} value={tab} onChange={(k) => setSp(setParams(sp, { tab: k }), { replace: true })} />
-      {tab === 'logs' ? <Logs /> : tab === 'audit' ? <Audit /> : tab === 'ai' ? <AiSettings /> : tab === 'orgs' ? <Organizations /> : <Danger />}
+      <Tabs items={[{ key: 'logs', label: 'Логи' }, { key: 'audit', label: 'Журнал' }, { key: 'flags', label: 'Флаги' }, { key: 'ai', label: 'ИИ' }, { key: 'orgs', label: 'Юрлица' }, { key: 'danger', label: 'Опасная зона' }]} value={tab} onChange={(k) => setSp(setParams(sp, { tab: k }), { replace: true })} />
+      {tab === 'logs' ? <Logs /> : tab === 'audit' ? <Audit /> : tab === 'flags' ? <FeatureFlags /> : tab === 'ai' ? <AiSettings /> : tab === 'orgs' ? <Organizations /> : <Danger />}
     </>
   )
 }

@@ -91,6 +91,7 @@ const KNOWN_ORPHAN_SERVER = [
   '/api/admin/system/migrations',
   '/api/admin/system/feature-flags',
   '/api/admin/system/feature-flags/:key',
+    '/api/admin/system/feature-flags/bundle',
   '/api/admin/system/core-readiness',
   '/api/admin/system/outbox',
   '/api/admin/system/period-locks/:id/unlock',

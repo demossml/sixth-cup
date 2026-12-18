@@ -135,7 +135,7 @@ import { adminAgentRoutes } from './agentRoutes'
 import { adminGrihaRoutes } from '../griha/routes'
 import { adminStage2Routes } from './stage2Routes'
 import { getMigrationStatus, listMigrationEvents } from '../../db/migrate'
-import { listFeatureFlags, setFeatureFlag, FEATURE_FLAGS, type FeatureFlagKey } from '../../lib/featureFlags'
+import { listFeatureFlags, setFeatureFlag, setFeatureFlagBundle, FEATURE_FLAGS, FEATURE_BUNDLES, type FeatureFlagKey, type FeatureBundleName } from '../../lib/featureFlags'
 import { listPeriodLocks, lockPeriod, unlockPeriod } from './periodLocks'
 import { stockExceptions } from './stockSignals'
 import { adminMenuLayouts } from './menuLayouts'
@@ -3361,6 +3361,19 @@ export const adminRoutes = new Hono()
     const pending = rows.filter((r) => r.status === 'PENDING').reduce((s, r) => s + Number(r.n ?? 0), 0)
     const errorCount = rows.reduce((s, r) => s + Number(r.errors ?? 0), 0)
     return c.json({ pending, errors: errorCount, summary: rows, failed: errors })
+  })
+  .put('/system/feature-flags/bundle', async (c) => {
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner') throw bad('Только владелец может менять feature flags', 403)
+    const body = await c.req.json().catch(() => null) as { bundle?: unknown; enabled?: unknown } | null
+    if (!body || typeof body.bundle !== 'string' || !(body.bundle in FEATURE_BUNDLES) || typeof body.enabled !== 'boolean') {
+      throw bad('Нужны bundle из FEATURE_BUNDLES и enabled boolean', 400)
+    }
+    const envBlocked = listFeatureFlags(db).filter((f) => (FEATURE_BUNDLES[body.bundle as FeatureBundleName] as readonly string[]).includes(f.key) && f.source === 'env').map((f) => f.key)
+    if (envBlocked.length) throw bad(`Флаги переопределены env: ${envBlocked.join(', ')}`, 409)
+    const res = setFeatureFlagBundle(db, body.bundle as FeatureBundleName, body.enabled, role)
+    c.set('audit' as never, { entity: 'feature-flags', entityId: `bundle:${body.bundle}`, summary: `Feature bundle ${body.bundle} = ${body.enabled}` } as never)
+    return c.json({ ok: true, ...res, flags: listFeatureFlags(db) })
   })
   .put('/system/feature-flags/:key', async (c) => {
     const role = c.get('adminRole' as never) as string | undefined
