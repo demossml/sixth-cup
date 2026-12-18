@@ -415,33 +415,53 @@ export function reopenPeriod(
   if (period.status === 'posted' && role !== 'owner') throw bad('reopen_posted_owner_only', 403)
   const reason = (input.reason || '').trim()
   if (reason.length < 10) throw bad('reason_required', 400)
-  if ((input.confirmation || '').trim().toUpperCase() !== 'ЗАКРЫТЬ') throw bad('confirmation_required', 400)
+  const confirmation = (input.confirmation || '').trim().toUpperCase()
+  if (!['ОТКРЫТЬ', 'ЗАКРЫТЬ'].includes(confirmation)) throw bad('confirmation_required', 400)
   if (config.timesheetReopenSecret && input.reopenSecret !== config.timesheetReopenSecret) throw bad('reopen_secret_required', 403)
   const now = input.now ?? Date.now()
   const revision = period.revision + 1
   const monthKey = periodMonth(period)
-  const tx = db.transaction(() => {
-    if (period.status === 'posted') {
-      const orig = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status='posted' ORDER BY id DESC LIMIT 1`).get(period.id) as Record<string, unknown> | undefined
-      if (orig) {
-        db.prepare(`UPDATE payroll_postings SET status='reversed' WHERE id=?`).run(orig.id)
-        const net = orig.net_amount_kop != null ? Number(orig.net_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
-        const gross = orig.gross_amount_kop != null ? Number(orig.gross_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
-        db.prepare(`
-          INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, note, created_at, created_by, reversed_by, gross_amount_kop, deductions_kop, net_amount_kop, posting_kind, payment_amount_kop, summary_amount_kop)
-          VALUES(?,?,?,?,?, 'reversed', ?, ?, ?, ?, ?, ?, ?, ?, 'reversal', ?, ?)
-        `).run(period.id, orig.snapshot_id, period.store_uuid, period.period_key, gross != null ? -gross : null, orig.export_format ?? null, `reversal for posting ${orig.id}: ${reason}`, now, input.actor, orig.id, gross != null ? -gross : null, orig.deductions_kop != null ? -Number(orig.deductions_kop) : null, net != null ? -net : null, net != null ? -net : null, net != null ? -net : null)
-      }
-      try { db.prepare(`DELETE FROM payroll_paid_days WHERE posting_id=? OR period_id=?`).run(orig?.id ?? -1, period.id) } catch { /* */ }
+  const reversePosting = (p: PeriodRow): boolean => {
+    if (p.status !== 'posted') return false
+    const orig = db.prepare(`SELECT * FROM payroll_postings WHERE period_id=? AND status='posted' ORDER BY id DESC LIMIT 1`).get(p.id) as Record<string, unknown> | undefined
+    if (orig) {
+      db.prepare(`UPDATE payroll_postings SET status='reversed' WHERE id=?`).run(orig.id)
+      const net = orig.net_amount_kop != null ? Number(orig.net_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
+      const gross = orig.gross_amount_kop != null ? Number(orig.gross_amount_kop) : (orig.amount_kop != null ? Number(orig.amount_kop) : null)
+      db.prepare(`
+        INSERT INTO payroll_postings(period_id, snapshot_id, store_uuid, period_key, amount_kop, status, export_format, note, created_at, created_by, reversed_by, gross_amount_kop, deductions_kop, net_amount_kop, posting_kind, payment_amount_kop, summary_amount_kop)
+        VALUES(?,?,?,?,?, 'reversed', ?, ?, ?, ?, ?, ?, ?, ?, 'reversal', ?, ?)
+      `).run(p.id, orig.snapshot_id, p.store_uuid, p.period_key, gross != null ? -gross : null, orig.export_format ?? null, `reversal for posting ${orig.id}: ${reason}`, now, input.actor, orig.id, gross != null ? -gross : null, orig.deductions_kop != null ? -Number(orig.deductions_kop) : null, net != null ? -net : null, net != null ? -net : null, net != null ? -net : null)
     }
-    db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=?, updated_at=? WHERE id=?`).run(revision, now, period.id)
-    if (period.kind !== 'month') {
+    try { db.prepare(`DELETE FROM payroll_paid_days WHERE posting_id=? OR period_id=?`).run(orig?.id ?? -1, p.id) } catch { /* */ }
+    return Boolean(orig)
+  }
+  const reopenRow = (p: PeriodRow, nextRevision: number, action: string, extra: Record<string, unknown> = {}) => {
+    const reversedPosting = reversePosting(p)
+    db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=?, updated_at=? WHERE id=?`).run(nextRevision, now, p.id)
+    auditTimesheet(db, {
+      storeUuid: p.store_uuid, periodKey: p.period_key, entityType: 'period', entityId: p.id,
+      action, before: { status: p.status, revision: p.revision },
+      after: { status: 'reopened', revision: nextRevision, reversedPosting, ...extra },
+      reason, actor: input.actor, actorRole: role, revision: nextRevision, at: now,
+    })
+    return reversedPosting
+  }
+  let reversedPosting = false
+  const tx = db.transaction(() => {
+    reversedPosting = reopenRow(period, revision, period.status === 'posted' ? 'period.reopen_posted' : 'period.reopen')
+    if (period.kind === 'month') {
+      // Открытие месяца должно открыть и половины: findLockingPeriod проверяет half_1/half_2.
+      const halves = db.prepare(`SELECT * FROM timesheet_periods WHERE store_uuid=? AND substr(period_key,1,7)=? AND kind IN ('half_1','half_2')`).all(period.store_uuid, monthKey) as PeriodRow[]
+      for (const h of halves) {
+        if (!['closed', 'posted'].includes(h.status)) continue
+        reopenRow(h, h.revision + 1, 'period.reopen_cascade', { cascadeFrom: period.id })
+      }
+    } else {
       try {
         const monthP = db.prepare(`SELECT * FROM timesheet_periods WHERE store_uuid=? AND period_key=?`).get(period.store_uuid, monthKey) as PeriodRow | undefined
         if (monthP && ['closed', 'posted'].includes(monthP.status)) {
-          db.prepare(`UPDATE payroll_postings SET status='reversed' WHERE period_id=? AND status='posted'`).run(monthP.id)
-          db.prepare(`UPDATE timesheet_periods SET status='reopened', revision=revision+1, updated_at=? WHERE id=?`).run(now, monthP.id)
-          auditTimesheet(db, { storeUuid: period.store_uuid, periodKey: monthKey, entityType: 'period', entityId: monthP.id, action: 'period.month_invalidated', before: { status: monthP.status, revision: monthP.revision }, after: { status: 'reopened', reason }, reason, actor: input.actor, actorRole: role, at: now })
+          reopenRow(monthP, monthP.revision + 1, 'period.month_invalidated')
         }
       } catch { /* month rollup optional */ }
     }
@@ -453,7 +473,7 @@ export function reopenPeriod(
     before: { status: period.status, revision: period.revision }, after: { status: 'reopened', revision },
     reason, actor: input.actor, actorRole: role, revision, at: now,
   })
-  return { ok: true, period: getPeriodById(db, period.id), revision, reversedPosting: period.status === 'posted' }
+  return { ok: true, period: getPeriodById(db, period.id), revision, reversedPosting }
 }
 
 export function periodHistory(db: Database.Database, periodId: number) {

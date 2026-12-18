@@ -2,13 +2,14 @@ import { Badge, Button, Drawer } from '../ui/kit'
 import type { PeriodLite } from './types'
 
 export default function PeriodPanel({
-  open, periods, canWrite, canPost, canReopen, onClose, onClosePeriod, onCloseMonthUnchanged, onPost, onReopen, onExport,
+  open, periods, canWrite, canPost, canReopen, canReopenPosted, onClose, onClosePeriod, onCloseMonthUnchanged, onPost, onReopen, onExport,
 }: {
   open: boolean
   periods: { half_1: PeriodLite; half_2: PeriodLite; month: PeriodLite } | undefined
   canWrite: boolean
   canPost: boolean
   canReopen: boolean
+  canReopenPosted: boolean
   onClose: () => void
   onClosePeriod: (kind: 'half_1' | 'half_2' | 'month') => void
   onCloseMonthUnchanged: () => void
@@ -42,7 +43,11 @@ export default function PeriodPanel({
                 ) : null}
                 {canPost && p.status === 'closed' ? <Button size="sm" onClick={() => { onClose(); onPost(p) }}>{k === 'month' ? 'Провести итог' : 'Провести выплату'}</Button> : null}
                 {locked ? <Button size="sm" variant="secondary" onClick={() => { onClose(); onExport(p) }}>Экспорт</Button> : null}
-                {locked && canReopen ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button> : null}
+                {locked && p.status === 'posted' ? (
+                  canReopenPosted
+                    ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button>
+                    : <span title="Проведённый период может открыть только владелец" style={{ fontSize: 11, color: '#667085' }}>Открыть: только владелец</span>
+                ) : locked && canReopen ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button> : null}
               </div>
             </div>
           )

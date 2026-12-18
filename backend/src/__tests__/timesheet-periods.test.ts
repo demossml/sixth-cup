@@ -94,4 +94,32 @@ describe('timesheet periods lifecycle and permissions', () => {
     expect(history.body.postings.some((x: any) => x.status === 'reversed')).toBe(true)
     expect(history.body.audit.some((x: any) => x.action === 'period.reopen_posted')).toBe(true)
   })
+  it('reopen month cascades to halves and accepts ОТКРЫТЬ confirmation', async () => {
+    const staff = db.prepare(`SELECT id FROM staff_members WHERE evotor_employee_uuid='emp-period-1'`).get() as { id: number }
+    const month = '2027-08'
+    expect((await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staff.id, day: `${month}-01`, status: 'work', start: '09:00', end: '18:00' }] })).status).toBe(200)
+    const close = async (kind: 'half_1' | 'half_2' | 'month') => {
+      const pre = await call('GET', `/timesheet/periods/preflight?storeUuid=${STORE}&month=${month}&kind=${kind}`)
+      return call('POST', '/timesheet/periods/close', { storeUuid: STORE, month, kind, acceptWarnings: pre.body.warnings.map((w: any) => w.key) })
+    }
+    expect((await close('half_1')).status).toBe(200)
+    expect((await close('half_2')).status).toBe(200)
+    const roll = await call('POST', '/timesheet/periods/close-month', { storeUuid: STORE, month })
+    expect(roll.status).toBe(200)
+    const monthId = roll.body.period.id as number
+    expect((await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staff.id, day: `${month}-10`, status: 'work', start: '09:00', end: '18:00' }] })).status).toBe(423)
+    const bad = await call('POST', `/timesheet/periods/${monthId}/reopen`, { reason: 'Исправление после проверки табеля', confirmation: 'НЕВЕРНО' })
+    expect(bad.status).toBe(400)
+    const reopened = await call('POST', `/timesheet/periods/${monthId}/reopen`, { reason: 'Исправление после проверки табеля', confirmation: 'ОТКРЫТЬ' })
+    expect(reopened.status).toBe(200)
+    expect(reopened.body.period.status).toBe('reopened')
+    const listed = await call('GET', `/timesheet/periods?storeUuid=${STORE}&year=2027`)
+    for (const key of [`${month}-1`, `${month}-2`, month]) {
+      expect(listed.body.periods.find((p: any) => p.periodKey === key)?.status).toBe('reopened')
+    }
+    expect((await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staff.id, day: `${month}-10`, status: 'work', start: '09:00', end: '18:00' }] })).status).toBe(200)
+    const history = await call('GET', `/timesheet/audit?storeUuid=${STORE}&limit=100`)
+    expect(history.body.audit.some((a: any) => a.action === 'period.reopen_cascade')).toBe(true)
+  })
+
 })

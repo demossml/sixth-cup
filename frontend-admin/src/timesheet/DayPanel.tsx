@@ -6,13 +6,15 @@ import { hoursText, planMinutesOf } from './dayEntries'
 import { resolveDayEntries, type DayEntry } from './dayEntries'
 
 export default function DayPanel({
-  open, day, ts, locked, canDelete = true, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
+  open, day, ts, locked, lockedReason, onOpenPeriod, canDelete = true, busy, onClose, onSelectShift, onAddShift, onDayOverride, onClearDay,
   onApproveReplacement, onOtherLogin, onAddManualFact, onRevertOverride,
 }: {
   open: boolean
   day: string
   ts: TSResp | null
   locked: boolean
+  lockedReason?: string | null
+  onOpenPeriod?: () => void
   canDelete?: boolean
   busy?: string
   onClose: () => void
@@ -95,6 +97,12 @@ export default function DayPanel({
           <div style={{ fontSize: 12, color: '#667085' }}>
             Рабочий день по шаблону: <b>{defaults.start}–{defaults.end}</b> · сотрудники выбираются вручную из Эвотора.
           </div>
+          {locked && lockedReason && (
+            <div className="ts-banner locked" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>{lockedReason}</span>
+              {onOpenPeriod && <Button size="sm" variant="danger" onClick={onOpenPeriod}>Открыть период</Button>}
+            </div>
+          )}
           <div style={{ fontSize: 12, color: '#344054' }}>
             В плане: <b>{dayPlanRows.length} {dayPlanRows.length === 1 ? 'сотрудник' : 'сотрудников'}</b> · <b>{hoursText(dayPlanMinutes)}</b>
           </div>

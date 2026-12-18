@@ -17,7 +17,7 @@ export default function ReopenDialog({
   if (!open || !periodId) return null
   const submit = async () => {
     if (reason.trim().length < 10) { setErr('Причина должна быть не короче 10 символов'); return }
-    if (confirmation.trim().toUpperCase() !== 'ЗАКРЫТЬ') { setErr('Для подтверждения введите слово ЗАКРЫТЬ'); return }
+    if (confirmation.trim().toUpperCase() !== 'ОТКРЫТЬ') { setErr('Для подтверждения введите слово ОТКРЫТЬ'); return }
     if (!ack) { setErr('Подтвердите, что изменение будет зафиксировано в истории'); return }
     setBusy(true); setErr('')
     try {
@@ -39,7 +39,7 @@ export default function ReopenDialog({
         <Field label="Причина (обязательно, минимум 10 символов)">
           <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Например: ошибка корректировки сотрудника, согласовано с бухгалтером" />
         </Field>
-        <Field label="Подтверждение: введите ЗАКРЫТЬ">
+        <Field label="Подтверждение: введите ОТКРЫТЬ">
           <Input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} autoComplete="off" />
         </Field>
         <Field label="Секрет / пароль повторного открытия (если настроен)">

@@ -6,9 +6,9 @@ import ReplaceReasonDialog, { makeReplaceReason, type ReplaceReasonCode, type Re
 import { hoursText, planMinutesOf, type DayEntry } from './dayEntries'
 
 export default function ShiftDrawer({
-  open = true, ts, selected, overrides, locked, busy, onClose, onSavePlan, onDeletePlan, onDeleteActual, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
+  open = true, ts, selected, overrides, locked, lockedReason, onOpenPeriod, busy, onClose, onSavePlan, onDeletePlan, onDeleteActual, onQuickReplace, onSaveOverride, onRevertOverride, replacementEntry, onApproveReplacement, onOtherLogin,
 }: {
-  open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; busy: string;
+  open?: boolean; ts: TSResp | null; selected: { staffId: number; day: string } | null; overrides: Override[]; locked: boolean; lockedReason?: string | null; onOpenPeriod?: () => void; busy: string;
   onClose: () => void;
   onSavePlan: (plan: { status: string; start: string | null; end: string | null; label: string | null }) => Promise<void>;
   onDeletePlan?: () => Promise<void> | void;
@@ -30,7 +30,7 @@ export default function ShiftDrawer({
   const planMinutes = planMinutesOf(plan)
   const rawMinutes = rawRows.reduce((sum, a) => sum + (a.minutes || 0), 0)
   const effMinutes = effRows.reduce((sum, a) => sum + (a.minutes || 0), 0)
-  const factSourceLabel = effRows.some((a) => a.sourceKind === 'plan' && a.overrideId == null) ? 'по плану' : effRows.some((a) => a.overrideId != null) ? 'изменено вручную' : effRows.some((a) => a.sourceKind === 'manual_fact') ? 'ручной факт' : effRows.length ? 'факт' : 'нет факта'
+  const factSourceLabel = effRows.some((a) => a.sourceKind === 'manual_fact' && a.overrideId != null) ? 'ручной факт' : effRows.some((a) => a.sourceKind === 'plan' && a.overrideId == null) ? 'по плану' : effRows.some((a) => a.overrideId != null) ? 'изменено вручную' : effRows.some((a) => a.sourceKind === 'manual_fact') ? 'ручной факт' : effRows.length ? 'факт' : 'нет факта'
   const [status, setStatus] = useState('work')
   const [start, setStart] = useState('09:00')
   const [end, setEnd] = useState('18:00')
@@ -84,7 +84,7 @@ export default function ShiftDrawer({
   const activePlanOverride = emp ? dayOverrides.find((o) => o.source_kind === 'plan' && o.effective_employee_uuid === employeeIdentity(emp)) : undefined
   const savePlanHours = () => {
     if (!selected || !durationValid) return
-    void onSaveOverride({ effectiveStaffId: selected.staffId, minutesOverride: totalOv, sourceKind: 'plan', sourceRef: null, reason: 'Изменение часов в табеле', reasonCode: 'other', reasonDetail: 'Длительность изменена вручную' })
+    void onSaveOverride({ effectiveStaffId: selected.staffId, minutesOverride: totalOv, sourceKind: 'manual_fact', sourceRef: null, reason: 'Фактическое время в табеле', reasonCode: 'other', reasonDetail: 'Фактическое время в табеле' })
   }
 
   return (
@@ -94,6 +94,12 @@ export default function ShiftDrawer({
           <div style={{ fontSize: 12, color: 'var(--c-ink-2, #667085)' }}>
             {emp.position || emp.role} · сотрудник из Эвотора
           </div>
+          {locked && lockedReason && (
+            <div className="ts-banner locked" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>{lockedReason}</span>
+              {onOpenPeriod && <Button size="sm" variant="danger" onClick={onOpenPeriod}>Открыть период</Button>}
+            </div>
+          )}
           <div style={{ background: '#f7f8fa', border: '1px solid #e3e5ea', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: 11, color: '#667085' }}>Фактически работал</div>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{effNames || 'нет факта'}</div>

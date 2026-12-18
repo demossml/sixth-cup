@@ -100,6 +100,7 @@ export default function Timesheet() {
   const canClose = me ? (me.canClose ?? (me.role === 'owner' || me.role === 'manager')) : true
   const canPost = me ? (me.canPost ?? (me.role === 'owner' || me.role === 'manager')) : true
   const canReopen = me ? (me.canReopen ?? (me.role === 'owner' || me.role === 'manager')) : true
+  const canReopenPosted = me ? (me.canReopenPosted ?? me.role === 'owner') : true
   const period = ts.data?.period
   const locked = Boolean(period?.locked) || Boolean(ts.data?.fromSnapshot)
   const periods = ts.data?.periods
@@ -113,6 +114,24 @@ export default function Timesheet() {
     }
     return [...out]
   }, [periods])
+  const lockedPeriods = useMemo(() => {
+    const list = Object.values(periods ?? {}).filter((p): p is PeriodLite => Boolean(p && p.locked))
+    if (locked && period && !list.some((p) => p.id === period.id)) list.push(period as unknown as PeriodLite)
+    const order: Record<string, number> = { month: 0, half_1: 1, half_2: 2 }
+    return list.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9))
+  }, [periods, locked, period])
+  const periodLabel = (p: PeriodLite) => p.kind === 'half_1' ? '1–15' : p.kind === 'half_2' ? '16–конец' : 'итог месяца'
+  const lockedPeriodForDay = (day: string | null | undefined): PeriodLite | null => {
+    if (!day) return null
+    const list = lockedPeriods.filter((p) => day >= p.start && day <= p.end)
+    return list.find((p) => p.kind === 'month') ?? list[0] ?? null
+  }
+  const openReopen = (p: PeriodLite) => { setReopenSel({ id: p.id, key: p.key, posted: p.status === 'posted' }); setReopenOpen(true) }
+  const lockedReasonForDay = (day: string | null | undefined): string | null => {
+    const p = lockedPeriodForDay(day)
+    if (!p) return null
+    return `День входит в ${p.status === 'posted' ? 'проведённый' : 'закрытый'} период ${periodLabel(p)}. Откройте период для изменения.`
+  }
   const selectedLocked = Boolean(selected && (locked || !canWrite || lockedDays.includes(selected.day)))
   const storeName = storeList.find((s) => s.uuid === storeUuid)?.name ?? ts.data?.storeName ?? ''
   const planMap = useMemo(() => new Map((ts.data?.planned ?? []).map((p) => [`${p.staffId}|${p.day}`, p])), [ts.data])
@@ -319,7 +338,10 @@ export default function Timesheet() {
       })
       push('Фактический работник скорректирован')
       reloadAll()
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Ошибка'
+      push(msg.includes('period_locked') ? 'Период закрыт. Откройте период для исправления.' : msg, 'bad')
+    } finally { setBusy('') }
   }
   const revertOverride = async (id: number) => {
     setBusy(`rev-${id}`)
@@ -446,7 +468,11 @@ export default function Timesheet() {
       push('Ручной факт добавлен')
       reloadAll(true)
       return true
-    } catch (e) { push(e instanceof Error ? e.message : 'Ошибка добавления факта', 'bad'); return false } finally { setBusy('') }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Ошибка добавления факта'
+      push(msg.includes('period_locked') ? 'Период закрыт. Откройте период для исправления.' : msg, 'bad')
+      return false
+    } finally { setBusy('') }
   }
   const pStatusLabel = (st: string) => st === 'posted' ? 'Проведён' : st === 'closed' ? 'Закрыт' : st === 'reopened' ? 'Открыт' : 'Черновик'
   const pTone = (st: string) => st === 'posted' ? 'ok' as const : st === 'closed' ? 'warn' as const : 'brand' as const
@@ -539,9 +565,16 @@ export default function Timesheet() {
             <div className="grow" />
             {period && <span style={{ fontSize: 11, color: '#667085' }}>ревизия {period.revision}</span>}
           </div>
-          {locked && (
-            <div className={`ts-banner ${isMonthPosted ? 'posted' : 'locked'}`}>
-              <b>Период {isMonthPosted ? 'проведён' : 'закрыт'}</b> · правки заблокированы. Для изменения откройте период через «Периоды / Закрыть…» с указанием причины.
+          {lockedPeriods.length > 0 && (
+            <div className={`ts-banner ${isMonthPosted ? 'posted' : 'locked'}`} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span><b>Закрытые периоды:</b> {lockedPeriods.map((p) => `${periodLabel(p)} (${pStatusLabel(p.status)})`).join(', ')} · правки заблокированы.</span>
+              {lockedPeriods.map((p) => {
+                const posted = p.status === 'posted'
+                const can = posted ? canReopenPosted : canReopen
+                return can
+                  ? <Button key={p.key} size="sm" variant="danger" onClick={() => openReopen(p)}>Открыть {periodLabel(p)}</Button>
+                  : <span key={p.key} title="Проведённый период может открыть только владелец" style={{ fontSize: 11 }}>Открыть {periodLabel(p)}: только владелец</span>
+              })}
             </div>
           )}
 
@@ -596,6 +629,8 @@ export default function Timesheet() {
 
       <ShiftDrawer
         open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
+        lockedReason={selectedLocked ? (lockedReasonForDay(selected?.day) ?? (locked ? 'Период закрыт — правки заблокированы.' : !canWrite ? 'Нет прав на изменение табеля.' : null)) : null}
+        onOpenPeriod={selectedLocked && selected ? () => { const p = lockedPeriodForDay(selected.day); if (p) { setDrawerOpen(false); openReopen(p) } } : undefined}
         onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan}
         onQuickReplace={(id, minutes, payload) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail })}
         onSaveOverride={saveOverride} onRevertOverride={revertOverride}
@@ -607,6 +642,8 @@ export default function Timesheet() {
       {storeUuid && ts.data && (
         <DayPanel
           open={dayPanelDay != null} day={dayPanelDay || ''} ts={ts.data} locked={locked || !canWrite || Boolean(dayPanelDay && lockedDays.includes(dayPanelDay))} canDelete={canWrite} busy={busy}
+          lockedReason={dayPanelDay && (locked || lockedDays.includes(dayPanelDay)) ? (lockedReasonForDay(dayPanelDay) ?? 'Период закрыт — правки заблокированы.') : (!canWrite ? 'Нет прав на изменение табеля.' : null)}
+          onOpenPeriod={dayPanelDay ? () => { const p = lockedPeriodForDay(dayPanelDay); if (p) { setDayPanelDay(null); openReopen(p) } } : undefined}
           onClose={() => setDayPanelDay(null)}
           onSelectShift={(staffId, day) => { setDayPanelDay(null); setSelected({ staffId, day }); setDrawerOpen(true) }}
           onAddShift={addShift}
@@ -622,7 +659,7 @@ export default function Timesheet() {
       <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(true); push('История из Эвотора загружена') }} />
       {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll(true) }} />}
       <PeriodPanel
-        open={periodOpen} periods={periods} canWrite={canWrite} canPost={canPost} canReopen={canReopen}
+        open={periodOpen} periods={periods} canWrite={canWrite} canPost={canPost} canReopen={canReopen} canReopenPosted={canReopenPosted}
         onClose={() => setPeriodOpen(false)}
         onClosePeriod={(kind) => { setCloseKind(kind); setCloseOpen(true) }}
         onCloseMonthUnchanged={() => void closeMonthUnchanged()}
