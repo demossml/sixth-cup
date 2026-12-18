@@ -16,6 +16,7 @@ import { initTelegramWebApp, initVkMiniApp, parseDeepLink } from './lib/deepLink
 import { setStored } from './lib/storage'
 import { track } from './lib/analytics'
 import { initPwaUpdate } from './lib/pwaUpdate'
+import { loadExperiments } from './lib/experiments'
 
 installClientLog()
 track('pwa_open')
@@ -44,3 +45,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 // Регистрация и проверка обновлений после первой отрисовки: не блокируем старт приложения.
 if (!import.meta.env.DEV) window.setTimeout(() => initPwaUpdate(), 0)
+window.setTimeout(() => { void loadExperiments() }, 0)

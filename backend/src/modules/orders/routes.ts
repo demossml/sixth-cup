@@ -32,6 +32,7 @@ import { walletStatus, googleWalletSaveUrl } from '../payments/wallet'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
 import { loyaltyProgress } from '../payments/loyaltyLevels'
+import { experimentsForUser } from '../admin/experiments'
 import { joinDrop, listDrops } from '../payments/drops'
 import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
 import { bad } from '../../lib/errors'
@@ -360,6 +361,7 @@ orderGuestRoutes.get('/wallet/google', (c) => {
   }
 })
 
+orderGuestRoutes.get('/experiments', (c) => c.json({ ok: true, experiments: experimentsForUser(c.get('userId')) }))
 orderGuestRoutes.get('/cart', (c) => {
   const row = dbOf(c).prepare('SELECT store_id AS storeId, lines_json AS linesJson, updated_at AS updatedAt FROM customer_carts WHERE user_id=?').get(c.get('userId')) as { storeId: number | null; linesJson: string; updatedAt: number } | undefined
   if (!row) return c.json({ ok: true, cart: null })
