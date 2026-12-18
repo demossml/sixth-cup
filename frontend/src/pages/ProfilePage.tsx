@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import QRCode from 'qrcode'
 import { useNavigate } from 'react-router-dom'
 import Qr from '../components/Qr'
 import { api, setJwt, unwrap } from '../api'
