@@ -28,6 +28,7 @@ import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments
 import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
 import { buildCardProof } from '../loyalty/proof'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
+import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -334,6 +335,17 @@ orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId:
   return c.json({ ok: true, session: s })
 })
 
+orderGuestRoutes.get('/offers', (c) => {
+  const res = listOffersForUser(dbOf(c) as unknown as Parameters<typeof listOffersForUser>[0], c.get('userId'))
+  return c.json({ ok: true, ...res })
+})
+orderGuestRoutes.post('/offers/:id/claim', (c) => {
+  const r = claimOffer(dbOf(c) as unknown as Parameters<typeof claimOffer>[0], c.get('userId'), Number(c.req.param('id')))
+  if (!r) return c.json({ ok: false, error: 'not_found' }, 404)
+  if (!r.ok) return c.json(r, 409)
+  return c.json(r, 201)
+})
+
 orderGuestRoutes.get('/subscriptions/offers', (c) => {
   return c.json({ ok: true, plans: listSubscriptionPlans(dbOf(c) as unknown as Parameters<typeof listSubscriptionPlans>[0]) })
 })
@@ -468,6 +480,13 @@ export const orderDeviceRoutes = new Hono<DeviceEnv>()
 
 // P0-01: credential проверяет deviceStoreAuth (device token либо валидный прокси-токен).
 orderDeviceRoutes.use('/orders/*', deviceStoreAuth)
+orderDeviceRoutes.use('/offers/*', deviceStoreAuth)
+orderDeviceRoutes.post('/offers/redeem', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { claimCode?: string; orderId?: string | null }
+  const r = redeemOffer(dbOf(c) as unknown as Parameters<typeof redeemOffer>[0], String(body.claimCode || ''), c.get('storeId'), body.orderId ?? null)
+  if (!r.ok) return c.json({ ok: false, error: r.error, message: r.error === 'already_used' ? 'Оффер уже использован' : 'Оффер недоступен' }, 409)
+  return c.json({ ok: true, redemption: r })
+})
 orderDeviceRoutes.use('/subscriptions/*', deviceStoreAuth)
 orderDeviceRoutes.post('/subscriptions/confirm', async (c) => {
   const body = await c.req.json().catch(() => ({})) as { paymentRef?: string; qrPayload?: string }

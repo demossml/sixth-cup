@@ -214,6 +214,18 @@ export async function createOrder(
 
 
 
+
+export type PersonalOffer = { id: number; code: string; title: string; description?: string | null; discountType: string; value: number; minAmountRub: number; maxPerUser: number; claimed?: boolean }
+export type RfmInfo = { segment: string; orders: number; totalRub: number; daysSinceLast: number | null }
+export async function listOffers(): Promise<{ offers: PersonalOffer[]; claimed: Array<Record<string, unknown>>; rfm: RfmInfo } | null> {
+  const { res, data } = await jsonFetch('/api/orders/offers')
+  return res.ok && data.ok ? { offers: data.offers as PersonalOffer[], claimed: data.claimed as Array<Record<string, unknown>>, rfm: data.rfm as RfmInfo } : null
+}
+export async function claimOffer(id: number): Promise<{ claimCode: string; title?: string } | null> {
+  const { res, data } = await jsonFetch(`/api/orders/offers/${id}/claim`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? { claimCode: String(data.claimCode), title: data.title } : null
+}
+
 export type SubscriptionPlan = { id: number; code: string; title: string; priceRub: number; periodDays: number; drinksLimit: number; dailyLimit: number; active: number }
 export type CustomerSubscription = { id: string; planId: number; status: string; paymentRef: string; qrPayload: string; startedAt: number | null; currentPeriodEnd: number | null; autoRenew: boolean; createdAt: number; updatedAt: number }
 export async function listSubscriptionPlans(): Promise<SubscriptionPlan[]> {
