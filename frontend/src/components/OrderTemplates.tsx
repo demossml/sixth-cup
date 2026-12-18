@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { deleteOrderTemplate, listOrderTemplates, saveCart, type OrderTemplate } from '../lib/preorderApi'
+import { deleteOrderTemplate, listOrderTemplates, revalidateOrderTemplate, saveCart, type OrderTemplate } from '../lib/preorderApi'
 
 export default function OrderTemplates() {
   const nav = useNavigate()
@@ -12,8 +12,10 @@ export default function OrderTemplates() {
     return () => { alive = false }
   }, [])
   if (!items.length) return null
-  const orderAgain = (tpl: OrderTemplate) => {
+  const orderAgain = async (tpl: OrderTemplate) => {
     if (!tpl.cart?.length) { setNote('В шаблоне нет позиций'); return }
+    const check = await revalidateOrderTemplate(tpl.id)
+    if (!check.ok) { setNote(check.message || 'Заказ изменился — проверьте состав и цены'); return }
     saveCart(tpl.cart)
     nav('/cart')
   }
@@ -29,7 +31,7 @@ export default function OrderTemplates() {
               <div className="text-xs text-ink-secondary">{tpl.cart?.length ?? 0} поз.</div>
             </div>
             <div className="flex shrink-0 gap-2">
-              <button type="button" onClick={() => orderAgain(tpl)} className="text-[13px] font-semibold text-brand underline">В корзину</button>
+              <button type="button" onClick={() => void orderAgain(tpl)} className="text-[13px] font-semibold text-brand underline">В корзину</button>
               <button type="button" onClick={() => void deleteOrderTemplate(tpl.id).then((ok) => { if (ok) setItems((prev) => prev.filter((x) => x.id !== tpl.id)) })} className="text-[13px] text-ink-secondary underline">Удалить</button>
             </div>
           </div>
