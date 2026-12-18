@@ -3,7 +3,7 @@ export type DeepLinkTarget = { path?: string; inviteCode?: string; storeId?: num
 /** Parse Telegram/VK start params and ordinary query/hash deep links without side effects. */
 export function parseDeepLink(input: { search?: string; startParam?: string | null }): DeepLinkTarget {
   const params = new URLSearchParams(input.search || '')
-  const rawStart = (input.startParam || params.get('startapp') || params.get('start_param') || params.get('tgWebAppStartParam') || '').trim()
+  const rawStart = (input.startParam || params.get('startapp') || params.get('start_param') || params.get('tgWebAppStartParam') || params.get('start') || '').trim()
   const out: DeepLinkTarget = { startParam: rawStart || undefined }
   const invite = (params.get('invite') || params.get('ref') || '').trim()
   if (invite) out.inviteCode = invite
