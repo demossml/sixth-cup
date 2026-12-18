@@ -12,6 +12,8 @@ import './lib/installStore'
 import { installClientLog } from './lib/clientLog'
 import { getJwt } from './api'
 import { captureInvite, setInviteNotice } from './lib/invite'
+import { initTelegramWebApp, initVkMiniApp, parseDeepLink } from './lib/deepLinks'
+import { setStored } from './lib/storage'
 import { track } from './lib/analytics'
 import { initPwaUpdate } from './lib/pwaUpdate'
 

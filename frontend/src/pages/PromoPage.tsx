@@ -6,6 +6,7 @@ import { isVisibleAt, minutesOf, weekdayIndex, windowLabel } from '../lib/dealWi
 import { promoText } from '../lib/promoText'
 import { daysLabel } from '../lib/promoStatus'
 import { ChevronLeft, ChevronRight, QrCode } from '../lib/icons'
+import { shareOrCopy, shareUrl } from '../lib/deepLinks'
 
 /**
  * Экран акции (CON-5). Заменяет модалку: у лидеров оффер всегда живёт на
@@ -20,6 +21,7 @@ export default function PromoPage() {
   const nav = useNavigate()
   const { dir, me, best } = useApp()
   const [qrOpen, setQrOpen] = useState(false)
+  const [shareNote, setShareNote] = useState('')
   // Пропорция баннера берётся из файла (см. PromoBanner на главной).
   const [mediaRatio, setMediaRatio] = useState<string>('4 / 5')
   const nowMs = Date.now()
@@ -159,6 +161,17 @@ export default function PromoPage() {
               ) : null}
             </div>
 
+            <button
+              type="button"
+              onClick={async () => {
+                const r = await shareOrCopy({ title: title || '6.7 Coffee', text: subtitle || body || '', url: shareUrl(`/promo/${id}`) })
+                setShareNote(r === 'copied' ? 'Ссылка скопирована' : r === 'shared' ? 'Отправлено' : '')
+              }}
+              className="mt-3 w-full min-h-12 rounded-xl border border-line bg-white text-ink font-semibold text-[14px]"
+            >
+              Поделиться акцией
+            </button>
+            {shareNote ? <p className="mt-1 text-center text-[12px] text-ink-secondary">{shareNote}</p> : null}
             {proof ? (
               <button
                 type="button"
