@@ -31,6 +31,7 @@ import { buildCardProof } from '../loyalty/proof'
 import { walletStatus, googleWalletSaveUrl } from '../payments/wallet'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
+import { joinDrop, listDrops } from '../payments/drops'
 import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
@@ -355,6 +356,16 @@ orderGuestRoutes.get('/wallet/google', (c) => {
   } catch (e) {
     const err = e as { code?: string; message?: string }
     return c.json({ ok: false, error: err.code || 'wallet_error', message: err.message }, err.code === 'wallet_not_configured' ? 503 : 500)
+  }
+})
+
+orderGuestRoutes.get('/drops', (c) => c.json({ ok: true, drops: listDrops(dbOf(c) as unknown as Parameters<typeof listDrops>[0], c.get('userId')) }))
+orderGuestRoutes.post('/drops/:id/waitlist', (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return c.json({ ok: false, error: 'invalid_id' }, 400)
+  try { return c.json(joinDrop(dbOf(c) as unknown as Parameters<typeof joinDrop>[0], id, c.get('userId'))) } catch (e) {
+    const err = e as { code?: string; message?: string }
+    return c.json({ ok: false, error: err.code || 'error', message: err.message || 'error' }, err.code === 'drop_not_found' ? 404 : 409)
   }
 })
 

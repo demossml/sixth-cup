@@ -18,6 +18,7 @@ import OffersCard from '../components/OffersCard'
 import GiftCardCard from '../components/GiftCardCard'
 import WalletCard from '../components/WalletCard'
 import AssistantCard from '../components/AssistantCard'
+import DropsCard from '../components/DropsCard'
 import { getStored, setStored, removeStored } from '../lib/storage'
 
 const ScanModal = lazy(() => import('../components/ScanModal'))
@@ -118,7 +119,8 @@ export default function ProfilePage() {
       <div className="px-4 pt-4 space-y-3">
         {note && <p className={`text-sm ${note.ok ? 'text-ok' : 'text-bad'}`}>{note.text}</p>}
 
-        <AssistantCard />
+        <DropsCard />
+ <AssistantCard />
  <WalletCard />
  <GiftCardCard />
         <OffersCard />

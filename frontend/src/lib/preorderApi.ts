@@ -288,6 +288,16 @@ export async function getGoogleWalletUrl(): Promise<string | null> {
   return res.ok && data.ok ? String(data.saveUrl) : null
 }
 
+export type LimitedDrop = { id: number; title: string; description?: string | null; productId?: number | null; startsAt: number; endsAt: number; totalLimit?: number | null; waitlisted: number; joined: boolean }
+export async function listDrops(): Promise<LimitedDrop[]> {
+  const { res, data } = await jsonFetch('/api/orders/drops')
+  return res.ok && data.ok && Array.isArray(data.drops) ? (data.drops as LimitedDrop[]) : []
+}
+export async function joinDrop(id: number): Promise<{ ok: boolean; waitlisted?: number }> {
+  const { res, data } = await jsonFetch(`/api/orders/drops/${id}/waitlist`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? { ok: true, waitlisted: Number(data.waitlisted ?? 0) } : { ok: false }
+}
+
 export type AssistantReply = { reply: string; suggestions?: string[]; products?: Array<{ id: number; name: string; price: number }>; template?: OrderTemplate; order?: OrderOut | null }
 export async function askAssistant(message: string): Promise<AssistantReply | null> {
   const { res, data } = await jsonFetch('/api/orders/assistant', { method: 'POST', body: JSON.stringify({ message }) })
