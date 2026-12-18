@@ -31,6 +31,7 @@ import { buildCardProof } from '../loyalty/proof'
 import { walletStatus, googleWalletSaveUrl } from '../payments/wallet'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
+import { loyaltyProgress } from '../payments/loyaltyLevels'
 import { joinDrop, listDrops } from '../payments/drops'
 import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
 import { bad } from '../../lib/errors'
@@ -358,6 +359,8 @@ orderGuestRoutes.get('/wallet/google', (c) => {
     return c.json({ ok: false, error: err.code || 'wallet_error', message: err.message }, err.code === 'wallet_not_configured' ? 503 : 500)
   }
 })
+
+orderGuestRoutes.get('/loyalty/progress', (c) => c.json({ ok: true, ...loyaltyProgress(dbOf(c) as unknown as Parameters<typeof loyaltyProgress>[0], c.get('userId')) }))
 
 orderGuestRoutes.get('/drops', (c) => c.json({ ok: true, drops: listDrops(dbOf(c) as unknown as Parameters<typeof listDrops>[0], c.get('userId')) }))
 orderGuestRoutes.post('/drops/:id/waitlist', (c) => {

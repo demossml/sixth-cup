@@ -288,6 +288,12 @@ export async function getGoogleWalletUrl(): Promise<string | null> {
   return res.ok && data.ok ? String(data.saveUrl) : null
 }
 
+export type LoyaltyProgress = { cups: number; freeUsed: number; current: { code: string; title: string; minCups: number; perks?: string | null } | null; next: { code: string; title: string; minCups: number; perks?: string | null } | null; cupsToNext: number; progress: number; levels: Array<{ code: string; title: string; minCups: number; perks?: string | null }> }
+export async function getLoyaltyProgress(): Promise<LoyaltyProgress | null> {
+  const { res, data } = await jsonFetch('/api/orders/loyalty/progress')
+  return res.ok && data.ok ? (data as unknown as LoyaltyProgress) : null
+}
+
 export type LimitedDrop = { id: number; title: string; description?: string | null; productId?: number | null; startsAt: number; endsAt: number; totalLimit?: number | null; waitlisted: number; joined: boolean }
 export async function listDrops(): Promise<LimitedDrop[]> {
   const { res, data } = await jsonFetch('/api/orders/drops')
