@@ -15,6 +15,7 @@ import { clientIp } from '../../lib/clientIp'
 import { allowRequest } from '../../lib/rateLimit'
 import { applyPaymentResult, ensurePaymentTables } from './service'
 import { fetchYkPayment, yookassaConfigured } from './yookassa'
+import { markQrPaymentPaidByProvider } from './qrPayments'
 
 export const paymentRoutes = new Hono()
 
@@ -84,6 +85,14 @@ paymentRoutes.post('/yookassa/webhook', async (c) => {
     return c.json({ ok: false, error: 'verify_failed' }, 502)
   }
 
+  const qrSessionId = payment.metadata?.qrSessionId
+  if (qrSessionId) {
+    if (payment.status === 'succeeded' && payment.paid) {
+      const qr = markQrPaymentPaidByProvider(db as never, payment.id)
+      return c.json({ ok: true, outcome: qr.ok ? 'qr_paid' : 'qr_not_found' })
+    }
+    return c.json({ ok: true, ignored: 'qr_not_paid' })
+  }
   const result = applyPaymentResult(db as never, payment)
   return c.json({ ok: true, outcome: result.outcome, orderId: result.orderId, reason: result.reason })
 })

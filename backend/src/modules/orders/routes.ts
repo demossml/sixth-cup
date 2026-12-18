@@ -25,8 +25,8 @@ import {
 } from './service'
 import { allowRequest } from '../../lib/rateLimit'
 import { ensurePaymentTables, returnUrlFor, startOnlinePayment, syncPendingPayment } from '../payments/service'
-import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
-import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
+import { createYkPayment, createYkQrPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
+import { attachQrProvider, cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
 import { buildCardProof } from '../loyalty/proof'
 import { walletStatus, googleWalletSaveUrl } from '../payments/wallet'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
@@ -269,6 +269,7 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
     let benefitJson: string | null = null
     let quoteTotal: number | null = null
     let reservationId: string | null = null
+    let autoBenefit: { kind: 'offer' | 'pass'; title: string; amountRub: number; ref: string } | null = null
     if (withBenefit.quoteToken) {
       const quote = readQuote(withBenefit.quoteToken)
       if (!quote || quote.uid !== userId) {
@@ -289,7 +290,10 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         fresh.total !== quote.total ||
         fresh.discount !== quote.discount ||
         (fresh.benefit?.kind ?? null) !== (quote.benefit?.kind ?? null) ||
-        (fresh.benefit?.voucherId ?? null) !== (quote.benefit?.voucherId ?? null)
+        (fresh.benefit?.voucherId ?? null) !== (quote.benefit?.voucherId ?? null) ||
+        (fresh.autoBenefit?.kind ?? null) !== (quote.autoBenefit?.kind ?? null) ||
+        (fresh.autoBenefit?.ref ?? null) !== (quote.autoBenefit?.ref ?? null) ||
+        (fresh.autoBenefit?.amountRub ?? 0) !== (quote.autoBenefit?.amountRub ?? 0)
       ) {
         return c.json({ ok: false, error: 'quote_stale', message: 'Состав, цены или бонус изменились — обновите корзину' }, 409)
       }
@@ -298,6 +302,10 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         quoteTotal = quote.total
         reservationId = reserveForOrder(dbOf(c), { userId, storeId: Number(body.storeId), benefit: quote.benefit, total: quote.total })
         pendingReservationId = reservationId
+      } else if (quote.autoBenefit) {
+        autoBenefit = quote.autoBenefit
+        benefitJson = JSON.stringify(quote.autoBenefit)
+        quoteTotal = quote.total
       }
     }
     // Idempotency-Key уже прочитан выше: повторная отправка не создаст второй заказ.
@@ -313,6 +321,15 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         .run(benefitJson, reservationId, quoteTotal, Math.floor(Date.now() / 1000), order.id)
     }
     pendingReservationId = null
+    if (autoBenefit) {
+      const applied = autoBenefit.kind === 'offer'
+        ? redeemOffer(dbOf(c) as unknown as Parameters<typeof redeemOffer>[0], autoBenefit.ref, Number(body.storeId), order.id)
+        : redeemSubscription(dbOf(c) as unknown as Parameters<typeof redeemSubscription>[0], autoBenefit.ref, Number(body.storeId), order.id)
+      if (!applied.ok) {
+        cancelDraft(dbOf(c), order.id)
+        throw new BenefitError('benefit_not_available', 'Бонус уже недоступен — обновите корзину')
+      }
+    }
     const fresh = getOrder(dbOf(c), order.id)!
     return c.json({ ok: true, order: fresh, qrPayload })
   } catch (e) {
@@ -323,10 +340,18 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
   }
 })
 
-orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId: storeIdSchema, amountRub: z.number().int().positive().max(100000) })), (c) => {
+orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId: storeIdSchema, amountRub: z.number().int().positive().max(100000) })), async (c) => {
   const p = c.req.valid('json')
   try {
-    const session = createQrPaymentSession(dbOf(c) as unknown as Parameters<typeof createQrPaymentSession>[0], { userId: c.get('userId'), storeId: Number(p.storeId), amountRub: p.amountRub })
+    let session = createQrPaymentSession(dbOf(c) as unknown as Parameters<typeof createQrPaymentSession>[0], { userId: c.get('userId'), storeId: Number(p.storeId), amountRub: p.amountRub })
+    if ((process.env.QR_PAYMENT_PROVIDER ?? '').toLowerCase() === 'yookassa' && yookassaConfigured()) {
+      try {
+        const qr = await createYkQrPayment({ sessionId: session.id, amountRub: p.amountRub, idempotenceKey: session.token, returnUrl: returnUrlFor(session.id) })
+        session = attachQrProvider(dbOf(c) as unknown as Parameters<typeof attachQrProvider>[0], session.token, 'yookassa', qr.paymentId, qr.confirmationData)!
+      } catch (e) {
+        return c.json({ ok: false, error: 'qr_provider_error', message: (e as Error).message || 'Провайдер QR недоступен' }, 502)
+      }
+    }
     return c.json({ ok: true, session }, 201)
   } catch (e) { return c.json({ ok: false, error: (e as Error).message || 'error', message: 'Не удалось создать QR-сессию' }, 400) }
 })

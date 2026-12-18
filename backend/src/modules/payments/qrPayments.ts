@@ -11,6 +11,12 @@ export function ensureQrPaymentTable(db: Db) {
     store_id INTEGER NOT NULL, amount_rub INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, paid_at INTEGER, updated_at INTEGER NOT NULL
   )`)
+  try {
+    const cols = (db.prepare('PRAGMA table_info(qr_payment_sessions)').all() as { name: string }[]).map((c) => c.name)
+    if (!cols.includes('provider')) db.exec("ALTER TABLE qr_payment_sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'cashier'")
+    if (!cols.includes('provider_payment_id')) db.exec('ALTER TABLE qr_payment_sessions ADD COLUMN provider_payment_id TEXT')
+    if (!cols.includes('provider_payload')) db.exec('ALTER TABLE qr_payment_sessions ADD COLUMN provider_payload TEXT')
+  } catch { /* old db */ }
 }
 
 export function createQrPaymentSession(db: Db, input: { userId: number; storeId: number; amountRub: number }) {
@@ -37,7 +43,8 @@ export function getQrPaymentSession(db: Db, token: string) {
   return {
     id: String(row.id), token: String(row.token), userId: Number(row.user_id), cardId: (row.card_id as string | null) ?? null,
     storeId: Number(row.store_id), amountRub: Number(row.amount_rub), status,
-    qrPayload: `scpay:${String(row.token)}`, createdAt: Number(row.created_at), expiresAt: Number(row.expires_at),
+    qrPayload: String(row.provider_payload ?? `scpay:${String(row.token)}`), provider: String(row.provider ?? 'cashier'), providerPaymentId: (row.provider_payment_id as string | null) ?? null,
+    createdAt: Number(row.created_at), expiresAt: Number(row.expires_at),
     paidAt: row.paid_at == null ? null : Number(row.paid_at),
   }
 }
@@ -48,6 +55,20 @@ export function cancelQrPaymentSession(db: Db, token: string, userId: number) {
   if (!s || s.userId !== userId) return null
   if (s.status === 'pending') db.prepare(`UPDATE qr_payment_sessions SET status='cancelled', updated_at=? WHERE token=?`).run(nowSec(), token)
   return getQrPaymentSession(db, token)
+}
+
+
+export function attachQrProvider(db: Db, token: string, provider: string, providerPaymentId: string, payload: string) {
+  ensureQrPaymentTable(db)
+  db.prepare('UPDATE qr_payment_sessions SET provider=?, provider_payment_id=?, provider_payload=?, updated_at=? WHERE token=?').run(provider, providerPaymentId, payload, nowSec(), token)
+  return getQrPaymentSession(db, token)
+}
+
+export function markQrPaymentPaidByProvider(db: Db, providerPaymentId: string) {
+  ensureQrPaymentTable(db)
+  const row = db.prepare('SELECT token, store_id AS storeId, status FROM qr_payment_sessions WHERE provider_payment_id=?').get(providerPaymentId) as { token: string; storeId: number; status: string } | undefined
+  if (!row) return { ok: false as const, error: 'not_found' as const }
+  return markQrPaymentPaid(db, row.token, Number(row.storeId))
 }
 
 export function markQrPaymentPaid(db: Db, token: string, storeId: number) {

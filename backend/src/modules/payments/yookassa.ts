@@ -27,7 +27,7 @@ export type YkPayment = {
   created_at?: string
   paid_at?: string | null
   description?: string | null
-  confirmation?: { type?: string; confirmation_url?: string } | null
+  confirmation?: { type?: string; confirmation_url?: string; confirmation_data?: string } | null
   metadata?: Record<string, string> | null
   cancellation_details?: { party?: string; reason?: string } | null
 }
@@ -130,6 +130,31 @@ export async function createYkPayment(
 }
 
 /** Прочитать платёж: единственный достоверный источник статуса. */
+
+/** Создать QR-платёж (СБП/QR) через ЮKassa. */
+export async function createYkQrPayment(args: {
+  sessionId: string
+  amountRub: number
+  idempotenceKey: string
+  returnUrl: string
+  description?: string
+}): Promise<{ paymentId: string; confirmationData: string; status: string }> {
+  const payment = await request<YkPayment>('/payments', {
+    method: 'POST',
+    idempotenceKey: args.idempotenceKey,
+    body: JSON.stringify({
+      amount: { value: formatAmount(args.amountRub), currency: 'RUB' },
+      capture: true,
+      confirmation: { type: 'qr', return_url: args.returnUrl },
+      description: (args.description ?? `QR-оплата ${args.sessionId}`).slice(0, 128),
+      metadata: { qrSessionId: args.sessionId },
+    }),
+  })
+  const confirmationData = payment.confirmation?.confirmation_data ?? payment.confirmation?.confirmation_url ?? ''
+  if (!confirmationData) throw Object.assign(new Error('no_confirmation_data'), { code: 'no_confirmation_data' })
+  return { paymentId: payment.id, confirmationData, status: payment.status }
+}
+
 export async function fetchYkPayment(paymentId: string): Promise<YkPayment> {
   return request<YkPayment>(`/payments/${encodeURIComponent(paymentId)}`, { method: 'GET' })
 }

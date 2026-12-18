@@ -17,6 +17,8 @@ import { freeEarned } from '../loyalty/rules'
 import { config } from '../../config'
 import { ModifierError, modifierInputs, resolveItemModifiers } from './pricing'
 import { AvailabilityError, assertProductSellableAtStores, assertStoreSellable, storeUuidsOf } from './availability'
+import { ensureOffersTables } from '../payments/offers'
+import { getActiveSubscription } from '../payments/subscriptions'
 
 type Db = {
   prepare: (sql: string) => {
@@ -32,6 +34,7 @@ export type BenefitKind = 'gift' | 'voucher' | 'cashback'
 export type BenefitIn = { kind: BenefitKind; voucherId?: number | null } | null
 
 export type BenefitOut = { kind: BenefitKind; title: string; amountRub: number; voucherId?: number | null }
+export type AutoBenefit = { kind: 'offer' | 'pass'; title: string; amountRub: number; ref: string }
 
 export type QuoteItem = { productId: string; quantity: number; unitPriceEstimate: number; sum: number }
 
@@ -48,6 +51,7 @@ export type QuoteResult = {
   discount: number
   total: number
   benefit: BenefitOut | null
+  autoBenefit: AutoBenefit | null
   available: QuoteAvailable
   /** Подпись расчёта: заказ принимается только с актуальным quote. */
   quoteToken: string
@@ -204,6 +208,7 @@ export type QuotePayload = {
   discount: number
   total: number
   benefit: BenefitOut | null
+  autoBenefit?: AutoBenefit | null
   items: { productId: string; quantity: number; unitPriceEstimate: number }[]
   exp: number
   nonce: string
@@ -237,6 +242,41 @@ export function readQuote(token: string): QuotePayload | null {
 }
 
 /** Расчёт корзины: сумма, скидка по выбранному бонусу и подписанный quote. */
+
+/** Автоматически выбирает лучший доступный бонус: активный claimed-оффер или кофе-пасс. */
+function autoBenefitFor(db: Db, userId: number, items: QuoteItem[], subtotal: number): AutoBenefit | null {
+  const candidates: AutoBenefit[] = []
+  try {
+    ensureOffersTables(db as unknown as Parameters<typeof ensureOffersTables>[0])
+    const t = nowSec()
+    const row = db.prepare(`SELECT co.claim_code AS ref, o.title, o.discount_type AS discountType, o.value, o.min_amount_rub AS minRub
+      FROM customer_offers co JOIN offers o ON o.id=co.offer_id
+      WHERE co.user_id=? AND co.status='claimed' AND o.active=1 AND o.discount_type IN ('percent','fixed')
+        AND (o.starts_at IS NULL OR o.starts_at<=?) AND (o.ends_at IS NULL OR o.ends_at>=?)
+      ORDER BY co.id DESC LIMIT 1`).get(userId, t, t) as { ref: string; title: string; discountType: string; value: number; minRub: number } | undefined
+    if (row && subtotal >= Number(row.minRub ?? 0)) {
+      const raw = row.discountType === 'percent' ? Math.round((subtotal * Number(row.value || 0)) / 100) : Math.round(Number(row.value || 0))
+      const amount = Math.max(0, Math.min(subtotal, raw))
+      if (amount > 0) candidates.push({ kind: 'offer', title: `Оффер: ${row.title}`, amountRub: amount, ref: String(row.ref) })
+    }
+  } catch { /* offers table may not exist on old DB */ }
+  try {
+    const sub = getActiveSubscription(db as unknown as Parameters<typeof getActiveSubscription>[0], userId)
+    if (sub && sub.status === 'active') {
+      const plan = db.prepare('SELECT daily_limit AS dailyLimit, drinks_limit AS drinksLimit FROM subscription_plans WHERE id=?').get(Number(sub.planId)) as { dailyLimit: number; drinksLimit: number } | undefined
+      const day = new Date().toISOString().slice(0, 10)
+      const usedDay = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(sub.id, day) as { n: number }).n)
+      const periodUsed = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(sub.id, Number(sub.startedAt ?? 0)) as { n: number }).n)
+      if (usedDay < Number(plan?.dailyLimit ?? 1) && periodUsed < Number(plan?.drinksLimit ?? 0)) {
+        const unit = items.reduce((m, it) => Math.max(m, Number(it.unitPriceEstimate) || 0), 0)
+        const amount = Math.max(0, Math.min(subtotal, unit))
+        if (amount > 0) candidates.push({ kind: 'pass', title: 'Кофе-пасс: напиток включён', amountRub: amount, ref: String(sub.paymentRef) })
+      }
+    }
+  } catch { /* subscriptions table may not exist */ }
+  return candidates.sort((a, b) => b.amountRub - a.amountRub)[0] ?? null
+}
+
 export function quoteOrder(
   db: Db,
   opts: {
@@ -259,7 +299,10 @@ export function quoteOrder(
   const items = priceItems(db, opts.items, opts.storeId, opts.strict === true)
   const subtotal = items.reduce((s, it) => s + it.sum, 0)
   const available = benefitAvailable(db, opts.userId)
-  const { discount, benefit } = applyBenefit(db, opts.userId, items, opts.benefit, subtotal, available)
+  const selected = applyBenefit(db, opts.userId, items, opts.benefit, subtotal, available)
+  const autoBenefit = !opts.benefit ? autoBenefitFor(db, opts.userId, items, subtotal) : null
+  const discount = Math.min(subtotal, selected.discount + (autoBenefit?.amountRub ?? 0))
+  const benefit = selected.benefit
   const total = Math.max(0, subtotal - discount)
   const ttl = Math.max(60, Math.min(1800, opts.ttlSec ?? 600))
   const exp = nowSec() + ttl
@@ -272,6 +315,7 @@ export function quoteOrder(
     discount,
     total,
     benefit,
+    autoBenefit,
     items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitPriceEstimate: i.unitPriceEstimate })),
     exp,
     nonce: randomBytes(6).toString('base64url'),
@@ -283,6 +327,7 @@ export function quoteOrder(
     discount,
     total,
     benefit,
+    autoBenefit,
     available,
     quoteToken,
     expiresAt: new Date(exp * 1000).toISOString(),
