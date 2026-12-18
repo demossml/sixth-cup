@@ -23,7 +23,7 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
   })
 
   it('создаёт проверенный backup при pending миграции на существующей БД', () => {
-    db.prepare('DELETE FROM schema_migrations WHERE id=?').run('160_experiments')
+    db.prepare('DELETE FROM schema_migrations WHERE id=?').run('161_purchase_invoice_date')
     runMigrations(db)
     const backups = readdirSync(join(dir, 'backups')).filter((f) => f.startsWith('pre-migrate-'))
     expect(backups.length).toBeGreaterThan(0)

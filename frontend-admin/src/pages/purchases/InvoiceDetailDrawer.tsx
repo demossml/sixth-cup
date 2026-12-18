@@ -76,6 +76,8 @@ export default function InvoiceDetailDrawer({
   const saveDraft = async () => {
     if (!inv) return
     if (!dateValue) { toast.push('Укажите дату накладной', 'bad'); return }
+    const invalid = rows.find((r) => (Number(r.stockItemId) > 0 || Number(r.qty) > 0) && (!(Number(r.stockItemId) > 0) || !(Number(r.qty) > 0)))
+    if (invalid) { toast.push('Заполните товар и количество во всех строках или удалите пустую строку', 'bad'); return }
     const payloadLines = rows.filter((r) => Number(r.stockItemId) > 0 && Number(r.qty) > 0)
     setBusy('save')
     try {
@@ -162,7 +164,7 @@ export default function InvoiceDetailDrawer({
               <div className="space-y-2">
                 {rows.map((r) => (
                   <div key={r.key} className="grid gap-2 rounded-xl border border-line p-2 sm:grid-cols-6">
-                    <Field label="Товар"><Select value={r.stockItemId} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, stockItemId: e.target.value } : x))}><option value="">—</option>{itemOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
+                    <Field label="Товар"><Select value={r.stockItemId} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, stockItemId: e.target.value, lineId: e.target.value === x.stockItemId ? x.lineId : undefined } : x))}><option value="">—</option>{itemOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
                     <Field label="Кол-во"><Input type="number" min={0} step="any" value={r.qty} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, qty: e.target.value } : x))} /></Field>
                     <Field label="Цена, ₽"><Input type="number" min={0} step="any" value={r.costRub} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, costRub: e.target.value } : x))} /></Field>
                     <Field label="Годен до"><Input type="date" value={r.expiresDate} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, expiresDate: e.target.value } : x))} /></Field>

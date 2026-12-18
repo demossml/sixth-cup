@@ -25,9 +25,23 @@ function normalizeInvoiceDate(value: unknown, fallbackTs = now()): string {
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) throw bad('invoice_date_invalid', 400)
   return raw
 }
+function ensurePurchaseInvoiceDateSchema(): void {
+  try {
+    const cols = (db.prepare('PRAGMA table_info(purchase_invoices)').all() as { name: string }[]).map((c) => c.name)
+    if (!cols.includes('invoice_date')) db.exec('ALTER TABLE purchase_invoices ADD COLUMN invoice_date TEXT')
+    const rows = db.prepare(`SELECT id, created_at AS createdAt FROM purchase_invoices WHERE invoice_date IS NULL OR invoice_date = ''`).all() as { id: number; createdAt: number }[]
+    if (rows.length) {
+      const upd = db.prepare('UPDATE purchase_invoices SET invoice_date=? WHERE id=?')
+      for (const r of rows) upd.run(localDayString(Number(r.createdAt)), r.id)
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_invoices_date ON purchase_invoices(invoice_date)')
+  } catch { /* stock schema may not be ready yet */ }
+}
 function invoiceAcceptancesCount(invoiceId: number): number {
   try { return Number((db.prepare('SELECT COUNT(*) AS n FROM purchase_acceptances WHERE invoice_id=?').get(invoiceId) as { n: number }).n) } catch { return 0 }
 }
+
+ensurePurchaseInvoiceDateSchema()
 
 
 /**
@@ -635,12 +649,12 @@ export const adminStock = new Hono()
         `SELECT i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.store_uuid AS storeUuid,
                 i.number, i.status, i.total_kop AS totalKop, i.paid_kop AS paidKop,
                 i.due_at AS dueAt, i.posted_at AS postedAt, i.notes,
-                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) AS invoiceDate,
+                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch', '+3 hours')) AS invoiceDate,
                 i.created_at AS createdAt, i.updated_at AS updatedAt
          FROM purchase_invoices i
          JOIN suppliers s ON s.id = i.supplier_id
          WHERE (? IS NULL OR i.status = ?)
-         ORDER BY COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) DESC, i.id DESC
+         ORDER BY COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch', '+3 hours')) DESC, i.id DESC
          LIMIT 200`,
       )
       .all(status ?? null, status ?? null)
@@ -658,7 +672,7 @@ export const adminStock = new Hono()
                 COALESCE(st.name, i.store_uuid) AS storeName,
                 i.number, i.status, i.total_kop AS totalKop, i.paid_kop AS paidKop,
                 i.due_at AS dueAt, i.posted_at AS postedAt, i.notes,
-                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) AS invoiceDate,
+                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch', '+3 hours')) AS invoiceDate,
                 (SELECT COUNT(*) FROM purchase_acceptances a WHERE a.invoice_id=i.id) AS acceptancesCount,
                 i.created_at AS createdAt, i.updated_at AS updatedAt
          FROM purchase_invoices i
@@ -784,22 +798,30 @@ export const adminStock = new Hono()
       if (inv.status !== 'draft') throw bad('invoice_not_draft', 409)
       if (invoiceAcceptancesCount(id) > 0) throw bad('invoice_has_acceptances', 409)
       if (p.expectedUpdatedAt != null && Number(inv.updatedAt) !== Number(p.expectedUpdatedAt)) throw bad('stale_draft', 409)
-      const invoiceDate = p.invoiceDate === undefined ? normalizeInvoiceDate(inv.invoiceDate, inv.createdAt) : normalizeInvoiceDate(p.invoiceDate, inv.createdAt)
+      if (p.invoiceDate === null || (typeof p.invoiceDate === 'string' && !p.invoiceDate.trim())) throw bad('invoice_date_required', 400)
+      const invoiceDate = p.invoiceDate === undefined ? normalizeInvoiceDate(inv.invoiceDate ?? undefined, inv.createdAt) : normalizeInvoiceDate(p.invoiceDate, inv.createdAt)
       const storeUuid = p.storeUuid === undefined ? inv.storeUuid : normalizeStoreUuid(p.storeUuid)
+      if (storeUuid && !db.prepare('SELECT 1 FROM evotor_stores WHERE store_uuid=?').get(storeUuid)) throw bad('store_not_found', 404)
       const total = p.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostKop), 0)
       const t = now()
       db.transaction(() => {
         const existingLines = db.prepare('SELECT id, stock_item_id AS stockItemId, order_line_id AS orderLineId FROM purchase_invoice_lines WHERE invoice_id=?').all(id) as Array<{ id: number; stockItemId: number; orderLineId: number | null }>
         const byId = new Map(existingLines.map((l) => [l.id, l]))
         const orderLinkByStock = new Map<number, number | null>()
-        for (const l of existingLines) if (l.orderLineId != null && !orderLinkByStock.has(l.stockItemId)) orderLinkByStock.set(l.stockItemId, l.orderLineId)
+        const orderLinkCount = new Map<number, number>()
+        for (const l of existingLines) if (l.orderLineId != null) {
+          orderLinkCount.set(l.stockItemId, (orderLinkCount.get(l.stockItemId) ?? 0) + 1)
+          if (!orderLinkByStock.has(l.stockItemId)) orderLinkByStock.set(l.stockItemId, l.orderLineId)
+        }
         const resolved = p.lines.map((l) => {
+          if (l.lineId != null && !byId.has(l.lineId)) throw bad('invoice_line_not_found', 400)
           const item = db.prepare('SELECT id, active FROM stock_items WHERE id=?').get(l.stockItemId) as { id: number; active: number } | undefined
           if (!item) throw bad(`Позиция склада ${l.stockItemId} не найдена`, 404)
           const prev = l.lineId != null ? byId.get(l.lineId) : undefined
+          if (prev && prev.stockItemId !== l.stockItemId) throw bad('invoice_line_stock_mismatch', 400)
           const sameExisting = prev && prev.stockItemId === l.stockItemId
           if (!item.active && !sameExisting) throw bad(`Позиция склада ${l.stockItemId} деактивирована`, 400)
-          const orderLineId = sameExisting ? prev?.orderLineId ?? null : (orderLinkByStock.get(l.stockItemId) ?? null)
+          const orderLineId = sameExisting ? prev?.orderLineId ?? null : ((orderLinkCount.get(l.stockItemId) ?? 0) === 1 ? orderLinkByStock.get(l.stockItemId) ?? null : null)
           return { ...l, orderLineId }
         })
         db.prepare(`UPDATE purchase_invoices SET invoice_date=?, number=?, store_uuid=?, due_at=?, notes=?, total_kop=?, updated_at=? WHERE id=?`)
