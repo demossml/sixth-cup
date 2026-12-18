@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { track } from '../lib/analytics'
-import { deleteOrderTemplate, listOrderTemplates, revalidateOrderTemplate, saveCart, type OrderTemplate } from '../lib/preorderApi'
+import { deleteOrderTemplate, listOrderTemplates, renameOrderTemplate, revalidateOrderTemplate, saveCart, type OrderTemplate } from '../lib/preorderApi'
 
 export default function OrderTemplates() {
   const nav = useNavigate()
@@ -34,6 +34,7 @@ export default function OrderTemplates() {
             </div>
             <div className="flex shrink-0 gap-2">
               <button type="button" onClick={() => void orderAgain(tpl)} className="text-[13px] font-semibold text-brand underline">В корзину</button>
+              <button type="button" onClick={() => { const name = window.prompt('Название любимого заказа', tpl.name)?.trim(); if (name) void renameOrderTemplate(tpl.id, name).then((n) => { if (n) setItems((prev) => prev.map((x) => x.id === tpl.id ? n : x)) }) }} className="text-[13px] text-ink-secondary underline">Переименовать</button>
               <button type="button" onClick={() => void deleteOrderTemplate(tpl.id).then((ok) => { if (ok) setItems((prev) => prev.filter((x) => x.id !== tpl.id)) })} className="text-[13px] text-ink-secondary underline">Удалить</button>
             </div>
           </div>

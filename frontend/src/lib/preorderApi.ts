@@ -352,6 +352,10 @@ export async function saveOrderTemplate(input: { name?: string; storeId: number;
   return res.ok && data.ok ? (data.template as OrderTemplate) : null
 }
 
+export async function renameOrderTemplate(id: number, name: string): Promise<OrderTemplate | null> {
+  const { res, data } = await jsonFetch(`/api/orders/templates/${id}`, { method: 'PUT', body: JSON.stringify({ name }) })
+  return res.ok && data.ok ? (data.template as OrderTemplate) : null
+}
 export async function deleteOrderTemplate(id: number): Promise<boolean> {
   const { res, data } = await jsonFetch(`/api/orders/templates/${id}`, { method: 'DELETE' })
   return res.ok && Boolean(data.ok)

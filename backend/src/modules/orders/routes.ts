@@ -212,6 +212,15 @@ orderGuestRoutes.post('/templates', zValidator('json', templateSchema), (c) => {
   return c.json({ ok: true, template: templateOut(row) }, 201)
 })
 
+orderGuestRoutes.put('/templates/:id', zValidator('json', z.object({ name: z.string().trim().min(1).max(80) })), (c) => {
+  ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
+  const p = c.req.valid('json')
+  const r = dbOf(c).prepare(`UPDATE customer_order_templates SET name=?, updated_at=? WHERE id=? AND user_id=?`).run(p.name, Date.now(), Number(c.req.param('id')), c.get('userId'))
+  if (!r.changes) return c.json({ ok: false, error: 'not_found' }, 404)
+  const row = dbOf(c).prepare(`SELECT id,name,store_id,payload_json,created_at,updated_at FROM customer_order_templates WHERE id=? AND user_id=?`).get(Number(c.req.param('id')), c.get('userId')) as { id: number; name: string; store_id: number; payload_json: string; created_at: number; updated_at: number }
+  return c.json({ ok: true, template: templateOut(row) })
+})
+
 orderGuestRoutes.delete('/templates/:id', (c) => {
   ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
   const r = dbOf(c).prepare(`DELETE FROM customer_order_templates WHERE id=? AND user_id=?`).run(Number(c.req.param('id')), c.get('userId'))
