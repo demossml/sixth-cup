@@ -1,9 +1,10 @@
+import { getStored, setStored } from './storage'
 const KEY = 'sc_vibrate'
 export function vibrationEnabled(): boolean {
-  try { return localStorage.getItem(KEY) === '1' } catch { return false }
+  try { return getStored(KEY) === '1' } catch { return false }
 }
 export function setVibrationEnabled(on: boolean) {
-  try { localStorage.setItem(KEY, on ? '1' : '0') } catch { /* */ }
+  try { setStored(KEY, on ? '1' : '0') } catch { /* */ }
 }
 export function hapticSyncOk() {
   if (!vibrationEnabled()) return

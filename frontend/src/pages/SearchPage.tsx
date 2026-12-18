@@ -6,6 +6,7 @@ import { buildMenuItems, searchItems, type MenuDirectory, type MenuItem } from '
 import ProductCard from '../components/menu/ProductCard'
 import ProductRow from '../components/menu/ProductRow'
 import StateBlock from '../components/StateBlock'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 const HISTORY_KEY = 'sc_search_history'
 const HISTORY_MAX = 5
@@ -14,7 +15,7 @@ const DEBOUNCE_MS = 120
 
 function readHistory(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
+    const raw = JSON.parse(getStored(HISTORY_KEY) || '[]')
     return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').slice(0, HISTORY_MAX) : []
   } catch {
     return []
@@ -26,7 +27,7 @@ function pushHistory(q: string, prev: string[]): string[] {
   if (v.length < 2) return prev
   const next = [v, ...prev.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, HISTORY_MAX)
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(next))
+    setStored(HISTORY_KEY, JSON.stringify(next))
   } catch {
     /* приватный режим — история просто не сохранится */
   }
@@ -74,7 +75,7 @@ export default function SearchPage() {
   const clearHistory = () => {
     setHistory([])
     try {
-      localStorage.removeItem(HISTORY_KEY)
+      removeStored(HISTORY_KEY)
     } catch {
       /* ignore */
     }

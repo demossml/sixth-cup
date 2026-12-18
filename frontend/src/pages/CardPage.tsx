@@ -22,6 +22,7 @@ import { useNow } from '../lib/useNow'
 import { useWakeLock } from '../lib/wakeLock'
 import AppLogo from '../components/AppLogo'
 import { ChevronRight, Gift, RefreshCw, Ticket, Users, WifiOff } from '../lib/icons'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 /**
  * Титульный экран (TITLE-SCREEN-PWA-SPEC): шапка с прогрессом → карта-пропуск →
@@ -47,7 +48,7 @@ export default function CardPage() {
   const nowMs = useNow(60_000)
   const minutesNow = minutesOf(new Date(nowMs))
   const weekdayNow = weekdayIndex(new Date(nowMs))
-  const saved = (() => { try { return localStorage.getItem('sc-saved') === '1' } catch { return false } })()
+  const saved = (() => { try { return getStored('sc-saved') === '1' } catch { return false } })()
 
   const N = Math.max(1, me?.cupsForFree ?? dir?.cupsForFree ?? 5)
   const paidProgress = Math.min(N, Math.max(0, me?.cupsTowardFree ?? 0))

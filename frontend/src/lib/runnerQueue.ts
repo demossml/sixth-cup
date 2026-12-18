@@ -1,11 +1,12 @@
 /** Offline queue for runner stats only — never awards loyalty. */
 import type { RunnerRunResult } from '../game/alpaca/types'
+import { getStored, setStored, removeStored } from './storage'
 
 const KEY = 'sc_runner_pending_v1'
 
 export function loadRunnerQueue(): RunnerRunResult[] {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = getStored(KEY)
     if (!raw) return []
     const a = JSON.parse(raw) as RunnerRunResult[]
     return Array.isArray(a) ? a : []
@@ -17,11 +18,11 @@ export function loadRunnerQueue(): RunnerRunResult[] {
 export function enqueueRunner(r: RunnerRunResult) {
   const all = loadRunnerQueue().filter((x) => x.runId !== r.runId)
   all.push(r)
-  localStorage.setItem(KEY, JSON.stringify(all.slice(-30)))
+  setStored(KEY, JSON.stringify(all.slice(-30)))
 }
 
 export function dequeueRunner(runId: string) {
-  localStorage.setItem(KEY, JSON.stringify(loadRunnerQueue().filter((x) => x.runId !== runId)))
+  setStored(KEY, JSON.stringify(loadRunnerQueue().filter((x) => x.runId !== runId)))
 }
 
 function isPermanentReject(message: string): boolean {

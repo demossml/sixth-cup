@@ -12,6 +12,7 @@ import { clearUserData } from '../lib/db'
 import { syncStatus } from '../lib/syncStatus'
 import { ArrowLeft, Camera, ChevronRight, Copy, CreditCard, Download, LogOut, RefreshCw, Users, Wallet } from '../lib/icons'
 import { displayNickname } from '../lib/guestName'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 const ScanModal = lazy(() => import('../components/ScanModal'))
 
@@ -22,8 +23,8 @@ type ResetStep = 'none' | 'offer' | 'final'
  * код восстановления → (если не сохранён) предложение сохранить перед сбросом → двойное подтверждение.
  */
 export default function ProfilePage() {
-  const [fav, setFav] = useState(() => { try { return localStorage.getItem('sc-favorite-drink') || '' } catch { return '' } })
-  const saveFav = () => { try { localStorage.setItem('sc-favorite-drink', fav); } catch {} }
+  const [fav, setFav] = useState(() => { try { return getStored('sc-favorite-drink') || '' } catch { return '' } })
+  const saveFav = () => { try { setStored('sc-favorite-drink', fav); } catch {} }
 
   const { me, lastSync, syncing, sync, reload } = useApp()
   const nav = useNavigate()
@@ -34,7 +35,7 @@ export default function ProfilePage() {
   const [scan, setScan] = useState(false)
   const [resetStep, setResetStep] = useState<ResetStep>('none')
   const [busy, setBusy] = useState(false)
-  const saved = (() => { try { return localStorage.getItem('sc-saved') === '1' } catch { return false } })()
+  const saved = (() => { try { return getStored('sc-saved') === '1' } catch { return false } })()
   const status = syncStatus({ online: typeof navigator === 'undefined' ? true : navigator.onLine, syncing, lastSync })
 
   async function makeRecovery() {
@@ -42,7 +43,7 @@ export default function ProfilePage() {
     try {
       const r = await unwrap(api.api.auth.recovery.$post()) as { recovery: string }
       setRecovery(r.recovery)
-      try { localStorage.setItem('sc-saved', '1') } catch { /* private mode */ }
+      try { setStored('sc-saved', '1') } catch { /* private mode */ }
     } catch {
       setNote({ text: 'Нужен интернет, чтобы создать код восстановления.', ok: false })
     } finally { setBusy(false) }
@@ -66,7 +67,7 @@ export default function ProfilePage() {
     setBusy(true)
     try {
       if (await restoreAccount(value)) {
-        try { localStorage.setItem('sc-saved', '1') } catch { /* private mode */ }
+        try { setStored('sc-saved', '1') } catch { /* private mode */ }
         await clearUserData()
         await reload(); await sync(); nav('/')
       } else setNote({ text: 'Не удалось восстановить: код неверный или нет сети.', ok: false })
@@ -80,7 +81,7 @@ export default function ProfilePage() {
     setJwt(null)
     clearInvite() // осознанно сброшенная карта начинается с нуля: прежний реферер не тянем
     await clearUserData()
-    try { localStorage.removeItem('sc-guest-nonce'); localStorage.removeItem('sc-saved') } catch { /* private mode */ }
+    try { removeStored('sc-guest-nonce'); removeStored('sc-saved') } catch { /* private mode */ }
     await ensureGuest()
     await reload()
     nav('/')

@@ -14,6 +14,7 @@ import {
 } from '../lib/mapLinks'
 import StoreMapEmbed from '../components/map/StoreMapEmbed'
 import { mediaUrl } from '../lib/media'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 type GeoState = 'idle' | 'asking' | 'denied' | 'ready'
 
@@ -38,7 +39,7 @@ export default function StorePickerPage() {
   const { dir: rawDir, sync } = useApp()
   const dir = rawDir as MenuDirectory | null
   const [selected, setSelected] = useState<number | null>(() => {
-    try { return Number(localStorage.getItem('sc_store_id')) || null } catch { return null }
+    try { return Number(getStored('sc_store_id')) || null } catch { return null }
   })
   const [provider, setProvider] = useState<MapProvider>(
     () => readMapProvider() ?? defaultMapProvider(typeof navigator === 'undefined' ? '' : navigator.userAgent),
@@ -81,7 +82,7 @@ export default function StorePickerPage() {
 
   const confirm = () => {
     if (selected == null) return
-    try { localStorage.setItem('sc_store_id', String(selected)) } catch { /* private mode */ }
+    try { setStored('sc_store_id', String(selected)) } catch { /* private mode */ }
     // Каталог считается по точке: сразу перезапрашиваем витрину, иначе до минуты
     // показывались размеры и «от» цены другой кофейни.
     void sync()

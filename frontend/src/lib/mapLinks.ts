@@ -1,3 +1,4 @@
+import { getStored, setStored } from './storage'
 /**
  * Внешние карты: гость сам выбирает Google / Apple / Яндекс (решение владельца).
  * Своя схема города рисуется в приложении, а «Маршрут» отдаём в выбранную карту.
@@ -28,7 +29,7 @@ export function defaultMapProvider(ua: string): MapProvider {
 
 export function readMapProvider(): MapProvider | null {
   try {
-    const v = localStorage.getItem(MAP_PROVIDER_KEY)
+    const v = getStored(MAP_PROVIDER_KEY)
     return isMapProvider(v) ? v : null
   } catch {
     return null
@@ -37,7 +38,7 @@ export function readMapProvider(): MapProvider | null {
 
 export function saveMapProvider(p: MapProvider): void {
   try {
-    localStorage.setItem(MAP_PROVIDER_KEY, p)
+    setStored(MAP_PROVIDER_KEY, p)
   } catch {
     /* приватный режим — просто не запомним */
   }

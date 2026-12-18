@@ -27,6 +27,7 @@ import CartBar from '../components/order/CartBar'
 import { useActiveOrder } from '../lib/useActiveOrder'
 import { banLeftSec, banText } from '../lib/orderBanner'
 import { useNow } from '../lib/useNow'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 /** Сколько ждём чтения кэша/первой синхронизации, прежде чем объявить «нет каталога». */
 const FIRST_LOAD_GRACE_MS = 1500
@@ -64,7 +65,7 @@ export default function MenuPage({ catalog = false }: Props) {
 
   const stores = dir?.stores ?? []
   const storeId = useMemo(() => {
-    try { return Number(localStorage.getItem('sc_store_id')) || null } catch { return null }
+    try { return Number(getStored('sc_store_id')) || null } catch { return null }
   }, [])
   const store = stores.find((s) => s.id === storeId) ?? null
 

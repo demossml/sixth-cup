@@ -6,6 +6,7 @@ import { formatRub } from '../lib/money'
 import { cupsWord } from '../lib/plural'
 import { fmtClock } from '../lib/syncStatus'
 import { ArrowLeft, RefreshCw } from '../lib/icons'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 type Item = {
   id: string; at: string; kind: string; title: string
@@ -29,7 +30,7 @@ const SOURCE_LABEL: Record<string, string> = {
 
 function readCache(): Cache | null {
   try {
-    const raw = localStorage.getItem(CACHE_KEY)
+    const raw = getStored(CACHE_KEY)
     return raw ? (JSON.parse(raw) as Cache) : null
   } catch { return null }
 }
@@ -74,7 +75,7 @@ export default function HistoryPage() {
       setItems((old) => {
         const merged = append ? [...old, ...d.items.filter((it) => !old.some((x) => x.id === it.id))] : d.items
         const at = Date.now()
-        try { localStorage.setItem(CACHE_KEY, JSON.stringify({ items: merged, at })) } catch { /* private mode */ }
+        try { setStored(CACHE_KEY, JSON.stringify({ items: merged, at })) } catch { /* private mode */ }
         setCachedAt(at)
         return merged
       })

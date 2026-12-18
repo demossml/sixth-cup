@@ -23,6 +23,7 @@ import { banLeftSec, banText } from '../lib/orderBanner'
 import { benefitLabel, fetchQuote, type BenefitChoice, type QuoteResponse } from '../lib/menuConfig'
 import { useNow } from '../lib/useNow'
 import { usePwaUpdateBlock } from '../lib/usePwaUpdate'
+import { getStored, setStored, removeStored } from '../lib/storage'
 
 /**
  * Состав заказа отдельным экраном (как в макете): точка выдачи, бонусы, строки с составом,
@@ -57,7 +58,7 @@ export default function CartPage() {
   const banLeft = banLeftSec(bannedUntil, clock)
 
   const storeId = useMemo(() => {
-    try { return Number(localStorage.getItem('sc_store_id')) || null } catch { return null }
+    try { return Number(getStored('sc_store_id')) || null } catch { return null }
   }, [])
   const store = dir?.stores.find((s) => s.id === storeId) ?? null
   const hours = store ? storeHours(store) : null
