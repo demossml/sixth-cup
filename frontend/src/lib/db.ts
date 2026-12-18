@@ -9,29 +9,28 @@ const dbp = openDB('sixth-cup', 2, {
       db.createObjectStore('seen', { keyPath: 'userId' })
     }
   },
-})
+}).catch(() => null)
 
-export const kvGet = async <T>(key: string) => (await (await dbp).get('kv', key)) as T | undefined
-export const kvSet = async (key: string, value: unknown) => { await (await dbp).put('kv', value, key) }
-export const kvDel = async (key: string) => { await (await dbp).delete('kv', key) }
+const db = async () => { try { return await dbp } catch { return null } }
+export const kvGet = async <T>(key: string) => { try { const d = await db(); return d ? ((await d.get('kv', key)) as T | undefined) : undefined } catch { return undefined } }
+export const kvSet = async (key: string, value: unknown) => { try { const d = await db(); if (d) await d.put('kv', value, key) } catch { /* storage unavailable */ } }
+export const kvDel = async (key: string) => { try { const d = await db(); if (d) await d.delete('kv', key) } catch { /* ignore */ } }
 
-export const putReceipt = async (r: StoredReceipt) => { await (await dbp).put('receipts', r) }
-export const allReceipts = async () => (await (await dbp).getAll('receipts')) as StoredReceipt[]
+export const putReceipt = async (r: StoredReceipt) => { try { const d = await db(); if (d) await d.put('receipts', r) } catch { /* ignore */ } }
+export const allReceipts = async () => { try { const d = await db(); return d ? ((await d.getAll('receipts')) as StoredReceipt[]) : [] } catch { return [] } }
 
 export type Seen = { userId: number; q: number; token: string }
-export const putSeen = async (s: Seen) => { await (await dbp).put('seen', s) }
-export const getSeen = async (userId: number) => (await (await dbp).get('seen', userId)) as Seen | undefined
+export const putSeen = async (s: Seen) => { try { const d = await db(); if (d) await d.put('seen', s) } catch { /* ignore */ } }
+export const getSeen = async (userId: number) => { try { const d = await db(); return d ? ((await d.get('seen', userId)) as Seen | undefined) : undefined } catch { return undefined } }
 
 export async function clearUserData() {
-  const d = await dbp
-  await d.delete('kv', 'card')
-  await d.delete('kv', 'me')
-  await d.clear('receipts')
+  const d = await db()
+  if (!d) return
+  try { await d.delete('kv', 'card'); await d.delete('kv', 'me'); await d.clear('receipts'); await d.clear('seen') } catch { /* ignore */ }
 }
 
 export async function resetLocal() {
-  const d = await dbp
-  await d.clear('kv')
-  await d.clear('receipts')
-  await d.clear('seen')
+  const d = await db()
+  if (!d) return
+  try { await d.clear('kv'); await d.clear('receipts'); await d.clear('seen') } catch { /* ignore */ }
 }

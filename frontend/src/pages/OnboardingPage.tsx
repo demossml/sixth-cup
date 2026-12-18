@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IllCard, IllScan, IllStamps } from '../components/Illustrations'
 import { useApp } from '../lib/app'
+import { setStored } from '../lib/storage'
 import { isValidInviteCode, parseInviteInput } from '../lib/invite'
 import { applyInvite } from '../lib/ensureGuest'
 import { Gift, RefreshCw, WifiOff } from '../lib/icons'
@@ -48,7 +49,7 @@ export default function OnboardingPage() {
 
   function finish() {
     try {
-      localStorage.setItem('sc-onboarded', '1')
+      setStored('sc-onboarded', '1')
     } catch {
       /* private mode */
     }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { getJwt } from './api'
+import { getJwt, setJwt } from './api'
+import { getStored, removeStored } from './lib/storage'
 import CardPage from './pages/CardPage'
 import MenuPage from './pages/MenuPage'
 import ProductPage from './pages/ProductPage'
@@ -35,13 +36,12 @@ function RequireSession() {
   const { sync } = useApp()
   const [ready, setReady] = useState(!!getJwt())
   const [fail, setFail] = useState<null | 'offline' | 'rate_limited'>(null)
+  const [authExpired, setAuthExpired] = useState(false)
   // Онбординг показываем ДО создания карты: гость успевает ввести код приглашения,
   // а «брошенные» аккаунты не появляются у тех, кто закрыл приложение на первом экране.
   // Если карта уже есть (JWT), онбординг пройден: иначе `/` → `/onboarding` → `/`
   // зацикливаются при потерянном флаге (F-15 отправляет с онбординга на главную).
-  const onboarded = (() => {
-    try { return !!localStorage.getItem('sc-onboarded') } catch { return true }
-  })() || !!getJwt()
+  const onboarded = Boolean(getStored('sc-onboarded')) || !!getJwt()
 
   // Новая карта: сразу синхронизируемся, чтобы QR появился без тапа «Получить карту».
   const onGuestReady = () => {
@@ -49,6 +49,12 @@ function RequireSession() {
     // Если параллельно шёл «безавторизационный» sync, он вернёт 'noauth' — повторяем уже с токеном.
     void sync().then((r) => { if (r === 'noauth') void sync() })
   }
+
+  useEffect(() => {
+    const onExpired = () => { setJwt(null); removeStored('sc-onboarded'); setAuthExpired(true) }
+    window.addEventListener('sc-auth-expired', onExpired)
+    return () => window.removeEventListener('sc-auth-expired', onExpired)
+  }, [])
 
   useEffect(() => {
     if (!onboarded) return
@@ -63,6 +69,8 @@ function RequireSession() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  if (authExpired) return <Navigate to="/onboarding" replace />
 
   // Сначала онбординг: карта создаётся уже после него, чтобы код друга можно было ввести.
   if (!onboarded) return <Navigate to="/onboarding" replace />

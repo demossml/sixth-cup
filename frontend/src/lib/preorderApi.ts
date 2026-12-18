@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from './http'
+import { getStored, setStored, removeStored } from './storage'
 /** Guest pre-order API client for PWA */
 
 /** Обязательный выбор без цены (корица): отдельное поле, не модификатор. */
@@ -84,7 +86,8 @@ const base = () => (import.meta as { env?: { VITE_API_BASE?: string } }).env?.VI
 async function jsonFetch(path: string, init?: RequestInit) {
   const { getJwt } = await import('../api')
   const token = getJwt()
-  const res = await fetch(`${base()}${path}`, {
+  const res = await fetchWithTimeout(`${base()}${path}`, {
+    timeoutMs: 12000,
     credentials: 'include',
     ...init,
     headers: {
@@ -156,8 +159,11 @@ export async function payPreorder(id: string): Promise<
   | { ok: true; confirmationUrl: string; amountRub: number; free?: boolean; order: OrderOut | null }
   | { ok: false; error: string; message: string }
 > {
-  const { res, data } = await jsonFetch(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST', body: '{}' })
+  const key = `sc_pay_key_${id}`
+  const idem = getStored(key) || (() => { const k = (typeof crypto !== 'undefined' && 'randomUUID' in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`; setStored(key, k); return k })()
+  const { res, data } = await jsonFetch(`/api/orders/${encodeURIComponent(id)}/pay`, { method: 'POST', headers: { 'Idempotency-Key': idem }, body: '{}' })
   if (res.ok && data.ok) {
+    removeStored(key)
     return {
       ok: true,
       confirmationUrl: String(data.confirmationUrl ?? ''),
@@ -177,12 +183,23 @@ export type CreateResult =
   | { ok: false; error: CreateFailure; message: string; activeOrderId?: string; bannedUntil?: string }
 
 /** Создание заказа с расчётом бонуса: quoteToken обязателен, если гость выбрал бонус. */
+function newIdemKey(prefix: string): string {
+  try {
+    const cur = getStored(`sc_${prefix}_key`)
+    if (cur) return cur
+    const k = (typeof crypto !== 'undefined' && 'randomUUID' in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    setStored(`sc_${prefix}_key`, k)
+    return k
+  } catch { return `${Date.now()}-${Math.random().toString(36).slice(2)}` }
+}
+
 export async function createOrder(
   body: Parameters<typeof createPreorder>[0] & { quoteToken?: string | null },
   _unused?: never,
 ): Promise<CreateResult> {
-  const { res, data } = await jsonFetch('/api/orders', { method: 'POST', body: JSON.stringify(body) })
-  if (res.ok && data.ok) return { ok: true, order: data.order as OrderOut, qrPayload: String(data.qrPayload) }
+  const idem = newIdemKey('create_order')
+  const { res, data } = await jsonFetch('/api/orders', { method: 'POST', headers: { 'Idempotency-Key': idem }, body: JSON.stringify(body) })
+  if (res.ok && data.ok) { removeStored('sc_create_order_key'); return { ok: true, order: data.order as OrderOut, qrPayload: String(data.qrPayload) } }
   const code = String(data.error || 'error')
   const error: CreateFailure = code === 'active_order_exists' ? 'active_order_exists' : code === 'preorder_banned' ? 'preorder_banned' : 'other'
   return {
@@ -200,26 +217,20 @@ const ORDER_REF_KEY = 'sc_order_current'
 export type OrderRef = { orderId: string; qrPayload: string | null; at: number }
 
 export function saveOrderRef(ref: { orderId: string; qrPayload?: string | null }): void {
-  try {
-    localStorage.setItem(ORDER_REF_KEY, JSON.stringify({ orderId: ref.orderId, qrPayload: ref.qrPayload ?? null, at: Date.now() }))
-  } catch { /* private mode */ }
+  setStored(ORDER_REF_KEY, JSON.stringify({ orderId: ref.orderId, qrPayload: ref.qrPayload ?? null, at: Date.now() }))
 }
 
 export function loadOrderRef(): OrderRef | null {
   try {
-    const raw = localStorage.getItem(ORDER_REF_KEY)
+    const raw = getStored(ORDER_REF_KEY)
     if (!raw) return null
     const p = JSON.parse(raw) as Partial<OrderRef>
     if (!p?.orderId || typeof p.orderId !== 'string') return null
     return { orderId: p.orderId, qrPayload: typeof p.qrPayload === 'string' ? p.qrPayload : null, at: Number(p.at) || 0 }
-  } catch {
-    return null
-  }
+  } catch { return null }
 }
 
-export function clearOrderRef(): void {
-  try { localStorage.removeItem(ORDER_REF_KEY) } catch { /* private mode */ }
-}
+export function clearOrderRef(): void { removeStored(ORDER_REF_KEY) }
 
 const CART_KEY = '67_preorder_cart_v1'
 
@@ -229,22 +240,26 @@ const notifyCartChanged = () => {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(CART_CHANGED_EVENT))
 }
 
+let memoryCart: CartLine[] = []
 export function loadCart(): CartLine[] {
   try {
-    const raw = sessionStorage.getItem(CART_KEY)
-    return raw ? (JSON.parse(raw) as CartLine[]) : []
-  } catch {
-    return []
-  }
+    const raw = getStored(CART_KEY, 'session')
+    if (!raw) return memoryCart
+    const parsed = JSON.parse(raw) as CartLine[]
+    memoryCart = Array.isArray(parsed) ? parsed : []
+    return memoryCart
+  } catch { return memoryCart }
 }
 
 export function saveCart(lines: CartLine[]) {
-  sessionStorage.setItem(CART_KEY, JSON.stringify(lines))
+  memoryCart = lines
+  setStored(CART_KEY, JSON.stringify(lines), 'session')
   notifyCartChanged()
 }
 
 export function clearCart() {
-  sessionStorage.removeItem(CART_KEY)
+  memoryCart = []
+  removeStored(CART_KEY, 'session')
   notifyCartChanged()
 }
 

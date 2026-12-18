@@ -1,6 +1,7 @@
 import { api, getJwt, setJwt, unwrap, type ApiError } from '../api'
 import { clearInvite, getInvite, isInvalidInviteError, setInviteNotice, storeInvite } from './invite'
 import { clearUserData } from './db'
+import { removeStored } from './storage'
 
 /**
  * Почему карту не выдали. Разные причины должны звучать по-разному:
@@ -80,8 +81,8 @@ export async function resetCardWithInvite(code: string): Promise<GuestResult> {
   clearInvite()
   await clearUserData()
   try {
-    localStorage.removeItem('sc-saved')
-    localStorage.removeItem('sc-guest-nonce')
+    removeStored('sc-saved')
+    removeStored('sc-guest-nonce')
   } catch { /* private mode */ }
   return applyInvite(code)
 }

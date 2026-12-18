@@ -1,13 +1,14 @@
 import { api, unwrap } from '../api'
 import { kvGet, kvSet } from './db'
 import type { Directory } from './types'
+import { getStored, setStored } from './storage'
 
 const base = () => (import.meta as { env?: { VITE_API_BASE?: string } }).env?.VITE_API_BASE || ''
 
 /** Локальная точка из выбора гостя (`sc_store_id` = stores.id, не uuid Эвотора). */
 export function selectedStoreId(): number | null {
   try {
-    const id = Number(localStorage.getItem('sc_store_id'))
+    const id = Number(getStored('sc_store_id'))
     return Number.isInteger(id) && id > 0 ? id : null
   } catch {
     return null
@@ -54,7 +55,7 @@ export async function refreshDirectory(storeId: number | null = selectedStoreId(
     if (!storeId) {
       const only = d.stores?.length === 1 ? d.stores[0].id : null
       if (only != null) {
-        try { localStorage.setItem('sc_store_id', String(only)) } catch { /* private mode */ }
+        try { setStored('sc_store_id', String(only)) } catch { /* private mode */ }
         d = await fetchDirectory(only)
         await kvSet(cacheKey(only), d)
         return d

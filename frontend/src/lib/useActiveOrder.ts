@@ -27,14 +27,18 @@ export function useActiveOrder(): ActiveOrder {
   const [offline, setOffline] = useState(false)
   const [loading, setLoading] = useState(true)
   const alive = useRef(true)
+  const inFlight = useRef(false)
 
   const refresh = useCallback(async () => {
+    if (inFlight.current) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setOffline(true)
       setLoading(false)
       return
     }
-    const next = await getActiveOrder()
+    inFlight.current = true
+    let next
+    try { next = await getActiveOrder() } catch { next = { ok: false, order: null, bannedUntil: null } } finally { inFlight.current = false }
     if (!alive.current) return
     setLoading(false)
     // Запрос не прошёл: оставляем последний известный статус и помечаем его как устаревший.

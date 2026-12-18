@@ -1,5 +1,6 @@
 /** PWA install helpers — Android beforeinstallprompt, iOS manual Add to Home Screen */
 
+import { getStored, setStored, removeStored } from './storage'
 const DISMISS_KEY = 'sc-install-dismissed'
 const DISMISS_DAYS = 14
 
@@ -25,21 +26,21 @@ export function isIos(): boolean {
 }
 
 export function isDismissed(): boolean {
-  const raw = localStorage.getItem(DISMISS_KEY)
+  const raw = getStored(DISMISS_KEY)
   if (!raw) return false
   const until = Number(raw)
   if (!Number.isFinite(until)) return false
   if (Date.now() > until) {
-    localStorage.removeItem(DISMISS_KEY)
+    removeStored(DISMISS_KEY)
     return false
   }
   return true
 }
 
 export function dismissInstallBanner() {
-  localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 86_400_000))
+  setStored(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 86_400_000))
 }
 
 export function clearInstallDismiss() {
-  localStorage.removeItem(DISMISS_KEY)
+  removeStored(DISMISS_KEY)
 }

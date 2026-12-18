@@ -3,6 +3,7 @@ import { getJwt } from '../api'
 import { computeBest, syncCustomer, type Best } from './customer'
 import { kvGet } from './db'
 import { loadDirectory, refreshDirectory } from './directory'
+import { getStored } from './storage'
 import type { Directory, Me } from './types'
 
 type Ctx = {
@@ -49,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [netOk, setNetOk] = useState(true)
   const [navOnline, setNavOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine)
   const syncFlight = useRef<Promise<string> | null>(null)
-  const [lastSync, setLastSync] = useState(Number(localStorage.getItem('sc-last-sync') ?? 0))
+  const [lastSync, setLastSync] = useState(Number(getStored('sc-last-sync') ?? 0))
   const dirAt = useRef<number | null>(null)
   const meKey = useRef<string | null>(null)
 
@@ -81,7 +82,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBest(dirForBest && meForBest ? await computeBest(dirForBest, meForBest) : null)
     }
 
-    setLastSync(Number(localStorage.getItem('sc-last-sync') ?? 0))
+    setLastSync(Number(getStored('sc-last-sync') ?? 0))
   }, [])
 
   const sync = useCallback(async () => {
@@ -114,7 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    reload().then(() => sync())
+    reload().then(() => sync()).catch(() => { /* storage sync error must not crash */ })
     let timer: ReturnType<typeof setTimeout> | null = null
     let delay = 60_000
     const canFetch = () => typeof navigator === 'undefined' || navigator.onLine !== false

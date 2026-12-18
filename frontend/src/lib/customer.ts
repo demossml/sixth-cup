@@ -3,6 +3,7 @@ import { allReceipts, kvGet, kvSet, putReceipt } from './db'
 import { refreshDirectory } from './directory'
 import type { CardState, Directory, Me } from './types'
 import { verifyProof, type Verified } from './proof'
+import { setStored } from './storage'
 
 export type Best = { state: CardState; token: string }
 
@@ -56,7 +57,7 @@ export async function submitScannedReceipt(
       userId: me.id,
       q: v.payload.q,
     })
-    localStorage.setItem('sc-last-sync', String(Date.now()))
+    setStored('sc-last-sync', String(Date.now()))
     const applied = res.result?.applied?.length ?? 0
     const dup = res.result?.duplicates?.length ?? 0
     if (applied > 0) {
@@ -102,7 +103,7 @@ export async function syncCustomer(): Promise<SyncStatus> {
     await kvSet('me', res.me)
     const done = new Set([...(res.result.applied ?? []), ...(res.result.duplicates ?? [])])
     for (const r of pending) if (done.has(r.id)) await putReceipt({ ...r, uploaded: 1 })
-    localStorage.setItem('sc-last-sync', String(Date.now()))
+    setStored('sc-last-sync', String(Date.now()))
     return 'ok'
   } catch (e) {
     const m = (e as Error).message
