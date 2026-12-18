@@ -293,9 +293,10 @@ export async function getCloudCart(): Promise<CloudCart | null> {
   const { res, data } = await jsonFetch('/api/orders/cart')
   return res.ok && data.ok && data.cart ? (data.cart as CloudCart) : null
 }
-export async function putCloudCart(storeId: number | null, lines: CartLine[]): Promise<number | null> {
+export async function putCloudCart(storeId: number | null, lines: CartLine[]): Promise<{ updatedAt: number; conflict?: CloudCart } | null> {
   const { res, data } = await jsonFetch('/api/orders/cart', { method: 'PUT', body: JSON.stringify({ storeId, lines, updatedAt: Date.now() }) })
-  return res.ok && data.ok ? Number(data.updatedAt ?? 0) : null
+  if (!res.ok || !data.ok) return null
+  return data.conflict ? { updatedAt: 0, conflict: data.cart as CloudCart } : { updatedAt: Number(data.updatedAt ?? 0) }
 }
 export async function deleteCloudCart(): Promise<void> {
   await jsonFetch('/api/orders/cart', { method: 'DELETE' }).catch(() => undefined)
@@ -393,15 +394,35 @@ export function loadCart(): CartLine[] {
   } catch { return memoryCart }
 }
 
+let cartSyncTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleCloudCartSync(lines: CartLine[]) {
+  if (typeof window === 'undefined' || !getStored('sc-jwt')) return
+  if (cartSyncTimer) clearTimeout(cartSyncTimer)
+  cartSyncTimer = setTimeout(() => {
+    cartSyncTimer = null
+    const storeId = Number(getStored('sc_store_id')) || null
+    void putCloudCart(storeId, lines).then((res) => {
+      if (res?.conflict) {
+        memoryCart = res.conflict.lines
+        setStored(CART_KEY, JSON.stringify(res.conflict.lines), 'session')
+        notifyCartChanged()
+      }
+    }).catch(() => undefined)
+  }, 700)
+}
+
 export function saveCart(lines: CartLine[]) {
   memoryCart = lines
   setStored(CART_KEY, JSON.stringify(lines), 'session')
+  scheduleCloudCartSync(lines)
   notifyCartChanged()
 }
 
 export function clearCart() {
+  if (cartSyncTimer) { clearTimeout(cartSyncTimer); cartSyncTimer = null }
   memoryCart = []
   removeStored(CART_KEY, 'session')
+  if (getStored('sc-jwt')) void deleteCloudCart().catch(() => undefined)
   notifyCartChanged()
 }
 

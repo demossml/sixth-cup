@@ -8,6 +8,7 @@ export default function OffersCard() {
   const [offers, setOffers] = useState<PersonalOffer[]>([])
   const [rfm, setRfm] = useState<RfmInfo | null>(null)
   const [claimed, setClaimed] = useState<{ code: string; title?: string } | null>(null)
+  const [claimedIds, setClaimedIds] = useState<number[]>([])
   const [note, setNote] = useState('')
   useEffect(() => {
     let alive = true
@@ -16,7 +17,7 @@ export default function OffersCard() {
   }, [])
   const claim = async (o: PersonalOffer) => {
     const r = await claimOffer(o.id)
-    if (r) { setClaimed({ code: r.claimCode, title: r.title ?? o.title }); setNote('Покажите QR на кассе') } else setNote('Оффер уже использован или лимит исчерпан')
+    if (r) { setClaimed({ code: r.claimCode, title: r.title ?? o.title }); setClaimedIds((p) => [...p, o.id]); setNote('Покажите QR на кассе') } else setNote('Оффер уже использован или лимит исчерпан')
   }
   if (!offers.length && !rfm) return null
   return (
@@ -29,7 +30,7 @@ export default function OffersCard() {
             <div className="text-sm font-semibold text-ink">{o.title}</div>
             <div className="text-[12px] text-ink-secondary">{o.discountType === 'percent' ? `${o.value}%` : `${o.value} ₽`}</div>
           </div>
-          <button type="button" onClick={() => void claim(o)} className="shrink-0 text-[13px] font-semibold text-brand underline">Получить</button>
+          {claimedIds.includes(o.id) ? <span className="text-[12px] text-ok font-semibold">Получен</span> : <button type="button" onClick={() => void claim(o)} className="shrink-0 text-[13px] font-semibold text-brand underline">Получить</button>}
         </div>
       ))}
       {claimed && (

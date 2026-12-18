@@ -76,6 +76,18 @@ export default function CartPage() {
   }, [])
 
   useEffect(() => {
+    if (loadCart().length > 0) return
+    let alive = true
+    void getCloudCart().then((cloud) => {
+      if (!alive || !cloud?.lines?.length) return
+      if (cloud.storeId) setStored('sc_store_id', String(cloud.storeId))
+      saveCart(cloud.lines)
+      setLines(cloud.lines)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
     if (!lines.length && !placed) setError(null)
   }, [lines.length, placed])
 
@@ -199,12 +211,14 @@ export default function CartPage() {
       setError(r.message || 'Не удалось отправить заказ')
       return
     }
+    track('order_created', { mode })
     saveOrderRef({ orderId: r.order.id, qrPayload: r.qrPayload })
     update([])
     void refreshOrder()
     // Онлайн: заказ создан черновиком, дальше гость платит на стороне ЮKassa.
     if (mode === 'online' && dir?.onlinePayments) {
       setPayBusy(true)
+      track('pay_started')
       const pay = await payPreorder(r.order.id)
       setPayBusy(false)
       if (pay.ok && pay.free) {
@@ -397,7 +411,7 @@ export default function CartPage() {
             </div>
             {quote && quote.discount > 0 && (
               <div className="mt-1 flex items-center justify-between text-[13px] leading-5 text-ok">
-                <span>{benefitLabel(quote.benefit)}</span>
+                <span>{benefitLabel(quote.autoBenefit ?? quote.benefit)}</span>
                 <span className="num">−{formatPrice(quote.discount)}</span>
               </div>
             )}

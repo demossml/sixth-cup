@@ -16,10 +16,16 @@ export default function QrPaySheet({ open, storeId, amountRub, onClose }: { open
     void createQrPaymentSession(storeId, amountRub).then((s) => { if (alive) { if (s) setSession(s); else setError('Не удалось создать QR для оплаты') } })
     return () => { alive = false }
   }, [open, storeId, amountRub])
+  const token = session?.token ?? ''
+  const status = session?.status ?? ''
   useEffect(() => {
-    if (!open || !session || session.status !== 'pending') return
-    const timer = setInterval(() => { void getQrPaymentSession(session.token).then((s) => { if (s) setSession(s) }) }, 3000)
+    if (!open || !token || status !== 'pending') return
+    const timer = setInterval(() => { void getQrPaymentSession(token).then((s) => { if (s) setSession(s) }) }, 3000)
     return () => clearInterval(timer)
+  }, [open, token, status])
+  useEffect(() => {
+    if (open || !session || session.status !== 'pending') return
+    void cancelQrPaymentSession(session.token).catch(() => undefined)
   }, [open, session])
   if (!open || typeof document === 'undefined') return null
   const statusLabel = session?.status === 'paid' ? 'Оплачено' : session?.status === 'expired' ? 'QR истёк' : session?.status === 'cancelled' ? 'Отменено' : 'Ожидает оплаты'

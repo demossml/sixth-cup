@@ -385,6 +385,7 @@ export type QuoteResponse = {
   discount: number
   total: number
   benefit: { kind: BenefitKind; title: string; amountRub: number; voucherId?: number | null } | null
+  autoBenefit?: { kind: 'offer' | 'pass'; title: string; amountRub: number; ref: string } | null
   available: QuoteAvailable
   quoteToken: string
   expiresAt: string
@@ -423,7 +424,7 @@ const tokenOf = () => {
 }
 
 /** Человеческий текст бонуса для строки корзины/заказа. */
-export function benefitLabel(b: { kind: BenefitKind; title: string; amountRub: number } | null): string {
+export function benefitLabel(b: { kind: BenefitKind | 'offer' | 'pass'; title: string; amountRub: number } | null): string {
   if (!b) return 'Без бонуса'
   if (b.kind === 'gift') return b.title || 'Подарок'
   if (b.kind === 'cashback') return `Кэшбэк −${b.amountRub} ₽`

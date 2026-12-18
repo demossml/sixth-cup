@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { track } from '../lib/analytics'
 import { deleteOrderTemplate, listOrderTemplates, revalidateOrderTemplate, saveCart, type OrderTemplate } from '../lib/preorderApi'
 
 export default function OrderTemplates() {
@@ -16,6 +17,7 @@ export default function OrderTemplates() {
     if (!tpl.cart?.length) { setNote('В шаблоне нет позиций'); return }
     const check = await revalidateOrderTemplate(tpl.id)
     if (!check.ok) { setNote(check.message || 'Заказ изменился — проверьте состав и цены'); return }
+    track('repeat_order')
     saveCart(tpl.cart)
     nav('/cart')
   }

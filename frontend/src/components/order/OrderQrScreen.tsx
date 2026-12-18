@@ -6,6 +6,7 @@ import { etaLeftSec } from '../../lib/orderBanner'
 import { clearOrderRef } from '../../lib/preorderApi'
 import { X } from '../../lib/icons'
 import { useApp } from '../../lib/app'
+import { track } from '../../lib/analytics'
 import { mediaUrl } from '../../lib/media'
 import { usePwaUpdateBlock } from '../../lib/usePwaUpdate'
 
@@ -49,6 +50,7 @@ type Props = {
 export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoyalty, onStatusChange }: Props) {
   usePwaUpdateBlock('order-qr')
   const [order, setOrder] = useState<OrderOut | null>(initial ?? null)
+  const readyTracked = useRef(false)
   const { dir } = useApp()
   // Точка выдачи с фото и ориентиром: гость ищет глазами, а не по координатам.
   const store = (dir?.stores ?? []).find((x) => x.id === order?.storeId) ?? null
@@ -239,6 +241,7 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
               onClick={async () => {
                 setPayBusy(true)
                 setNote(null)
+                track('pay_started')
                 const pay = await payPreorder(orderId)
                 setPayBusy(false)
                 if (pay.ok && pay.confirmationUrl) {
