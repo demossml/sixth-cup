@@ -1,5 +1,4 @@
 -- 155: order arrival signal and status history.
-ALTER TABLE preorders ADD COLUMN arriving_at INTEGER;
 CREATE TABLE IF NOT EXISTS order_status_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id TEXT NOT NULL,
