@@ -29,7 +29,7 @@ export function getPriceBatch(db: Database.Database, batchId: number) {
   return { batch, changes }
 }
 
-export function rollbackPriceBatch(db: Database.Database, batchId: number, actor: string, reason?: string | null) {
+export function rollbackPriceBatch(db: Database.Database, batchId: number, actor: string, reason?: string | null, opts: { force?: boolean } = {}) {
   const original = getPriceBatch(db, batchId)
   if (!original) return null
   if (original.batch.status === 'rolled_back') throw new Error('Batch уже откатан')
@@ -42,8 +42,11 @@ export function rollbackPriceBatch(db: Database.Database, batchId: number, actor
       if (ch.entityType !== 'product' || ch.oldPrice == null) continue
       const cur = db.prepare(`SELECT price FROM products WHERE id=?`).get(ch.productId) as { price: number } | undefined
       if (!cur) continue
+      if (cur.price !== ch.newPrice && !opts.force) {
+        throw new Error(`PRICE_CONFLICT: цена товара #${ch.productId} уже изменена после batch (сейчас ${cur.price}, ожидалось ${ch.newPrice})`)
+      }
       if (cur.price !== ch.oldPrice) upd.run(ch.oldPrice, t, ch.productId)
-      changes.push({ productId: ch.productId, oldPrice: cur.price, newPrice: ch.oldPrice, entityType: 'product', entityId: ch.entityId })
+      if (cur.price !== ch.oldPrice) changes.push({ productId: ch.productId, oldPrice: cur.price, newPrice: ch.oldPrice, entityType: 'product', entityId: ch.entityId })
     }
     recordPriceChanges(db, rb, changes)
     db.prepare(`UPDATE price_change_batches SET status='rolled_back' WHERE id=?`).run(batchId)

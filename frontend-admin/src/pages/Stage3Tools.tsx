@@ -15,7 +15,7 @@ export default function Stage3Tools() {
   const [history, setHistory] = useState<Row[]>([])
   const [diff, setDiff] = useState<Row | null>(null)
   const [health, setHealth] = useState<Row | null>(null)
-  const [importText, setImportText] = useState(''); const [importPreview, setImportPreview] = useState<{ line: number; name: string; price: number; productId: number | null; status: string }[]>([])
+  const [importText, setImportText] = useState(''); const [importToken, setImportToken] = useState(''); const [importPreview, setImportPreview] = useState<{ line: number; name: string; price: number; productId: number | null; oldPrice: number | null; newPrice: number | null; status: string }[]>([])
   const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); try { await fn() } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBusy('') } }
   const show = (v: unknown) => <pre className="mt-3 max-h-72 overflow-auto rounded-xl bg-surface-1 p-3 text-xs">{JSON.stringify(v, null, 2)}</pre>
   return (
@@ -43,7 +43,7 @@ export default function Stage3Tools() {
         <Card className="p-4">
           <div className="font-semibold">Импорт прайса в каталог</div>
           <Field label="CSV: name;price;volume"><textarea className="mt-1 w-full rounded border border-line p-2 text-sm" rows={4} value={importText} onChange={(e) => setImportText(e.target.value)} /></Field>
-          <div className="mt-2 flex gap-2"><Button loading={busy === 'ipreview'} onClick={() => void run('ipreview', async () => { const r = await api<{ rows: typeof importPreview }>('/products/price-import/preview', { method: 'POST', body: { text: importText } }); setImportPreview(r.rows) })}>Preview импорта</Button><Button loading={busy === 'iapply'} onClick={() => void run('iapply', async () => { const items = importPreview.filter((r) => r.status === 'ok' && r.productId).map((r) => ({ productId: r.productId!, newPrice: r.price })); await api('/products/price-import/apply', { method: 'POST', body: { items, reason: 'UI import' } }); toast.push('Импорт применён') })}>Применить ok-строки</Button></div>
+          <div className="mt-2 flex gap-2"><Button loading={busy === 'ipreview'} onClick={() => void run('ipreview', async () => { const r = await api<{ previewToken: string; rows: typeof importPreview }>('/products/price-import/preview', { method: 'POST', body: { text: importText } }); setImportPreview(r.rows); setImportToken(r.previewToken) })}>Preview импорта</Button><Button loading={busy === 'iapply'} onClick={() => void run('iapply', async () => { await api('/products/price-import/apply', { method: 'POST', body: { previewToken: importToken, reason: 'UI import' } }); toast.push('Импорт применён') })}>Применить ok-строки</Button></div>
           {importPreview.length > 0 && show(importPreview)}
         </Card>
         <Card className="p-4">

@@ -6,15 +6,16 @@ import { bad } from '../../lib/errors'
 import { featureFlagEnabled } from '../../lib/featureFlags'
 import { resolveProductUnitCost } from './productCost'
 import { createPriceBatch, getPriceBatch, listPriceHistory, recordPriceChanges, rollbackPriceBatch } from './priceHistory'
-import { unitCostMap } from './costTechCards'
+import { unitCostMap, projectCard } from './costTechCards'
 import { enqueueProductSync } from './enqueue'
+import * as XLSX from 'xlsx'
 
 const now = () => Date.now()
 const requireFlag = (key: Parameters<typeof featureFlagEnabled>[1]) => { if (!featureFlagEnabled(db, key)) throw bad(`feature disabled: ${key}`, 403) }
 const strip = <T extends Record<string, unknown>>(r: T) => { const o: Record<string, unknown> = {}; for (const [k, v] of Object.entries(r)) o[k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] = v; return o }
 
 function parseCatalogCsv(text: string) {
-  const rows: { line: number; name: string; price: number; volume: string; productId: number | null; matchedName: string | null; status: string }[] = []
+  const rows: { line: number; name: string; price: number; volume: string; productId: number | null; oldPrice: number | null; newPrice: number | null; matchedName: string | null; status: string; error?: string | null }[] = []
   const lines = text.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!.trim(); if (!raw) continue
@@ -22,18 +23,19 @@ function parseCatalogCsv(text: string) {
     if (i === 0 && /назван|name|товар|цена|price/i.test(raw)) continue
     const name = parts[0] ?? '', rawPrice = parts[1] ?? '', volume = parts[2] ?? ''
     const price = Number(rawPrice.replace(',', '.').replace(/[^\d.-]/g, ''))
-    let productId: number | null = null; let matchedName: string | null = null; let status = 'ok'; let error: string | null = null
+    let productId: number | null = null; let oldPrice: number | null = null; let matchedName: string | null = null; let status = 'ok'; let error: string | null = null
     if (!name) error = 'нет названия'
     else if (!Number.isFinite(price) || price < 0) error = 'некорректная цена'
     if (!error) {
       const byId = /^\d+$/.test(name) ? db.prepare(`SELECT id, name, variant_label AS variantLabel FROM products WHERE id=?`).get(Number(name)) as { id: number; name: string; variantLabel: string | null } | undefined : undefined
       const candidates = byId ? [byId] : db.prepare(`SELECT id, name, variant_label AS variantLabel FROM products WHERE name=? COLLATE NOCASE`).all(name) as { id: number; name: string; variantLabel: string | null }[]
       const filtered = volume ? candidates.filter((p) => String(p.variantLabel ?? '').toLowerCase().includes(volume.toLowerCase())) : candidates
-      if (filtered.length === 1) { productId = filtered[0]!.id; matchedName = filtered[0]!.name }
+      if (filtered.length === 1) { productId = filtered[0]!.id; matchedName = filtered[0]!.name; const prow = db.prepare(`SELECT price FROM products WHERE id=?`).get(productId) as { price: number } | undefined; oldPrice = prow ? Number(prow.price) : null }
       else if (filtered.length > 1) { status = 'needs_review'; error = 'несколько товаров' }
       else { status = 'needs_review'; error = 'товар не найден' }
     } else status = 'error'
-    rows.push({ line: i + 1, name, price: Number.isFinite(price) ? Math.max(0, Math.round(price)) : 0, volume, productId, matchedName, status: error ? status : 'ok' })
+    const newPrice = Number.isFinite(price) ? Math.max(0, Math.round(price)) : 0
+    rows.push({ line: i + 1, name, price: newPrice, volume, productId, oldPrice, newPrice, matchedName, status: error ? status : 'ok', error })
   }
   return rows
 }
@@ -53,32 +55,47 @@ export const adminStage3Routes = new Hono()
     requireFlag('FEATURE_PRICE_ROLLBACK')
     const role = c.get('adminRole' as never) as string | undefined
     if (role !== 'owner' && role !== 'manager') throw bad('Недостаточно прав', 403)
-    const body = await c.req.json().catch(() => ({})) as { reason?: string } | null
+    const body = await c.req.json().catch(() => ({})) as { reason?: string; force?: boolean } | null
+    if (body?.force && role !== 'owner') throw bad('force rollback доступен только владельцу', 403)
     try {
-      const res = rollbackPriceBatch(db, Number(c.req.param('batchId')), role, body?.reason)
+      const res = rollbackPriceBatch(db, Number(c.req.param('batchId')), role, body?.reason, { force: body?.force === true })
       if (!res) throw bad('Batch не найден', 404)
       return c.json({ ok: true, ...res })
     } catch (e) {
+      if (e instanceof Error && e.message.startsWith('PRICE_CONFLICT')) throw bad(e.message, 409)
       if (e instanceof Error && /rolled_back|Откат|уже откатан/.test(e.message)) throw bad(e.message, 400)
       throw e
     }
   })
   .post('/products/price-import/preview', zValidator('json', z.object({ text: z.string().min(1).max(200_000) })), (c) => {
     requireFlag('FEATURE_PRICE_IMPORT_CATALOG')
-    return c.json({ ok: true, rows: parseCatalogCsv(c.req.valid('json').text) })
+    const rows = parseCatalogCsv(c.req.valid('json').text)
+    const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    const actor = c.get('adminRole' as never) as string | undefined ?? 'admin'
+    db.prepare(`INSERT INTO price_import_previews(token,actor,expires_at,rows_json,created_at) VALUES(?,?,?,?,?)`).run(token, actor, now() + 30 * 60_000, JSON.stringify(rows), now())
+    return c.json({ ok: true, previewToken: token, expiresAt: now() + 30 * 60_000, rows })
   })
   .post('/products/price-import/apply', zValidator('json', z.object({
+    previewToken: z.string().min(1).max(120),
     reason: z.string().max(300).nullable().optional(),
-    items: z.array(z.object({ productId: z.number().int().positive(), newPrice: z.number().int().min(0) })).min(1).max(2000),
+    lines: z.array(z.number().int().positive()).max(2000).optional(),
   })), async (c) => {
     requireFlag('FEATURE_PRICE_IMPORT_CATALOG')
-    const role = c.get('adminRole' as never) as string | undefined ?? 'admin'
-    const p = c.req.valid('json'); const t = now(); const changes: { productId: number; oldPrice: number | null; newPrice: number }[] = []
-    for (const it of p.items) {
-      const cur = db.prepare(`SELECT id, price FROM products WHERE id=?`).get(it.productId) as { id: number; price: number } | undefined
-      if (!cur) throw bad(`Товар ${it.productId} не найден`, 404)
-      if (cur.price !== it.newPrice) changes.push({ productId: it.productId, oldPrice: cur.price, newPrice: it.newPrice })
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner' && role !== 'manager') throw bad('Недостаточно прав', 403)
+    const p = c.req.valid('json'); const t = now()
+    const pv = db.prepare(`SELECT token, expires_at AS expiresAt, rows_json AS rowsJson FROM price_import_previews WHERE token=?`).get(p.previewToken) as { token: string; expiresAt: number; rowsJson: string } | undefined
+    if (!pv || pv.expiresAt < t) throw bad('Preview истёк или не найден', 400)
+    const allRows = JSON.parse(pv.rowsJson) as Array<{ line: number; productId: number | null; oldPrice: number | null; newPrice: number | null; status: string }>
+    const selected = p.lines?.length ? allRows.filter((r) => p.lines!.includes(r.line)) : allRows.filter((r) => r.status === 'ok')
+    const changes: { productId: number; oldPrice: number | null; newPrice: number }[] = []
+    for (const r of selected) {
+      if (r.status !== 'ok' || !r.productId || r.newPrice == null) throw bad(`Строка ${r.line} требует ручной проверки или не готова`, 400)
+      const cur = db.prepare(`SELECT id, price FROM products WHERE id=?`).get(r.productId) as { id: number; price: number } | undefined
+      if (!cur) throw bad(`Товар ${r.productId} не найден`, 404)
+      if (cur.price !== r.newPrice) changes.push({ productId: r.productId, oldPrice: cur.price, newPrice: r.newPrice })
     }
+    db.prepare(`DELETE FROM price_import_previews WHERE token=?`).run(p.previewToken)
     if (!changes.length) return c.json({ ok: true, batchId: null, changed: 0 })
     const res = db.transaction(() => {
       const batchId = createPriceBatch(db, { source: 'import', actor: role, reason: p.reason ?? 'Импорт прайса в каталог' })
@@ -140,6 +157,8 @@ export const adminStage3Routes = new Hono()
   })
   .post('/cost/tech-cards/:id/versions/:versionId/rollback', (c) => {
     requireFlag('FEATURE_TECHCARD_VERSION_DIFF')
+    const role = c.get('adminRole' as never) as string | undefined
+    if (role !== 'owner' && role !== 'manager') throw bad('Недостаточно прав', 403)
     const id = Number(c.req.param('id')); const vid = Number(c.req.param('versionId')); const t = now()
     const src = db.prepare(`SELECT v.id, v.method_text AS methodText FROM tech_card_versions v JOIN tech_cards c ON c.id=v.card_id WHERE v.id=? AND c.id=?`).get(vid, id) as { id: number; methodText: string | null } | undefined
     if (!src) throw bad('Версия не найдена', 404)
@@ -151,7 +170,9 @@ export const adminStage3Routes = new Hono()
       for (const r of rows) ins.run(nid, r.sort_order, r.stock_item_id, r.child_card_id, r.qty_brutto, r.loss_cold_pct, r.loss_hot_pct, r.qty_netto, r.qty_yield, r.line_role, r.price_mode, r.manual_unit_cost_kop)
       return nid
     })()
-    return c.json({ ok: true, versionId: newVid, note: `Откат к версии #${vid}` })
+    const card = db.prepare(`SELECT status FROM tech_cards WHERE id=?`).get(id) as { status: string } | undefined
+    const projection = card?.status === 'active' ? projectCard(id) : null
+    return c.json({ ok: true, versionId: newVid, note: `Откат к версии #${vid}`, projection })
   })
   .get('/cost/tech-cards/:id/export', (c) => {
     requireFlag('FEATURE_TECHCARD_EXPORT')
@@ -159,7 +180,16 @@ export const adminStage3Routes = new Hono()
     const version = vid ? db.prepare(`SELECT id FROM tech_card_versions WHERE id=? AND card_id=?`).get(vid, id) : db.prepare(`SELECT id FROM tech_card_versions WHERE card_id=? AND valid_from<=? ORDER BY valid_from DESC,id DESC LIMIT 1`).get(id, now())
     if (!version) throw bad('Версия не найдена', 404)
     const rows = db.prepare(`SELECT COALESCE(si.name, tc.name, '') AS name, COALESCE(si.unit,'') AS unit, l.qty_brutto AS qty, l.loss_cold_pct AS cold, l.loss_hot_pct AS hot, l.line_role AS role, l.price_mode AS priceMode, l.manual_unit_cost_kop AS manualCost FROM tech_card_lines l LEFT JOIN stock_items si ON si.id=l.stock_item_id LEFT JOIN tech_cards tc ON tc.id=l.child_card_id WHERE l.version_id=? ORDER BY l.sort_order,l.id`).all((version as { id: number }).id) as Record<string, unknown>[]
+    const card = db.prepare(`SELECT name, output_qty AS outputQty, output_unit AS outputUnit, method_text AS methodText FROM tech_cards WHERE id=?`).get(id) as Record<string, unknown> | undefined
+    const meta = [['card_id', id], ['card_name', card?.name ?? ''], ['version_id', (version as { id: number }).id], ['output_qty', card?.outputQty ?? ''], ['output_unit', card?.outputUnit ?? ''], ['method', card?.methodText ?? ''], ['exported_at', new Date().toISOString()]]
+    const data = [...meta, [], ['name', 'unit', 'qty', 'loss_cold', 'loss_hot', 'role', 'price_mode', 'manual_cost_kop'], ...rows.map((r) => [r.name, r.unit, r.qty, r.cold, r.hot, r.role, r.priceMode, r.manualCost])]
+    if (c.req.query('format') === 'xlsx') {
+      const ws = XLSX.utils.aoa_to_sheet(data)
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Techcard')
+      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+      return new Response(new Uint8Array(buf), { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="techcard-${id}.xlsx"` } })
+    }
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const csv = ['name,unit,qty,loss_cold,loss_hot,role,price_mode,manual_cost_kop', ...rows.map((r) => [r.name, r.unit, r.qty, r.cold, r.hot, r.role, r.priceMode, r.manualCost].map(esc).join(','))].join('\n')
+    const csv = data.map((row) => row.map(esc).join(',')).join('\n')
     return new Response(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="techcard-${id}.csv"` } })
   })
