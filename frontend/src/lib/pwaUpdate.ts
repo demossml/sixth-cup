@@ -11,6 +11,7 @@
  * проверяем /version.json, ждём controllerchange и перезагружаем один раз с guard.
  */
 import { clientLog } from './clientLog'
+import { getStored, setStored } from './storage'
 
 declare const __APP_BUILD_ID__: string
 
@@ -87,13 +88,13 @@ function errorMessage(err: unknown): string {
 function reloadOnce(reason: string): void {
   if (reloading || typeof window === 'undefined') return
   try {
-    const previous = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) ?? 0)
+    const previous = Number(getStored(RELOAD_GUARD_KEY, 'session') ?? 0)
     if (Number.isFinite(previous) && Date.now() - previous < RELOAD_GUARD_MS) {
       emit({ status: 'error', error: 'Повторная перезагрузка остановлена' })
       log('pwa_reload_guard', { reason })
       return
     }
-    sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()))
+    setStored(RELOAD_GUARD_KEY, String(Date.now()), 'session')
   } catch {
     /* sessionStorage can be unavailable in private mode */
   }

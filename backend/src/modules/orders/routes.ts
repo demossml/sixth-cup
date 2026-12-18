@@ -298,6 +298,19 @@ orderGuestRoutes.post('/:id/pay', async (c) => {
   if (!yookassaConfigured()) {
     return c.json({ ok: false, error: 'payments_disabled', message: 'Онлайн-оплата пока недоступна — оплатите на кассе.' }, 503)
   }
+  const idemRaw = (c.req.header('idempotency-key') || '').trim().slice(0, 120)
+  const idemKey = idemRaw ? `u${userId}:${idemRaw}` : null
+  if (idemKey) {
+    try {
+      const prev = dbOf(c).prepare(`SELECT result_id AS resultId FROM idempotency_keys WHERE key=? AND scope='pay_order' AND user_id=?`)
+        .get(idemKey, userId) as { resultId: string } | undefined
+      if (prev) {
+        const p = dbOf(c).prepare(`SELECT payment_id AS paymentId, confirmation_url AS confirmationUrl, amount FROM preorder_payments WHERE order_id=? AND status='pending' AND confirmation_url IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
+          .get(id) as { paymentId: string; confirmationUrl: string; amount: number } | undefined
+        if (p) return c.json({ ok: true, orderId: id, paymentId: p.paymentId, confirmationUrl: p.confirmationUrl, amountRub: p.amount, order: getOrder(dbOf(c), id) })
+      }
+    } catch { /* old DB without idempotency table */ }
+  }
   const r = await startOnlinePayment(dbOf(c), {
     orderId: id,
     userId,
@@ -305,6 +318,12 @@ orderGuestRoutes.post('/:id/pay', async (c) => {
     createPayment: (a) => createYkPayment(a),
   })
   if (!r.ok) return c.json(r, r.error === 'not_found' ? 404 : 409)
+  if (idemKey) {
+    try {
+      dbOf(c).prepare(`INSERT OR REPLACE INTO idempotency_keys(key, scope, user_id, result_id, created_at) VALUES(?,?,?,?,?)`)
+        .run(idemKey, 'pay_order', userId, id, Math.floor(Date.now() / 1000))
+    } catch { /* non-critical */ }
+  }
   const order = getOrder(dbOf(c), id)
   return c.json({
     ok: true,
