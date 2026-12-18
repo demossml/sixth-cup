@@ -23,8 +23,10 @@ function stage2InvoiceDate(raw: unknown, text: string, fallbackTs: number): stri
   const explicit = typeof raw === 'string' ? raw.trim() : ''
   let value = explicit
   if (!value) {
-    const m = /(?:дата|date)[^\d]{0,20}(\d{2})[./](\d{2})[./](\d{4})/i.exec(text)
-    if (m) value = `${m[3]}-${m[2]}-${m[1]}`
+    const iso = /(?:дата|date)[^\d]{0,20}(\d{4})-(\d{2})-(\d{2})/i.exec(text)
+    const dmY = /(?:дата|date)[^\d]{0,20}(\d{2})[./](\d{2})[./](\d{4})/i.exec(text)
+    if (iso) value = `${iso[1]}-${iso[2]}-${iso[3]}`
+    else if (dmY) value = `${dmY[3]}-${dmY[2]}-${dmY[1]}`
   }
   if (!value) return localDayString(fallbackTs)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw bad('invoice_date_invalid', 400)

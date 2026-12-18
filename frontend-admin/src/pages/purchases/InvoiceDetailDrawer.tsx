@@ -17,7 +17,7 @@ type InvoiceLine = {
 }
 type StockItemOption = { id: number; name: string; unit: string; packageQty?: number | null }
 type StoreOption = { uuid: string; name: string }
-type RowDraft = { key: string; stockItemId: string; qty: string; costRub: string; expiresDate: string; lotCode: string }
+type RowDraft = { key: string; lineId?: number; stockItemId: string; qty: string; costRub: string; expiresDate: string; lotCode: string }
 
 const money = (kop: number) => new Intl.NumberFormat('ru-RU').format(Math.round((Number(kop) || 0) / 100)) + ' ₽'
 const date = (ms: number | null | undefined) => ms == null ? '—' : fmtDateTime(ms)
@@ -37,6 +37,7 @@ export default function InvoiceDetailDrawer({
   const [number, setNumber] = useState('')
   const [storeUuid, setStoreUuid] = useState('')
   const [notes, setNotes] = useState('')
+  const [dueDate, setDueDate] = useState('')
   const [rows, setRows] = useState<RowDraft[]>([])
   useEffect(() => { if (!invoiceId) return; detail.reload(); items.reload(); stores.reload() }, [invoiceId])
   useEffect(() => {
@@ -46,8 +47,9 @@ export default function InvoiceDetailDrawer({
     setNumber(inv.number || '')
     setStoreUuid(inv.storeUuid || '')
     setNotes(inv.notes || '')
+    setDueDate(localDate(inv.dueAt))
     setRows((detail.data?.lines ?? []).map((l) => ({
-      key: `l-${l.id}`, stockItemId: String(l.stockItemId), qty: String(l.qty), costRub: String(Number(l.unitCostKop || 0) / 100),
+      key: `l-${l.id}`, lineId: l.id, stockItemId: String(l.stockItemId), qty: String(l.qty), costRub: String(Number(l.unitCostKop || 0) / 100),
       expiresDate: localDate(l.expiresAt), lotCode: l.lotCode || '',
     })))
   }, [detail.data])
@@ -56,12 +58,25 @@ export default function InvoiceDetailDrawer({
   const debt = inv ? Math.max(0, (inv.debtKop ?? inv.totalKop - inv.paidKop)) : 0
   const editable = Boolean(inv && inv.status === 'draft' && (inv.canEditDraft ?? Number(inv.acceptancesCount ?? 0) === 0))
   const totalPreview = rows.reduce((s, r) => s + Math.round((Number(r.qty) || 0) * Math.round((Number(r.costRub) || 0) * 100)), 0)
+  const itemOptions = (() => {
+    const map = new Map<number, string>()
+    for (const it of items.data?.items ?? []) map.set(it.id, `${it.name} (${it.unit})`)
+    for (const l of lines) if (!map.has(l.stockItemId)) map.set(l.stockItemId, `${l.itemName} (${l.unit}) — неактивен`)
+    return [...map.entries()]
+  })()
+  const dirty = Boolean(editable && inv && (
+    dateValue !== (inv.invoiceDate || localDate(inv.createdAt)) ||
+    number !== (inv.number || '') ||
+    storeUuid !== (inv.storeUuid || '') ||
+    notes !== (inv.notes || '') ||
+    dueDate !== localDate(inv.dueAt) ||
+    JSON.stringify(rows.map((r) => [r.lineId ?? null, r.stockItemId, r.qty, r.costRub, r.expiresDate, r.lotCode])) !== JSON.stringify(lines.map((l) => [l.id, String(l.stockItemId), String(l.qty), String(Number(l.unitCostKop || 0) / 100), localDate(l.expiresAt), l.lotCode || '']))
+  ))
 
   const saveDraft = async () => {
     if (!inv) return
     if (!dateValue) { toast.push('Укажите дату накладной', 'bad'); return }
     const payloadLines = rows.filter((r) => Number(r.stockItemId) > 0 && Number(r.qty) > 0)
-    if (!payloadLines.length) { toast.push('Добавьте хотя бы одну строку', 'bad'); return }
     setBusy('save')
     try {
       await api(`/purchases/invoices/${inv.id}/draft`, {
@@ -71,8 +86,10 @@ export default function InvoiceDetailDrawer({
           number: number || null,
           storeUuid: storeUuid || null,
           notes: notes || null,
+          dueAt: dueDate ? new Date(dueDate + 'T12:00:00').getTime() : null,
           expectedUpdatedAt: inv.updatedAt,
           lines: payloadLines.map((r) => ({
+            lineId: r.lineId,
             stockItemId: Number(r.stockItemId),
             qty: Number(r.qty),
             unitCostKop: Math.round((Number(r.costRub) || 0) * 100),
@@ -138,13 +155,14 @@ export default function InvoiceDetailDrawer({
                 <Field label="Дата накладной *"><Input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} required /></Field>
                 <Field label="Номер"><Input value={number} onChange={(e) => setNumber(e.target.value)} /></Field>
                 <Field label="Точка прихода"><Select value={storeUuid} onChange={(e) => setStoreUuid(e.target.value)}><option value="">Общий склад</option>{(stores.data?.stores ?? []).map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}</Select></Field>
+                <Field label="Срок оплаты"><Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
                 <Field label="Заметка"><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
               </div>
               <div className="text-[12px] font-medium text-ink-secondary">Состав черновика</div>
               <div className="space-y-2">
                 {rows.map((r) => (
                   <div key={r.key} className="grid gap-2 rounded-xl border border-line p-2 sm:grid-cols-6">
-                    <Field label="Товар"><Select value={r.stockItemId} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, stockItemId: e.target.value } : x))}><option value="">—</option>{(items.data?.items ?? []).map((it) => <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>)}</Select></Field>
+                    <Field label="Товар"><Select value={r.stockItemId} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, stockItemId: e.target.value } : x))}><option value="">—</option>{itemOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
                     <Field label="Кол-во"><Input type="number" min={0} step="any" value={r.qty} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, qty: e.target.value } : x))} /></Field>
                     <Field label="Цена, ₽"><Input type="number" min={0} step="any" value={r.costRub} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, costRub: e.target.value } : x))} /></Field>
                     <Field label="Годен до"><Input type="date" value={r.expiresDate} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, expiresDate: e.target.value } : x))} /></Field>
@@ -156,7 +174,8 @@ export default function InvoiceDetailDrawer({
               <Button size="sm" variant="secondary" onClick={() => setRows((all) => [...all, emptyRow()])}>+ Добавить товар</Button>
               <div className="flex flex-wrap gap-2">
                 <Button loading={busy === 'save'} disabled={!!busy || !dateValue} onClick={() => void saveDraft()}>Сохранить черновик</Button>
-                <Button variant="secondary" loading={busy === 'post'} disabled={!!busy || !rows.length || !dateValue} onClick={() => void post()}>Провести накладную</Button>
+                <Button variant="secondary" loading={busy === 'post'} disabled={!!busy || dirty || !rows.length || !dateValue} title={dirty ? 'Сначала сохраните черновик' : undefined} onClick={() => void post()}>Провести накладную</Button>
+                {dirty && <span className="self-center text-xs text-warn">Есть несохранённые изменения — сначала сохраните черновик</span>}
               </div>
             </div>
           )}

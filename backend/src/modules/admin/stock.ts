@@ -761,6 +761,7 @@ export const adminStock = new Hono()
         dueAt: z.number().int().optional().nullable(),
         notes: z.string().max(2000).optional().nullable(),
         lines: z.array(z.object({
+          lineId: z.number().int().positive().optional(),
           stockItemId: z.number().int().positive(),
           qty: z.number().positive(),
           unitCostKop: z.number().finite().min(0),
@@ -774,10 +775,10 @@ export const adminStock = new Hono()
       const id = Number(c.req.param('id'))
       const p = c.req.valid('json')
       const inv = db.prepare(`SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, number, due_at AS dueAt,
-        notes, COALESCE(invoice_date, date(created_at / 1000, 'unixepoch')) AS invoiceDate, created_at AS createdAt, updated_at AS updatedAt
+        notes, total_kop AS totalKop, COALESCE(invoice_date, date(created_at / 1000, 'unixepoch', '+3 hours')) AS invoiceDate, created_at AS createdAt, updated_at AS updatedAt
         FROM purchase_invoices WHERE id=?`).get(id) as {
           id: number; status: string; supplierId: number; storeUuid: string | null; number: string | null;
-          dueAt: number | null; notes: string | null; invoiceDate: string | null; createdAt: number; updatedAt: number
+          dueAt: number | null; notes: string | null; invoiceDate: string | null; totalKop: number; createdAt: number; updatedAt: number
         } | undefined
       if (!inv) throw bad('Накладная не найдена', 404)
       if (inv.status !== 'draft') throw bad('invoice_not_draft', 409)
@@ -788,16 +789,30 @@ export const adminStock = new Hono()
       const total = p.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostKop), 0)
       const t = now()
       db.transaction(() => {
-        for (const l of p.lines) {
+        const existingLines = db.prepare('SELECT id, stock_item_id AS stockItemId, order_line_id AS orderLineId FROM purchase_invoice_lines WHERE invoice_id=?').all(id) as Array<{ id: number; stockItemId: number; orderLineId: number | null }>
+        const byId = new Map(existingLines.map((l) => [l.id, l]))
+        const orderLinkByStock = new Map<number, number | null>()
+        for (const l of existingLines) if (l.orderLineId != null && !orderLinkByStock.has(l.stockItemId)) orderLinkByStock.set(l.stockItemId, l.orderLineId)
+        const resolved = p.lines.map((l) => {
           const item = db.prepare('SELECT id, active FROM stock_items WHERE id=?').get(l.stockItemId) as { id: number; active: number } | undefined
           if (!item) throw bad(`Позиция склада ${l.stockItemId} не найдена`, 404)
-        }
+          const prev = l.lineId != null ? byId.get(l.lineId) : undefined
+          const sameExisting = prev && prev.stockItemId === l.stockItemId
+          if (!item.active && !sameExisting) throw bad(`Позиция склада ${l.stockItemId} деактивирована`, 400)
+          const orderLineId = sameExisting ? prev?.orderLineId ?? null : (orderLinkByStock.get(l.stockItemId) ?? null)
+          return { ...l, orderLineId }
+        })
         db.prepare(`UPDATE purchase_invoices SET invoice_date=?, number=?, store_uuid=?, due_at=?, notes=?, total_kop=?, updated_at=? WHERE id=?`)
           .run(invoiceDate, p.number === undefined ? inv.number : (p.number ?? null), storeUuid, p.dueAt === undefined ? inv.dueAt : (p.dueAt ?? null), p.notes === undefined ? inv.notes : (p.notes ?? null), total, t, id)
         db.prepare('DELETE FROM purchase_invoice_lines WHERE invoice_id=?').run(id)
-        const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id, stock_item_id, qty, unit_cost_kop, expires_at, lot_code) VALUES(?,?,?,?,?,?)`)
-        for (const l of p.lines) ins.run(id, l.stockItemId, l.qty, l.unitCostKop, l.expiresAt ?? null, l.lotCode ?? null)
+        const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id, stock_item_id, qty, unit_cost_kop, expires_at, lot_code, order_line_id) VALUES(?,?,?,?,?,?,?)`)
+        for (const l of resolved) ins.run(id, l.stockItemId, l.qty, l.unitCostKop, l.expiresAt ?? null, l.lotCode ?? null, l.orderLineId)
       })()
+      ;(c as unknown as { set: (k: string, v: unknown) => void }).set('audit', {
+        entity: 'purchase_invoices', entityId: String(id), summary: 'Черновик накладной сохранён',
+        before: { invoiceDate: inv.invoiceDate, totalKop: inv.totalKop, number: inv.number },
+        after: { invoiceDate, totalKop: total, number: p.number === undefined ? inv.number : p.number },
+      })
       return c.json({ ok: true, invoiceDate, totalKop: total, updatedAt: t })
     },
   )
@@ -807,7 +822,8 @@ export const adminStock = new Hono()
     const id = Number(c.req.param('id'))
     const inv = db
       .prepare(
-        `SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, order_id AS orderId
+        `SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, order_id AS orderId,
+                COALESCE(invoice_date, date(created_at / 1000, 'unixepoch', '+3 hours')) AS invoiceDate
          FROM purchase_invoices WHERE id=?`,
       )
       .get(id) as
