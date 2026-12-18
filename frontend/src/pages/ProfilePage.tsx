@@ -13,6 +13,7 @@ import { syncStatus } from '../lib/syncStatus'
 import { ArrowLeft, Camera, ChevronRight, Copy, CreditCard, Download, LogOut, RefreshCw, Users, Wallet } from '../lib/icons'
 import { displayNickname } from '../lib/guestName'
 import OrderTemplates from '../components/OrderTemplates'
+import CoffeePassCard from '../components/CoffeePassCard'
 import { getStored, setStored, removeStored } from '../lib/storage'
 
 const ScanModal = lazy(() => import('../components/ScanModal'))
@@ -113,6 +114,7 @@ export default function ProfilePage() {
       <div className="px-4 pt-4 space-y-3">
         {note && <p className={`text-sm ${note.ok ? 'text-ok' : 'text-bad'}`}>{note.text}</p>}
 
+        <CoffeePassCard />
         <OrderTemplates />
 
         <button

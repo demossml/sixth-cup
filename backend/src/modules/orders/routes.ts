@@ -27,6 +27,7 @@ import { ensurePaymentTables, returnUrlFor, startOnlinePayment, syncPendingPayme
 import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
 import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
 import { buildCardProof } from '../loyalty/proof'
+import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -333,6 +334,24 @@ orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId:
   return c.json({ ok: true, session: s })
 })
 
+orderGuestRoutes.get('/subscriptions/offers', (c) => {
+  return c.json({ ok: true, plans: listSubscriptionPlans(dbOf(c) as unknown as Parameters<typeof listSubscriptionPlans>[0]) })
+})
+orderGuestRoutes.get('/subscriptions/active', (c) => {
+  return c.json({ ok: true, subscription: getActiveSubscription(dbOf(c) as unknown as Parameters<typeof getActiveSubscription>[0], c.get('userId')) })
+})
+orderGuestRoutes.post('/subscriptions', zValidator('json', z.object({ planCode: z.string().min(1).max(40) })), (c) => {
+  const p = c.req.valid('json')
+  const sub = createSubscription(dbOf(c) as unknown as Parameters<typeof createSubscription>[0], c.get('userId'), p.planCode)
+  if (!sub) return c.json({ ok: false, error: 'plan_not_found', message: 'Тариф не найден' }, 404)
+  return c.json({ ok: true, subscription: sub }, sub.status === 'active' ? 200 : 201)
+})
+orderGuestRoutes.post('/subscriptions/:id/cancel', (c) => {
+  const sub = cancelSubscription(dbOf(c) as unknown as Parameters<typeof cancelSubscription>[0], c.get('userId'), c.req.param('id'))
+  if (!sub) return c.json({ ok: false, error: 'not_found' }, 404)
+  return c.json({ ok: true, subscription: sub })
+})
+
 // ВАЖНО: /active объявлен до /:id, иначе «active» попадёт в параметр.
 orderGuestRoutes.get('/active', (c) => {
   ensurePreorderTables(dbOf(c))
@@ -449,6 +468,21 @@ export const orderDeviceRoutes = new Hono<DeviceEnv>()
 
 // P0-01: credential проверяет deviceStoreAuth (device token либо валидный прокси-токен).
 orderDeviceRoutes.use('/orders/*', deviceStoreAuth)
+orderDeviceRoutes.use('/subscriptions/*', deviceStoreAuth)
+orderDeviceRoutes.post('/subscriptions/confirm', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { paymentRef?: string; qrPayload?: string }
+  const ref = String(body.paymentRef || body.qrPayload || '').replace(/^scpass:/, '')
+  const sub = confirmSubscription(dbOf(c) as unknown as Parameters<typeof confirmSubscription>[0], ref)
+  if (!sub) return c.json({ ok: false, error: 'not_found', message: 'Пасс не найден' }, 404)
+  return c.json({ ok: true, subscription: sub })
+})
+orderDeviceRoutes.post('/subscriptions/redeem', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { paymentRef?: string; qrPayload?: string; orderId?: string | null }
+  const ref = String(body.paymentRef || body.qrPayload || '').replace(/^scpass:/, '')
+  const r = redeemSubscription(dbOf(c) as unknown as Parameters<typeof redeemSubscription>[0], ref, c.get('storeId'), body.orderId ?? null)
+  if (!r.ok) return c.json({ ok: false, error: r.error, message: r.error === 'daily_limit' ? 'Лимит на сегодня исчерпан' : r.error === 'period_limit' ? 'Лимит пасса исчерпан' : 'Пасс не активен' }, 409)
+  return c.json(r)
+})
 orderDeviceRoutes.use('/qr-pay/*', deviceStoreAuth)
 orderDeviceRoutes.post('/qr-pay/resolve', async (c) => {
   const body = await c.req.json().catch(() => ({})) as { token?: string }

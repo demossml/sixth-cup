@@ -213,6 +213,26 @@ export async function createOrder(
 
 
 
+
+export type SubscriptionPlan = { id: number; code: string; title: string; priceRub: number; periodDays: number; drinksLimit: number; dailyLimit: number; active: number }
+export type CustomerSubscription = { id: string; planId: number; status: string; paymentRef: string; qrPayload: string; startedAt: number | null; currentPeriodEnd: number | null; autoRenew: boolean; createdAt: number; updatedAt: number }
+export async function listSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  const { res, data } = await jsonFetch('/api/orders/subscriptions/offers')
+  return res.ok && data.ok && Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : []
+}
+export async function getActiveSubscription(): Promise<CustomerSubscription | null> {
+  const { res, data } = await jsonFetch('/api/orders/subscriptions/active')
+  return res.ok && data.ok ? ((data.subscription as CustomerSubscription | null) ?? null) : null
+}
+export async function createSubscription(planCode: string): Promise<CustomerSubscription | null> {
+  const { res, data } = await jsonFetch('/api/orders/subscriptions', { method: 'POST', body: JSON.stringify({ planCode }) })
+  return res.ok && data.ok ? (data.subscription as CustomerSubscription) : null
+}
+export async function cancelSubscription(id: string): Promise<CustomerSubscription | null> {
+  const { res, data } = await jsonFetch(`/api/orders/subscriptions/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? (data.subscription as CustomerSubscription) : null
+}
+
 export type QrPaymentSession = {
   id: string; token: string; status: string; amountRub: number; storeId: number
   qrPayload: string; expiresAt: number; paidAt: number | null
