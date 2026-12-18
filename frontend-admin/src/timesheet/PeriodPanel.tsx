@@ -48,6 +48,9 @@ export default function PeriodPanel({
                     ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button>
                     : <span title="Проведённый период может открыть только владелец" style={{ fontSize: 11, color: '#667085' }}>Открыть: только владелец</span>
                 ) : locked && canReopen ? <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть…</Button> : null}
+                {k === 'month' && p.status === 'reopened' && canReopen && (['closed', 'posted'].includes(periods.half_1?.status) || ['closed', 'posted'].includes(periods.half_2?.status)) ? (
+                  <Button size="sm" variant="danger" onClick={() => { onClose(); onReopen(p) }}>Открыть половины</Button>
+                ) : null}
               </div>
             </div>
           )

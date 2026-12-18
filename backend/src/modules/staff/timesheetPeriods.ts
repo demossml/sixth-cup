@@ -409,7 +409,8 @@ export function reopenPeriod(
 ) {
   const period = getPeriodById(db, input.periodId)
   if (!period) throw bad('period not found', 404)
-  if (!['closed', 'posted'].includes(period.status)) throw bad('period is not closed', 409)
+  const monthRepair = period.kind === 'month' && period.status === 'reopened'
+  if (!['closed', 'posted'].includes(period.status) && !monthRepair) throw bad('period is not closed', 409)
   const role = input.actorRole || 'owner'
   if (!['owner', 'manager'].includes(role)) throw bad('reopen_forbidden', 403)
   if (period.status === 'posted' && role !== 'owner') throw bad('reopen_posted_owner_only', 403)
@@ -448,7 +449,7 @@ export function reopenPeriod(
   }
   let reversedPosting = false
   const tx = db.transaction(() => {
-    reversedPosting = reopenRow(period, revision, period.status === 'posted' ? 'period.reopen_posted' : 'period.reopen')
+    if (!monthRepair) reversedPosting = reopenRow(period, revision, period.status === 'posted' ? 'period.reopen_posted' : 'period.reopen')
     if (period.kind === 'month') {
       // Открытие месяца должно открыть и половины: findLockingPeriod проверяет half_1/half_2.
       const halves = db.prepare(`SELECT * FROM timesheet_periods WHERE store_uuid=? AND substr(period_key,1,7)=? AND kind IN ('half_1','half_2')`).all(period.store_uuid, monthKey) as PeriodRow[]
@@ -472,7 +473,7 @@ export function reopenPeriod(
     before: { status: period.status, revision: period.revision }, after: { status: 'reopened', revision },
     reason, actor: input.actor, actorRole: role, revision, at: now,
   })
-  return { ok: true, period: getPeriodById(db, period.id), revision, reversedPosting }
+  return { ok: true, period: getPeriodById(db, period.id), revision: monthRepair ? period.revision : revision, reversedPosting, cascadeRepair: monthRepair }
 }
 
 export function periodHistory(db: Database.Database, periodId: number) {

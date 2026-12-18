@@ -574,6 +574,9 @@ export default function Timesheet() {
           {lockedPeriods.length > 0 && (
             <div className={`ts-banner ${isMonthPosted ? 'posted' : 'locked'}`} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <span><b>Закрытые периоды:</b> {lockedPeriods.map((p) => `${periodLabel(p)} (${pStatusLabel(p.status)})`).join(', ')} · правки заблокированы.</span>
+              {period && period.status === 'reopened' && lockedPeriods.some((p) => p.kind !== 'month') && (
+                <Button size="sm" variant="danger" loading={busy === 'reopen'} onClick={() => void openReopen(period as unknown as PeriodLite)}>Открыть все половины</Button>
+              )}
               {lockedPeriods.map((p) => {
                 const posted = p.status === 'posted'
                 const can = posted ? canReopenPosted : canReopen

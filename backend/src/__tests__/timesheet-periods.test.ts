@@ -118,6 +118,8 @@ describe('timesheet periods lifecycle and permissions', () => {
       expect(listed.body.periods.find((p: any) => p.periodKey === key)?.status).toBe('reopened')
     }
     expect((await call('PUT', '/timesheet', { storeUuid: STORE, updates: [{ staffId: staff.id, day: `${month}-10`, status: 'work', start: '09:00', end: '18:00' }] })).status).toBe(200)
+    const manualFact = await call('POST', '/timesheet/actual/override', { storeUuid: STORE, day: `${month}-10`, sourceKind: 'manual_fact', effectiveStaffId: staff.id, minutesOverride: 300, reason: 'Ручной факт после открытия' })
+    expect(manualFact.status).toBe(200)
     const history = await call('GET', `/timesheet/audit?storeUuid=${STORE}&limit=100`)
     expect(history.body.audit.some((a: any) => a.action === 'period.reopen_cascade')).toBe(true)
   })
