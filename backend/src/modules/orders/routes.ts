@@ -29,6 +29,7 @@ import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, ma
 import { buildCardProof } from '../loyalty/proof'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
+import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -335,6 +336,10 @@ orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId:
   return c.json({ ok: true, session: s })
 })
 
+orderGuestRoutes.get('/gift-cards', (c) => c.json({ ok: true, giftCards: listGiftCards(dbOf(c) as unknown as Parameters<typeof listGiftCards>[0], c.get('userId')) }))
+orderGuestRoutes.post('/gift-cards', zValidator('json', z.object({ amountRub: z.number().int().min(100).max(50000), message: z.string().max(200).nullable().optional() })), (c) => { const p = c.req.valid('json'); return c.json({ ok: true, giftCard: createGiftCard(dbOf(c) as unknown as Parameters<typeof createGiftCard>[0], c.get('userId'), p.amountRub, p.message) }, 201) })
+orderGuestRoutes.get('/gift-cards/:code', (c) => { const g = getGiftCard(dbOf(c) as unknown as Parameters<typeof getGiftCard>[0], c.req.param('code')); return g ? c.json({ ok: true, giftCard: g }) : c.json({ ok: false, error: 'not_found' }, 404) })
+
 orderGuestRoutes.get('/offers', (c) => {
   const res = listOffersForUser(dbOf(c) as unknown as Parameters<typeof listOffersForUser>[0], c.get('userId'))
   return c.json({ ok: true, ...res })
@@ -480,6 +485,9 @@ export const orderDeviceRoutes = new Hono<DeviceEnv>()
 
 // P0-01: credential проверяет deviceStoreAuth (device token либо валидный прокси-токен).
 orderDeviceRoutes.use('/orders/*', deviceStoreAuth)
+orderDeviceRoutes.use('/gift-cards/*', deviceStoreAuth)
+orderDeviceRoutes.post('/gift-cards/confirm', async (c) => { const b = await c.req.json().catch(() => ({})) as { code?: string }; const g = confirmGiftCard(dbOf(c) as unknown as Parameters<typeof confirmGiftCard>[0], String(b.code || '')); return g ? c.json({ ok: true, giftCard: g }) : c.json({ ok: false, error: 'not_found' }, 404) })
+orderDeviceRoutes.post('/gift-cards/redeem', async (c) => { const b = await c.req.json().catch(() => ({})) as { code?: string; userId?: number | null }; const r = redeemGiftCard(dbOf(c) as unknown as Parameters<typeof redeemGiftCard>[0], String(b.code || ''), c.get('storeId'), b.userId ?? null); if (!r.ok) return c.json({ ok: false, error: r.error }, 409); return c.json({ ok: true, giftCard: r.giftCard }) })
 orderDeviceRoutes.use('/offers/*', deviceStoreAuth)
 orderDeviceRoutes.post('/offers/redeem', async (c) => {
   const body = await c.req.json().catch(() => ({})) as { claimCode?: string; orderId?: string | null }

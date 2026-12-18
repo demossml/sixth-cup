@@ -215,6 +215,17 @@ export async function createOrder(
 
 
 
+
+export type GiftCard = { id: string; code: string; amountRub: number; message?: string | null; status: string; qrPayload: string; createdAt: number; activatedAt: number | null; redeemedAt: number | null; expiresAt: number }
+export async function listGiftCards(): Promise<GiftCard[]> {
+  const { res, data } = await jsonFetch('/api/orders/gift-cards')
+  return res.ok && data.ok && Array.isArray(data.giftCards) ? (data.giftCards as GiftCard[]) : []
+}
+export async function createGiftCard(amountRub: number, message?: string): Promise<GiftCard | null> {
+  const { res, data } = await jsonFetch('/api/orders/gift-cards', { method: 'POST', body: JSON.stringify({ amountRub, message: message ?? null }) })
+  return res.ok && data.ok ? (data.giftCard as GiftCard) : null
+}
+
 export type PersonalOffer = { id: number; code: string; title: string; description?: string | null; discountType: string; value: number; minAmountRub: number; maxPerUser: number; claimed?: boolean }
 export type RfmInfo = { segment: string; orders: number; totalRub: number; daysSinceLast: number | null }
 export async function listOffers(): Promise<{ offers: PersonalOffer[]; claimed: Array<Record<string, unknown>>; rfm: RfmInfo } | null> {
