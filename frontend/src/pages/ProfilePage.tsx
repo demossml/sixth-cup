@@ -53,7 +53,6 @@ export default function ProfilePage() {
   }
 
   async function downloadRecovery() {
-    const QRCode = (await import('qrcode')).default
     const url = await QRCode.toDataURL(recovery, { errorCorrectionLevel: 'M', margin: 3, width: 480 })
     const a = document.createElement('a')
     a.href = url; a.download = '6-7-coffee-account.png'; a.click()
