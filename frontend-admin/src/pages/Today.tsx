@@ -12,6 +12,7 @@ import { hourlyOption } from '../analytics2/charts'
 import { useBreakpoint } from '../analytics2/useBreakpoint'
 import type { HourlyResp, LiveResp, ReceiptsResp } from '../analytics2/types'
 import { alertRoute, goalProgressText, hourlyCsv, todayLabel } from './todayHelpers'
+import ClientFunnelCard from '../components/ClientFunnelCard'
 
 type FailedDoc = { docId: string; storeUuid: string; storeName: string; type: string; at: number; error: string }
 
@@ -250,6 +251,7 @@ export default function Today() {
           </Drawer>
         </>
       )}
+      <ClientFunnelCard />
     </section>
   )
 }

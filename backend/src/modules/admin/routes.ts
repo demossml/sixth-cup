@@ -124,6 +124,7 @@ import { adminEvotorTokens } from './evotorTokens'
 import { queryLogs, log, LOG_SOURCES, LOG_LEVELS, type LogLevel, type LogSource } from '../../lib/logBuffer'
 import { ProductPushService } from '../../integrations/evotor/sync/ProductPushService'
 import { adminAnalytics } from './analytics'
+import { adminClientFunnel } from './clientFunnel'
 import { adminAnalyticsV2 } from './analyticsV2/routes'
 import { adminAi } from './ai'
 import { adminAiV2 } from '../ai/routes'
@@ -3576,6 +3577,7 @@ adminRoutes.route('/', adminSalesLines) // P02: ручной бэкфилл от
 adminRoutes.route('/', adminStockItemCard) // P07: карточка позиции учёта (/stock/items/:id/movements|usage)
 adminRoutes.route('/', adminCostRecalc) // P12: пакетный пересчёт cost_price (dryRun + флаг)
 adminRoutes.route('/', adminAnalytics)
+adminRoutes.route('/', adminClientFunnel)
 adminRoutes.route('/', adminAnalyticsV2) // аналитика v2: /analytics/v2/* (только чтение)
 adminRoutes.route('/', adminAi)
 adminRoutes.route('/', adminAiV2) // Grisha 2.0: threads/chat/tool traces
