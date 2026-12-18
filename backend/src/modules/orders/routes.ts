@@ -25,6 +25,8 @@ import {
 import { allowRequest } from '../../lib/rateLimit'
 import { ensurePaymentTables, returnUrlFor, startOnlinePayment, syncPendingPayment } from '../payments/service'
 import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
+import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
+import { buildCardProof } from '../loyalty/proof'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -313,6 +315,24 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
   }
 })
 
+orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId: storeIdSchema, amountRub: z.number().int().positive().max(100000) })), (c) => {
+  const p = c.req.valid('json')
+  try {
+    const session = createQrPaymentSession(dbOf(c) as unknown as Parameters<typeof createQrPaymentSession>[0], { userId: c.get('userId'), storeId: Number(p.storeId), amountRub: p.amountRub })
+    return c.json({ ok: true, session }, 201)
+  } catch (e) { return c.json({ ok: false, error: (e as Error).message || 'error', message: 'Не удалось создать QR-сессию' }, 400) }
+})
+.get('/qr-pay/sessions/:token', (c) => {
+  const s = getQrPaymentSession(dbOf(c) as unknown as Parameters<typeof getQrPaymentSession>[0], c.req.param('token'))
+  if (!s || s.userId !== c.get('userId')) return c.json({ ok: false, error: 'not_found' }, 404)
+  return c.json({ ok: true, session: s })
+})
+.post('/qr-pay/sessions/:token/cancel', (c) => {
+  const s = cancelQrPaymentSession(dbOf(c) as unknown as Parameters<typeof cancelQrPaymentSession>[0], c.req.param('token'), c.get('userId'))
+  if (!s) return c.json({ ok: false, error: 'not_found' }, 404)
+  return c.json({ ok: true, session: s })
+})
+
 // ВАЖНО: /active объявлен до /:id, иначе «active» попадёт в параметр.
 orderGuestRoutes.get('/active', (c) => {
   ensurePreorderTables(dbOf(c))
@@ -429,6 +449,21 @@ export const orderDeviceRoutes = new Hono<DeviceEnv>()
 
 // P0-01: credential проверяет deviceStoreAuth (device token либо валидный прокси-токен).
 orderDeviceRoutes.use('/orders/*', deviceStoreAuth)
+orderDeviceRoutes.use('/qr-pay/*', deviceStoreAuth)
+orderDeviceRoutes.post('/qr-pay/resolve', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { token?: string }
+  const token = String(body.token || '')
+  const s = getQrPaymentSession(dbOf(c) as unknown as Parameters<typeof getQrPaymentSession>[0], token)
+  if (!s) return c.json({ ok: false, error: 'not_found', message: 'QR не найден' }, 404)
+  if (s.storeId !== c.get('storeId')) return c.json({ ok: false, error: 'wrong_store', message: 'QR от другой точки' }, 403)
+  return c.json({ ok: true, session: s, cardProof: buildCardProof(s.userId) })
+})
+orderDeviceRoutes.post('/qr-pay/confirm', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { token?: string }
+  const r = markQrPaymentPaid(dbOf(c) as unknown as Parameters<typeof markQrPaymentPaid>[0], String(body.token || ''), c.get('storeId'))
+  if (!r.ok) return c.json({ ok: false, error: r.error, message: r.error === 'wrong_store' ? 'QR от другой точки' : 'QR недействителен' }, r.error === 'not_found' ? 404 : 409)
+  return c.json({ ok: true, session: r.session })
+})
 
 orderDeviceRoutes.get('/orders/resolve', async (c) => {
   ensurePreorderTables(dbOf(c))

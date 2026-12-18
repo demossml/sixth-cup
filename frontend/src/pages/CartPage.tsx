@@ -5,6 +5,7 @@ import { useApp } from '../lib/app'
 import { buildMenuItems, formatPrice, hoursLabel, storeHours, type MenuDirectory } from '../lib/menuModel'
 import PaymentMethodSheet, { type PaymentChannel } from '../components/order/PaymentMethodSheet'
 import PayConfirmSheet from '../components/order/PayConfirmSheet'
+import QrPaySheet from '../components/QrPaySheet'
 import {
   clearCart,
   createOrder,
@@ -52,6 +53,7 @@ export default function CartPage() {
   const [channel, setChannel] = useState<PaymentChannel>(payChannel ?? 'sbp')
   const [methodOpen, setMethodOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [qrPayOpen, setQrPayOpen] = useState(false)
   const [benefit, setBenefit] = useState<BenefitChoice>(null)
   const [quote, setQuote] = useState<QuoteResponse | null>(null)
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
@@ -415,6 +417,15 @@ export default function CartPage() {
           </div>
         )}
         {templateNote && <p className="mt-1 text-center text-[12px] text-ink-secondary">{templateNote}</p>}
+
+        {lines.length > 0 && store && (
+          <div className="mt-3 flex justify-center">
+            <button type="button" onClick={() => setQrPayOpen(true)} className="text-[13px] font-semibold text-brand underline">
+              Показать QR для оплаты на кассе
+            </button>
+          </div>
+        )}
+        {store && storeId != null && <QrPaySheet open={qrPayOpen} storeId={storeId} amountRub={quote ? quote.total : total} onClose={() => setQrPayOpen(false)} />}
 
         <p className="mt-3 text-[12px] leading-[18px] text-ink-secondary text-center">
           Финальная цена и чек — на кассе. После создания QR состав не меняется.

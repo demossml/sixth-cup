@@ -212,6 +212,24 @@ export async function createOrder(
 }
 
 
+
+export type QrPaymentSession = {
+  id: string; token: string; status: string; amountRub: number; storeId: number
+  qrPayload: string; expiresAt: number; paidAt: number | null
+}
+export async function createQrPaymentSession(storeId: number, amountRub: number): Promise<QrPaymentSession | null> {
+  const { res, data } = await jsonFetch('/api/orders/qr-pay/sessions', { method: 'POST', body: JSON.stringify({ storeId, amountRub }) })
+  return res.ok && data.ok ? (data.session as QrPaymentSession) : null
+}
+export async function getQrPaymentSession(token: string): Promise<QrPaymentSession | null> {
+  const { res, data } = await jsonFetch(`/api/orders/qr-pay/sessions/${encodeURIComponent(token)}`)
+  return res.ok && data.ok ? (data.session as QrPaymentSession) : null
+}
+export async function cancelQrPaymentSession(token: string): Promise<QrPaymentSession | null> {
+  const { res, data } = await jsonFetch(`/api/orders/qr-pay/sessions/${encodeURIComponent(token)}/cancel`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? (data.session as QrPaymentSession) : null
+}
+
 export type OrderTemplate = {
   id: number
   name: string
