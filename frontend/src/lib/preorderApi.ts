@@ -288,6 +288,12 @@ export async function getGoogleWalletUrl(): Promise<string | null> {
   return res.ok && data.ok ? String(data.saveUrl) : null
 }
 
+export type AssistantReply = { reply: string; suggestions?: string[]; products?: Array<{ id: number; name: string; price: number }>; template?: OrderTemplate; order?: OrderOut | null }
+export async function askAssistant(message: string): Promise<AssistantReply | null> {
+  const { res, data } = await jsonFetch('/api/orders/assistant', { method: 'POST', body: JSON.stringify({ message }) })
+  return res.ok && data.ok ? (data as unknown as AssistantReply) : null
+}
+
 export type OrderTemplate = {
   id: number
   name: string

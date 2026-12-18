@@ -358,6 +358,40 @@ orderGuestRoutes.get('/wallet/google', (c) => {
   }
 })
 
+orderGuestRoutes.post('/assistant', zValidator('json', z.object({ message: z.string().trim().min(1).max(500) })), (c) => {
+  const message = c.req.valid('json').message.toLowerCase()
+  const userId = c.get('userId')
+  const db = dbOf(c)
+  const activeId = findActiveOrderId(userId)
+  if (/(заказ|статус|готов|где мой|забрать)/.test(message)) {
+    if (!activeId) return c.json({ ok: true, reply: 'Сейчас активного заказа нет. Могу помочь выбрать напиток или повторить любимый заказ.', suggestions: ['Повторить любимый заказ', 'Что посоветуешь?'] })
+    const order = getOrder(db, activeId)
+    return c.json({ ok: true, reply: `Ваш заказ ${order?.shortCode ?? ''} сейчас: ${order?.status ?? 'неизвестно'}${order?.etaMinutes != null ? `, примерно через ${order.etaMinutes} мин` : ''}.`, order, suggestions: ['Повторить любимый заказ'] })
+  }
+  if (/(повтор|снова|как в прошлый|любим)/.test(message)) {
+    try {
+      const row = db.prepare('SELECT id, name, store_id AS storeId, payload_json AS payloadJson FROM customer_order_templates WHERE user_id=? ORDER BY updated_at DESC LIMIT 1').get(userId) as { id: number; name: string; storeId: number; payloadJson: string } | undefined
+      if (row) {
+        const tpl = { id: row.id, name: row.name, storeId: row.storeId, ...JSON.parse(row.payloadJson) }
+        return c.json({ ok: true, reply: `Нашёл любимый заказ «${row.name}». Можно открыть его в корзине и проверить актуальность цен.`, template: tpl, suggestions: ['Открыть любимый заказ', 'Что посоветуешь?'] })
+      }
+    } catch { /* ignore */ }
+    return c.json({ ok: true, reply: 'Сохранённых любимых заказов пока нет. Добавьте напитки в корзину и сохраните заказ в профиле.', suggestions: ['Что посоветуешь?'] })
+  }
+  const keywords = /(матч|чай|кофе|раф|капучино|латте|сладк|без кофеина|холодн)/.test(message)
+  const like = keywords ? message.replace(/[^a-zа-яё0-9 ]/gi, ' ').trim().split(/\s+/).filter((w) => w.length >= 4).slice(0, 3) : []
+  let rows: Array<{ id: number; name: string; price: number }> = []
+  try {
+    if (like.length) {
+      const q = `SELECT id, name, price FROM products WHERE available=1 AND (${like.map(() => 'lower(name) LIKE ?').join(' OR ')}) ORDER BY sort_order, id LIMIT 5`
+      rows = db.prepare(q).all(...like.map((w) => `%${w.toLowerCase()}%`)) as Array<{ id: number; name: string; price: number }>
+    }
+    if (!rows.length) rows = db.prepare('SELECT id, name, price FROM products WHERE available=1 ORDER BY sort_order, id LIMIT 3').all() as Array<{ id: number; name: string; price: number }>
+  } catch { /* ignore */ }
+  const suggestions = rows.map((r) => `${r.name} — ${r.price} ₽`)
+  return c.json({ ok: true, reply: rows.length ? 'Вот что можно попробовать из меню. Цены и состав проверятся при добавлении в корзину.' : 'Меню сейчас недоступно, попробуйте открыть его позже.', products: rows, suggestions })
+})
+
 orderGuestRoutes.get('/offers', (c) => {
   const res = listOffersForUser(dbOf(c) as unknown as Parameters<typeof listOffersForUser>[0], c.get('userId'))
   return c.json({ ok: true, ...res })
