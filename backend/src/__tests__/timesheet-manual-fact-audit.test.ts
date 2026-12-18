@@ -70,6 +70,8 @@ describe('audit: manual fact in timesheet', () => {
     await plan(day)
     const p = await call('POST', '/timesheet/actual/override', manualPayload(day, staffWithUuid, 360, { sourceKind: 'plan' }))
     expect(p.status).toBe(200)
+    const tsPlan = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-11`)
+    expect(tsPlan.body.actual.some((x: any) => x.day === day && x.employeeUuid === empUuid && x.minutes === 360)).toBe(true)
     const m = await call('POST', '/timesheet/actual/override', manualPayload(day, staffWithUuid, 450))
     expect(m.status).toBe(200)
     const rows = db.prepare(`SELECT source_kind, status, minutes_override FROM timesheet_actual_overrides WHERE store_uuid=? AND business_day=? AND effective_employee_uuid=? ORDER BY id`).all(STORE, day, empUuid) as any[]
@@ -124,4 +126,22 @@ describe('audit: manual fact in timesheet', () => {
     expect(rows.some((x: any) => x.employeeUuid === empUuid && x.minutes === 300)).toBe(true)
     expect(rows.some((x: any) => x.employeeUuid === `staff:${staffWithoutUuid}` && x.minutes === 180)).toBe(true)
   })
+  it('T22: manual fact clears a previous fact deletion exclusion for the same plan employee', async () => {
+    const day = '2026-11-21'
+    await plan(day, staffWithUuid, '08:00', '21:00')
+    const del = await call('POST', '/timesheet/actual/delete', { storeUuid: STORE, day, staffId: staffWithUuid, alsoPlan: false, reason: 'Удалить старый факт' })
+    expect(del.status).toBe(200)
+    const before = db.prepare(`SELECT COUNT(*) n FROM timesheet_fact_deletions WHERE store_uuid=? AND day=? AND employee_uuid=?`).get(STORE, day, empUuid) as { n: number }
+    expect(before.n).toBe(1)
+    const tsBefore = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-11`)
+    expect(tsBefore.body.reconciliation.some((x: any) => x.day === day && x.staffId === staffWithUuid)).toBe(false)
+    const fact = await call('POST', '/timesheet/actual/override', manualPayload(day, staffWithUuid, 780))
+    expect(fact.status).toBe(200)
+    const after = db.prepare(`SELECT COUNT(*) n FROM timesheet_fact_deletions WHERE store_uuid=? AND day=? AND employee_uuid=?`).get(STORE, day, empUuid) as { n: number }
+    expect(after.n).toBe(0)
+    const tsAfter = await call('GET', `/timesheet?storeUuid=${STORE}&month=2026-11`)
+    expect(tsAfter.body.actual.some((x: any) => x.day === day && x.employeeUuid === empUuid && x.sourceKind === 'manual_fact' && x.minutes === 780)).toBe(true)
+    expect(tsAfter.body.reconciliation.some((x: any) => x.day === day && x.staffId === staffWithUuid && x.actualMinutes === 780)).toBe(true)
+  })
+
 })

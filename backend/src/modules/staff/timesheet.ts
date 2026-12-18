@@ -387,6 +387,12 @@ export function buildTimesheet(
   try {
     const rows = db.prepare(`SELECT day, employee_uuid AS employeeUuid FROM timesheet_fact_deletions WHERE store_uuid=? AND day>=? AND day<=?`).all(storeUuid, b.start, b.end) as Array<{ day: string; employeeUuid: string }>
     for (const r of rows) excludedKeys.add(`${r.day}|${r.employeeUuid}`)
+    // Явный активный override (ручной факт/замена) новее старой отметки удаления:
+    // после deleteActualShift пользователь может снова ввести факт за тот же день.
+    const activeOverrides = db.prepare(`SELECT business_day AS day, effective_employee_uuid AS employeeUuid FROM timesheet_actual_overrides WHERE store_uuid=? AND business_day>=? AND business_day<=? AND status='active'`).all(storeUuid, b.start, b.end) as Array<{ day: string; employeeUuid: string | null }>
+    for (const o of activeOverrides) {
+      if (o.employeeUuid) excludedKeys.delete(`${o.day}|${o.employeeUuid}`)
+    }
   } catch { /* table may be absent on old DB before migration */ }
   const notExcluded = (r: RawActual) => !(r.employeeUuid && excludedKeys.has(`${r.day}|${r.employeeUuid}`))
   const rawActual = actualRawForRange(db, storeUuid, b.start, b.end, tz, dayStartHour).filter(notExcluded)
@@ -877,6 +883,9 @@ export function saveOverride(
     throw bad(`sourceRef required for ${sourceKind}`, 400)
   }
   const tx = db.transaction(() => {
+    try {
+      db.prepare(`DELETE FROM timesheet_fact_deletions WHERE store_uuid=? AND day=? AND employee_uuid=?`).run(input.storeUuid, input.day, uuid ?? '')
+    } catch { /* table may be absent on old DB */ }
     if (sourceKind === 'manual_fact' || sourceKind === 'plan') {
       try {
         db.prepare(`UPDATE timesheet_actual_overrides SET status='reverted', updated_at=? WHERE store_uuid=? AND business_day=? AND COALESCE(effective_employee_uuid,'')=? AND source_kind IN ('manual_fact','plan') AND status='active'`)
