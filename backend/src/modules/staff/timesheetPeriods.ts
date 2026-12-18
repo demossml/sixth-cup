@@ -399,8 +399,8 @@ export function reopenPeriod(
   db: Database.Database,
   input: {
     periodId: number
-    reason: string
-    confirmation: string
+    reason?: string
+    confirmation?: string
     reopenSecret?: string
     actor: string
     actorRole?: string
@@ -413,11 +413,10 @@ export function reopenPeriod(
   const role = input.actorRole || 'owner'
   if (!['owner', 'manager'].includes(role)) throw bad('reopen_forbidden', 403)
   if (period.status === 'posted' && role !== 'owner') throw bad('reopen_posted_owner_only', 403)
-  const reason = (input.reason || '').trim()
-  if (reason.length < 10) throw bad('reason_required', 400)
+  const reason = (input.reason || 'Открытие периода для исправления').trim()
+  if (reason.length < 3) throw bad('reason_required', 400)
   const confirmation = (input.confirmation || '').trim().toUpperCase()
-  if (!['ОТКРЫТЬ', 'ЗАКРЫТЬ'].includes(confirmation)) throw bad('confirmation_required', 400)
-  if (config.timesheetReopenSecret && input.reopenSecret !== config.timesheetReopenSecret) throw bad('reopen_secret_required', 403)
+  if (confirmation && !['ОТКРЫТЬ', 'ЗАКРЫТЬ'].includes(confirmation)) throw bad('confirmation_required', 400)
   const now = input.now ?? Date.now()
   const revision = period.revision + 1
   const monthKey = periodMonth(period)

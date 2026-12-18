@@ -7,21 +7,14 @@ export default function ReopenDialog({
 }: {
   open: boolean; periodId: number | null; periodKey: string; posted: boolean; onClose: () => void; onDone: () => void
 }) {
-  const [reason, setReason] = useState('')
-  const [confirmation, setConfirmation] = useState('')
-  const [secret, setSecret] = useState('')
-  const [ack, setAck] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => { if (open) { setReason(''); setConfirmation(''); setSecret(''); setAck(false); setErr('') } }, [open, periodId])
+  useEffect(() => { if (open) { setErr('') } }, [open, periodId])
   if (!open || !periodId) return null
   const submit = async () => {
-    if (reason.trim().length < 10) { setErr('Причина должна быть не короче 10 символов'); return }
-    if (confirmation.trim().toUpperCase() !== 'ОТКРЫТЬ') { setErr('Для подтверждения введите слово ОТКРЫТЬ'); return }
-    if (!ack) { setErr('Подтвердите, что изменение будет зафиксировано в истории'); return }
     setBusy(true); setErr('')
     try {
-      await api(`/timesheet/periods/${periodId}/reopen`, { method: 'POST', body: { reason: reason.trim(), confirmation: confirmation.trim(), reopenSecret: secret.trim() || undefined } })
+      await api(`/timesheet/periods/${periodId}/reopen`, { method: 'POST', body: { reason: 'Открытие периода для исправления', confirmation: 'ОТКРЫТЬ' } })
       onDone(); onClose()
     } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось открыть период') } finally { setBusy(false) }
   }
@@ -32,19 +25,6 @@ export default function ReopenDialog({
         <div style={{ fontSize: 12, color: '#667085', marginBottom: 8 }}>
           {posted ? 'Будет создана обратная проводка и новая ревизия. Доступно только владельцу.' : 'Предыдущий снимок сохранится, ревизия увеличится.'} Все действия попадут в аудит.
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, margin: '8px 0' }}>
-          <input id="ts-reopen-ack" type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-          <label htmlFor="ts-reopen-ack">Я понимаю последствия и подтверждаю изменение периода</label>
-        </div>
-        <Field label="Причина (обязательно, минимум 10 символов)">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Например: ошибка корректировки сотрудника, согласовано с бухгалтером" />
-        </Field>
-        <Field label="Подтверждение: введите ОТКРЫТЬ">
-          <Input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} autoComplete="off" />
-        </Field>
-        <Field label="Секрет / пароль повторного открытия (если настроен)">
-          <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
-        </Field>
         {err && <div style={{ color: '#b04a4a', fontSize: 12, marginTop: 8 }}>{err}</div>}
         <div className="st-confirm__actions">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Отмена</Button>

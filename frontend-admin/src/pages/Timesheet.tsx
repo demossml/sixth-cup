@@ -7,7 +7,6 @@ import TimesheetCalendar from '../timesheet/TimesheetCalendar'
 import TimesheetGrid, { type CellUpdate } from '../timesheet/TimesheetGrid'
 import ShiftDrawer from '../timesheet/ShiftDrawer'
 import PeriodCloseDialog from '../timesheet/PeriodCloseDialog'
-import ReopenDialog from '../timesheet/ReopenDialog'
 import PeriodHistory from '../timesheet/PeriodHistory'
 import TemplateEditor from '../timesheet/TemplateEditor'
 import DayOverrideDialog from '../timesheet/DayOverrideDialog'
@@ -57,7 +56,6 @@ export default function Timesheet() {
   const [onlyDiff, setOnlyDiff] = useState(false)
   const [busy, setBusy] = useState('')
   const [closeOpen, setCloseOpen] = useState(false)
-  const [reopenOpen, setReopenOpen] = useState(false)
   const [historyId, setHistoryId] = useState<number | null>(null)
   const [tplOpen, setTplOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -66,7 +64,6 @@ export default function Timesheet() {
   const [dayPanelDay, setDayPanelDay] = useState<string | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [periodOpen, setPeriodOpen] = useState(false)
-  const [reopenSel, setReopenSel] = useState<{ id: number | null; key: string; posted: boolean } | null>(null)
   const [clearOpen, setClearOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [gridResetKey, setGridResetKey] = useState(0)
@@ -87,7 +84,7 @@ export default function Timesheet() {
     const next = `#/timesheet${p.toString() ? `?${p.toString()}` : ''}`
     if (window.location.hash !== next) window.history.replaceState(null, '', next)
   }, [storeUuid, month, tab, payrollPeriod])
-  useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setReopenOpen(false); setReopenSel(null); setHistoryOpen(false); setHistoryId(null); setClearOpen(false); setDayOpen(false); setTplOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
+  useEffect(() => { setSelected(null); setDrawerOpen(false); setDayPanelDay(null); setMoreOpen(false); setPeriodOpen(false); setConfirmRequest(null); setHistoryOpen(false); setHistoryId(null); setClearOpen(false); setDayOpen(false); setTplOpen(false); setGridResetKey((k) => k + 1) }, [storeUuid, month])
 
   const q = storeUuid ? `storeUuid=${encodeURIComponent(storeUuid)}&month=${encodeURIComponent(month)}&kind=month` : ''
   const ts = useApi<TSResp>(storeUuid ? `/timesheet?${q}` : null)
@@ -126,7 +123,17 @@ export default function Timesheet() {
     const list = lockedPeriods.filter((p) => day >= p.start && day <= p.end)
     return list.find((p) => p.kind === 'month') ?? list[0] ?? null
   }
-  const openReopen = (p: PeriodLite) => { setReopenSel({ id: p.id, key: p.key, posted: p.status === 'posted' }); setReopenOpen(true) }
+  const openReopen = async (p: PeriodLite) => {
+    if (busy) return
+    setBusy('reopen')
+    try {
+      await api(`/timesheet/periods/${p.id}/reopen`, { method: 'POST', body: { reason: 'Открытие периода для исправления', confirmation: 'ОТКРЫТЬ' } })
+      push('Период открыт для исправления')
+      reloadAll(true)
+    } catch (e) {
+      push(e instanceof Error ? e.message : 'Не удалось открыть период', 'bad')
+    } finally { setBusy('') }
+  }
   const lockedReasonForDay = (day: string | null | undefined): string | null => {
     const p = lockedPeriodForDay(day)
     if (!p) return null
@@ -485,7 +492,6 @@ export default function Timesheet() {
     if (!selected || !ts.data) return undefined
     return resolveDayEntries(ts.data, selected.day).find((e) => e.plan?.staffId === selected.staffId || (!e.plan && e.factEmp?.id === selected.staffId))
   }, [selected, ts.data])
-  const reopenTarget = reopenSel ?? (period ? { id: period.id, key: period.key, posted: period.status === 'posted' } : { id: null, key: month, posted: false })
   return (
     <section>
       <PageHeader
@@ -572,7 +578,7 @@ export default function Timesheet() {
                 const posted = p.status === 'posted'
                 const can = posted ? canReopenPosted : canReopen
                 return can
-                  ? <Button key={p.key} size="sm" variant="danger" onClick={() => openReopen(p)}>Открыть {periodLabel(p)}</Button>
+                  ? <Button key={p.key} size="sm" variant="danger" onClick={() => void openReopen(p)}>Открыть {periodLabel(p)}</Button>
                   : <span key={p.key} title="Проведённый период может открыть только владелец" style={{ fontSize: 11 }}>Открыть {periodLabel(p)}: только владелец</span>
               })}
             </div>
@@ -630,7 +636,7 @@ export default function Timesheet() {
       <ShiftDrawer
         open={drawerOpen} ts={ts.data} selected={selected} overrides={activeOverrides} locked={selectedLocked} busy={busy}
         lockedReason={selectedLocked ? (lockedReasonForDay(selected?.day) ?? (locked ? 'Период закрыт — правки заблокированы.' : !canWrite ? 'Нет прав на изменение табеля.' : null)) : null}
-        onOpenPeriod={selectedLocked && selected ? () => { const p = lockedPeriodForDay(selected.day); if (p) { setDrawerOpen(false); openReopen(p) } } : undefined}
+        onOpenPeriod={selectedLocked && selected ? () => { const p = lockedPeriodForDay(selected.day); if (p) { setDrawerOpen(false); void openReopen(p) } } : undefined}
         onClose={() => setDrawerOpen(false)} onSavePlan={savePlan} onDeletePlan={deleteSelectedPlan}
         onQuickReplace={(id, minutes, payload) => replaceActual({ staffId: selected?.staffId ?? id, day: selected?.day ?? '', effectiveStaffId: id, minutesOverride: minutes, reason: payload.reason, reasonCode: payload.reasonCode, reasonDetail: payload.reasonDetail })}
         onSaveOverride={saveOverride} onRevertOverride={revertOverride}
@@ -643,7 +649,7 @@ export default function Timesheet() {
         <DayPanel
           open={dayPanelDay != null} day={dayPanelDay || ''} ts={ts.data} locked={locked || !canWrite || Boolean(dayPanelDay && lockedDays.includes(dayPanelDay))} canDelete={canWrite} busy={busy}
           lockedReason={dayPanelDay && (locked || lockedDays.includes(dayPanelDay)) ? (lockedReasonForDay(dayPanelDay) ?? 'Период закрыт — правки заблокированы.') : (!canWrite ? 'Нет прав на изменение табеля.' : null)}
-          onOpenPeriod={dayPanelDay ? () => { const p = lockedPeriodForDay(dayPanelDay); if (p) { setDayPanelDay(null); openReopen(p) } } : undefined}
+          onOpenPeriod={dayPanelDay ? () => { const p = lockedPeriodForDay(dayPanelDay); if (p) { setDayPanelDay(null); void openReopen(p) } } : undefined}
           onClose={() => setDayPanelDay(null)}
           onSelectShift={(staffId, day) => { setDayPanelDay(null); setSelected({ staffId, day }); setDrawerOpen(true) }}
           onAddShift={addShift}
@@ -654,7 +660,6 @@ export default function Timesheet() {
       {storeUuid && <PeriodCloseDialog open={closeOpen} storeUuid={storeUuid} month={month} initialKind={closeKind} onClose={() => setCloseOpen(false)} onDone={() => { reloadAll(true); push('Период закрыт') }} />}
       {storeUuid && ts.data && <ClearPlanDialog open={clearOpen} storeUuid={storeUuid} month={month} employees={ts.data.employees} defaultStaffId={selected?.staffId} defaultDay={selected?.day || null} onClose={() => setClearOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
       {storeUuid && <DayOverrideDialog open={dayOpen} storeUuid={storeUuid} month={month} defaultDay={selected?.day || dayPanelDay || month + '-01'} onClose={() => setDayOpen(false)} onDone={(m) => { push(m); reloadAll(true) }} />}
-      <ReopenDialog open={reopenOpen} periodId={reopenTarget.id} periodKey={reopenTarget.key} posted={reopenTarget.posted} onClose={() => { setReopenOpen(false); setReopenSel(null) }} onDone={() => { reloadAll(true); setReopenSel(null); push('Период открыт для исправления') }} />
       <PeriodHistory open={historyId != null} periodId={historyId} onClose={() => setHistoryId(null)} />
       <HistoryRefreshDialog open={historyOpen} currentStoreUuid={storeUuid} stores={storeList} month={month} onClose={() => setHistoryOpen(false)} onDone={() => { reloadAll(true); push('История из Эвотора загружена') }} />
       {storeUuid && <TemplateEditor open={tplOpen} storeUuid={storeUuid} month={month} templates={templates.data?.templates ?? []} onClose={() => setTplOpen(false)} onChanged={() => { reloadAll(true) }} />}
@@ -664,7 +669,7 @@ export default function Timesheet() {
         onClosePeriod={(kind) => { setCloseKind(kind); setCloseOpen(true) }}
         onCloseMonthUnchanged={() => void closeMonthUnchanged()}
         onPost={(p) => void previewPost(p)}
-        onReopen={(p) => { setReopenSel({ id: p.id, key: p.key, posted: p.status === 'posted' }); setReopenOpen(true) }}
+        onReopen={(p) => void openReopen(p)}
         onExport={(p) => exportPeriodById(p.id, p.key)}
       />
       <ConfirmDialog

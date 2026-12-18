@@ -414,7 +414,7 @@ export const staffTimesheetAdminRoutes = new Hono()
   .post('/payroll/reopen',
     zValidator('json', z.object({
       storeUuid: z.string().min(1).max(80), month: z.string().regex(/^\d{4}-\d{2}$/), period: z.enum(['1', '2', 'all']).default('1'),
-      reason: z.string().min(10), confirmation: z.string().min(1), reopenSecret: z.string().optional(),
+      reason: z.string().max(500).optional(), confirmation: z.string().max(32).optional(), reopenSecret: z.string().optional(),
     })),
     (c) => {
       const p = c.req.valid('json')
@@ -480,12 +480,12 @@ export const staffTimesheetAdminRoutes = new Hono()
     })
   .post('/timesheet/periods/:id/reopen',
     zValidator('json', z.object({
-      reason: z.string().min(10).max(500), confirmation: z.string().min(1).max(32), reopenSecret: z.string().max(200).optional(),
-    })),
+      reason: z.string().max(500).optional(), confirmation: z.string().max(32).optional(), reopenSecret: z.string().max(200).optional(),
+    }).optional()),
     (c) => {
       const role = roleOf(c)
       const p = c.req.valid('json')
-      return c.json(reopenPeriod(db, { periodId: Number(c.req.param('id')), reason: p.reason, confirmation: p.confirmation, reopenSecret: p.reopenSecret, actor: role, actorRole: role }))
+      return c.json(reopenPeriod(db, { periodId: Number(c.req.param('id')), reason: p?.reason, confirmation: p?.confirmation, actor: role, actorRole: role }))
     })
   .get('/timesheet/periods/:id/export', (c) => {
     const id = Number(c.req.param('id'))
