@@ -15,6 +15,20 @@ import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
 
 const now = () => Date.now()
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+function normalizeInvoiceDate(value: unknown, fallbackTs = now()): string {
+  if (value === undefined || value === null) return localDayString(fallbackTs)
+  const raw = String(value).trim()
+  if (!raw) throw bad('invoice_date_required', 400)
+  if (!DATE_ONLY_RE.test(raw)) throw bad('invoice_date_invalid', 400)
+  const d = new Date(`${raw}T12:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) throw bad('invoice_date_invalid', 400)
+  return raw
+}
+function invoiceAcceptancesCount(invoiceId: number): number {
+  try { return Number((db.prepare('SELECT COUNT(*) AS n FROM purchase_acceptances WHERE invoice_id=?').get(invoiceId) as { n: number }).n) } catch { return 0 }
+}
+
 
 /**
  * D-14/D-15: количество везде в `unit` позиции, автоконвертации нет.
@@ -621,11 +635,12 @@ export const adminStock = new Hono()
         `SELECT i.id, i.supplier_id AS supplierId, s.name AS supplierName, i.store_uuid AS storeUuid,
                 i.number, i.status, i.total_kop AS totalKop, i.paid_kop AS paidKop,
                 i.due_at AS dueAt, i.posted_at AS postedAt, i.notes,
+                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) AS invoiceDate,
                 i.created_at AS createdAt, i.updated_at AS updatedAt
          FROM purchase_invoices i
          JOIN suppliers s ON s.id = i.supplier_id
          WHERE (? IS NULL OR i.status = ?)
-         ORDER BY i.id DESC
+         ORDER BY COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) DESC, i.id DESC
          LIMIT 200`,
       )
       .all(status ?? null, status ?? null)
@@ -643,6 +658,8 @@ export const adminStock = new Hono()
                 COALESCE(st.name, i.store_uuid) AS storeName,
                 i.number, i.status, i.total_kop AS totalKop, i.paid_kop AS paidKop,
                 i.due_at AS dueAt, i.posted_at AS postedAt, i.notes,
+                COALESCE(i.invoice_date, date(i.created_at / 1000, 'unixepoch')) AS invoiceDate,
+                (SELECT COUNT(*) FROM purchase_acceptances a WHERE a.invoice_id=i.id) AS acceptancesCount,
                 i.created_at AS createdAt, i.updated_at AS updatedAt
          FROM purchase_invoices i
          JOIN suppliers s ON s.id = i.supplier_id
@@ -674,7 +691,7 @@ export const adminStock = new Hono()
     })
     const totalKop = Number(inv.totalKop ?? 0), paidKop = Number(inv.paidKop ?? 0)
     return c.json({
-      invoice: { ...inv, debtKop: Math.max(0, totalKop - paidKop), linesCount: lines.length, totalQty },
+      invoice: { ...inv, debtKop: Math.max(0, totalKop - paidKop), linesCount: lines.length, totalQty, canEditDraft: inv.status === 'draft' && Number(inv.acceptancesCount ?? 0) === 0 },
       lines,
     })
   })
@@ -689,6 +706,7 @@ export const adminStock = new Hono()
         number: z.string().max(64).optional().nullable(),
         dueAt: z.number().int().optional().nullable(),
         notes: z.string().max(2000).optional().nullable(),
+        invoiceDate: z.string().max(10).optional().nullable(),
         lines: z
           .array(
             z.object({
@@ -707,14 +725,15 @@ export const adminStock = new Hono()
       if (!db.prepare(`SELECT id FROM suppliers WHERE id=?`).get(p.supplierId)) throw bad('Поставщик не найден', 404)
       const storeUuid = normalizeStoreUuid(p.storeUuid)
       const t = now()
+      const invoiceDate = normalizeInvoiceDate(p.invoiceDate, t)
       const total = p.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostKop), 0)
       const id = db.transaction(() => {
         const info = db
           .prepare(
-            `INSERT INTO purchase_invoices(supplier_id, store_uuid, number, status, total_kop, paid_kop, due_at, notes, created_at, updated_at)
-             VALUES(?,?,?,'draft',?,0,?,?,?,?)`,
+            `INSERT INTO purchase_invoices(supplier_id, store_uuid, number, status, total_kop, paid_kop, due_at, notes, invoice_date, created_at, updated_at)
+             VALUES(?,?,?,'draft',?,0,?,?,?,?,?)`,
           )
-          .run(p.supplierId, storeUuid, p.number ?? null, total, p.dueAt ?? null, p.notes ?? null, t, t)
+          .run(p.supplierId, storeUuid, p.number ?? null, total, p.dueAt ?? null, p.notes ?? null, invoiceDate, t, t)
         const invoiceId = Number(info.lastInsertRowid)
         const ins = db.prepare(
           `INSERT INTO purchase_invoice_lines(invoice_id, stock_item_id, qty, unit_cost_kop, expires_at, lot_code)
@@ -730,6 +749,59 @@ export const adminStock = new Hono()
     },
   )
 
+  /** Save editable draft: header + lines atomically. Posted/partially accepted invoices are locked. */
+  .put(
+    '/purchases/invoices/:id/draft',
+    zValidator(
+      'json',
+      z.object({
+        invoiceDate: z.string().max(10).optional().nullable(),
+        number: z.string().max(64).optional().nullable(),
+        storeUuid: z.string().max(64).optional().nullable(),
+        dueAt: z.number().int().optional().nullable(),
+        notes: z.string().max(2000).optional().nullable(),
+        lines: z.array(z.object({
+          stockItemId: z.number().int().positive(),
+          qty: z.number().positive(),
+          unitCostKop: z.number().finite().min(0),
+          expiresAt: z.number().int().optional().nullable(),
+          lotCode: z.string().max(64).optional().nullable(),
+        })).max(500),
+        expectedUpdatedAt: z.number().int().optional(),
+      }),
+    ),
+    (c) => {
+      const id = Number(c.req.param('id'))
+      const p = c.req.valid('json')
+      const inv = db.prepare(`SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, number, due_at AS dueAt,
+        notes, COALESCE(invoice_date, date(created_at / 1000, 'unixepoch')) AS invoiceDate, created_at AS createdAt, updated_at AS updatedAt
+        FROM purchase_invoices WHERE id=?`).get(id) as {
+          id: number; status: string; supplierId: number; storeUuid: string | null; number: string | null;
+          dueAt: number | null; notes: string | null; invoiceDate: string | null; createdAt: number; updatedAt: number
+        } | undefined
+      if (!inv) throw bad('Накладная не найдена', 404)
+      if (inv.status !== 'draft') throw bad('invoice_not_draft', 409)
+      if (invoiceAcceptancesCount(id) > 0) throw bad('invoice_has_acceptances', 409)
+      if (p.expectedUpdatedAt != null && Number(inv.updatedAt) !== Number(p.expectedUpdatedAt)) throw bad('stale_draft', 409)
+      const invoiceDate = p.invoiceDate === undefined ? normalizeInvoiceDate(inv.invoiceDate, inv.createdAt) : normalizeInvoiceDate(p.invoiceDate, inv.createdAt)
+      const storeUuid = p.storeUuid === undefined ? inv.storeUuid : normalizeStoreUuid(p.storeUuid)
+      const total = p.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostKop), 0)
+      const t = now()
+      db.transaction(() => {
+        for (const l of p.lines) {
+          const item = db.prepare('SELECT id, active FROM stock_items WHERE id=?').get(l.stockItemId) as { id: number; active: number } | undefined
+          if (!item) throw bad(`Позиция склада ${l.stockItemId} не найдена`, 404)
+        }
+        db.prepare(`UPDATE purchase_invoices SET invoice_date=?, number=?, store_uuid=?, due_at=?, notes=?, total_kop=?, updated_at=? WHERE id=?`)
+          .run(invoiceDate, p.number === undefined ? inv.number : (p.number ?? null), storeUuid, p.dueAt === undefined ? inv.dueAt : (p.dueAt ?? null), p.notes === undefined ? inv.notes : (p.notes ?? null), total, t, id)
+        db.prepare('DELETE FROM purchase_invoice_lines WHERE invoice_id=?').run(id)
+        const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id, stock_item_id, qty, unit_cost_kop, expires_at, lot_code) VALUES(?,?,?,?,?,?)`)
+        for (const l of p.lines) ins.run(id, l.stockItemId, l.qty, l.unitCostKop, l.expiresAt ?? null, l.lotCode ?? null)
+      })()
+      return c.json({ ok: true, invoiceDate, totalKop: total, updatedAt: t })
+    },
+  )
+
   /** Post invoice: create batches + movements, status=posted. Draft does not move stock (audit). */
   .post('/purchases/invoices/:id/post', (c) => {
     const id = Number(c.req.param('id'))
@@ -739,13 +811,13 @@ export const adminStock = new Hono()
          FROM purchase_invoices WHERE id=?`,
       )
       .get(id) as
-      | { id: number; status: string; supplierId: number; storeUuid: string | null; orderId: number | null }
+      | { id: number; status: string; supplierId: number; storeUuid: string | null; orderId: number | null; invoiceDate: string | null }
       | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
     if (inv.status !== 'draft') throw bad('Провести можно только черновик', 400)
     const partial = db.prepare(`SELECT COUNT(*) AS n FROM purchase_acceptances WHERE invoice_id=?`).get(id) as { n: number } | undefined
     if (Number(partial?.n ?? 0) > 0) throw bad('Накладная уже принимается частично; используйте приёмки', 409)
-    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, inv.storeUuid, localDayString())
+    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, inv.storeUuid, normalizeInvoiceDate(inv.invoiceDate))
     const lines = db
       .prepare(
         `SELECT id, stock_item_id AS stockItemId, qty, unit_cost_kop AS unitCostKop, expires_at AS expiresAt,

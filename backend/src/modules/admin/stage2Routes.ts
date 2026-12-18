@@ -18,6 +18,20 @@ const strip = <T extends Record<string, unknown>>(r: T) => {
   for (const [k, v] of Object.entries(r)) o[k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())] = v
   return o
 }
+
+function stage2InvoiceDate(raw: unknown, text: string, fallbackTs: number): string {
+  const explicit = typeof raw === 'string' ? raw.trim() : ''
+  let value = explicit
+  if (!value) {
+    const m = /(?:дата|date)[^\d]{0,20}(\d{2})[./](\d{2})[./](\d{4})/i.exec(text)
+    if (m) value = `${m[3]}-${m[2]}-${m[1]}`
+  }
+  if (!value) return localDayString(fallbackTs)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw bad('invoice_date_invalid', 400)
+  const d = new Date(`${value}T12:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) throw bad('invoice_date_invalid', 400)
+  return value
+}
 const periodGuard = (storeUuid: string | null | undefined, at = now()) => {
   if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, storeUuid, localDayString(at))
 }
@@ -240,7 +254,7 @@ export const adminStage2Routes = new Hono()
   })
   .post('/purchases/invoices/import-document', zValidator('json', z.object({
     supplierId: z.number().int().positive(), storeUuid: z.string().max(80).nullable().optional(),
-    number: z.string().max(80).nullable().optional(), text: z.string().max(200000).optional(),
+    number: z.string().max(80).nullable().optional(), invoiceDate: z.string().max(10).nullable().optional(), text: z.string().max(200000).optional(),
     fileBase64: z.string().max(30_000_000).optional(), filename: z.string().max(255).optional(),
   })), async (c) => {
     requireFlag('FEATURE_INVOICE_OCR')
@@ -271,8 +285,9 @@ export const adminStage2Routes = new Hono()
     if (!rows.length) throw bad('В документе не найдено строк накладной', 400)
     const total = rows.reduce((s, r) => s + Math.round(r.qty * r.unitCostKop), 0)
     const t = now()
+    const invoiceDate = stage2InvoiceDate(p.invoiceDate, text, t)
     const id = db.transaction(() => {
-      const info = db.prepare(`INSERT INTO purchase_invoices(supplier_id,store_uuid,number,status,total_kop,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)`).run(p.supplierId, p.storeUuid ?? null, p.number ?? null, total, t, t)
+      const info = db.prepare(`INSERT INTO purchase_invoices(supplier_id,store_uuid,number,status,total_kop,invoice_date,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?,?)`).run(p.supplierId, p.storeUuid ?? null, p.number ?? null, total, invoiceDate, t, t)
       const iid = Number(info.lastInsertRowid)
       const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id,stock_item_id,qty,unit_cost_kop) VALUES(?,?,?,?)`)
       for (const r of rows) ins.run(iid, r.stockItemId, r.qty, r.unitCostKop)
@@ -280,7 +295,7 @@ export const adminStage2Routes = new Hono()
     })()
     return c.json({ ok: true, invoiceId: id, lines: rows.length, totalKop: total }, 201)
   })
-  .post('/purchases/invoices/import-csv', zValidator('json', z.object({ supplierId: z.number().int().positive(), storeUuid: z.string().max(80).nullable().optional(), number: z.string().max(80).nullable().optional(), text: z.string().min(1).max(200000) })), (c) => {
+  .post('/purchases/invoices/import-csv', zValidator('json', z.object({ supplierId: z.number().int().positive(), storeUuid: z.string().max(80).nullable().optional(), number: z.string().max(80).nullable().optional(), invoiceDate: z.string().max(10).nullable().optional(), text: z.string().min(1).max(200000) })), (c) => {
     requireFlag('FEATURE_INVOICE_OCR')
     const p = c.req.valid('json')
     if (!db.prepare(`SELECT id FROM suppliers WHERE id=?`).get(p.supplierId)) throw bad('Поставщик не найден', 404)
@@ -302,8 +317,9 @@ export const adminStage2Routes = new Hono()
     if (!rows.length) throw bad('CSV пустой', 400)
     const total = rows.reduce((s, r) => s + Math.round(r.qty * r.unitCostKop), 0)
     const t = now()
+    const invoiceDate = stage2InvoiceDate(p.invoiceDate, p.text, t)
     const id = db.transaction(() => {
-      const info = db.prepare(`INSERT INTO purchase_invoices(supplier_id,store_uuid,number,status,total_kop,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)`).run(p.supplierId, p.storeUuid ?? null, p.number ?? null, total, t, t)
+      const info = db.prepare(`INSERT INTO purchase_invoices(supplier_id,store_uuid,number,status,total_kop,invoice_date,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?,?)`).run(p.supplierId, p.storeUuid ?? null, p.number ?? null, total, invoiceDate, t, t)
       const iid = Number(info.lastInsertRowid)
       const ins = db.prepare(`INSERT INTO purchase_invoice_lines(invoice_id,stock_item_id,qty,unit_cost_kop) VALUES(?,?,?,?)`)
       for (const r of rows) ins.run(iid, r.stockItemId, r.qty, r.unitCostKop)

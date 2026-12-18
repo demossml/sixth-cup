@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { useApi } from '../../api/useApi'
-import { Badge, Button, DataTable, Drawer, EmptyState, ErrorBox, Skeleton, useToast } from '../../ui/kit'
+import { Badge, Button, DataTable, Drawer, EmptyState, ErrorBox, Field, Input, Select, Skeleton, useToast } from '../../ui/kit'
 import { fmtDateTime, fmtNum } from '../../lib/format'
 
 type InvoiceDetail = {
   id: number; supplierId: number; supplierName: string; storeUuid: string | null; storeName?: string | null
-  number: string | null; status: string; totalKop: number; paidKop: number; debtKop?: number
-  dueAt: number | null; postedAt: number | null; notes: string | null
+  number: string | null; invoiceDate?: string | null; status: string; totalKop: number; paidKop: number; debtKop?: number
+  dueAt: number | null; postedAt: number | null; notes: string | null; acceptancesCount?: number; canEditDraft?: boolean
   createdAt: number; updatedAt: number; linesCount?: number; totalQty?: number
 }
 type InvoiceLine = {
@@ -15,10 +15,15 @@ type InvoiceLine = {
   qty: number; unitCostKop: number; lineTotalKop?: number
   expiresAt: number | null; lotCode: string | null; batchId: number | null
 }
+type StockItemOption = { id: number; name: string; unit: string; packageQty?: number | null }
+type StoreOption = { uuid: string; name: string }
+type RowDraft = { key: string; stockItemId: string; qty: string; costRub: string; expiresDate: string; lotCode: string }
 
 const money = (kop: number) => new Intl.NumberFormat('ru-RU').format(Math.round((Number(kop) || 0) / 100)) + ' ₽'
 const date = (ms: number | null | undefined) => ms == null ? '—' : fmtDateTime(ms)
 const statusBadge = (s: string) => s === 'posted' ? <Badge tone="ok">проведена</Badge> : s === 'draft' ? <Badge tone="neutral">черновик</Badge> : s === 'cancelled' ? <Badge tone="bad">отменена</Badge> : <Badge tone="neutral">{s}</Badge>
+const localDate = (ms: number | null | undefined) => ms == null ? '' : new Date(ms).toLocaleDateString('sv-SE')
+const emptyRow = (): RowDraft => ({ key: String(Date.now()) + Math.random(), stockItemId: '', qty: '1', costRub: '0', expiresDate: '', lotCode: '' })
 
 export default function InvoiceDetailDrawer({
   invoiceId, onClose, onChanged,
@@ -26,11 +31,61 @@ export default function InvoiceDetailDrawer({
   const toast = useToast()
   const [busy, setBusy] = useState('')
   const detail = useApi<{ invoice: InvoiceDetail; lines: InvoiceLine[] }>(invoiceId ? `/purchases/invoices/${invoiceId}` : null)
-  useEffect(() => { if (!invoiceId) return; detail.reload() }, [invoiceId])
+  const items = useApi<{ items: StockItemOption[] }>(invoiceId ? '/stock/items?active=1' : null)
+  const stores = useApi<{ stores: StoreOption[] }>(invoiceId ? '/stock/stores' : null)
+  const [dateValue, setDateValue] = useState('')
+  const [number, setNumber] = useState('')
+  const [storeUuid, setStoreUuid] = useState('')
+  const [notes, setNotes] = useState('')
+  const [rows, setRows] = useState<RowDraft[]>([])
+  useEffect(() => { if (!invoiceId) return; detail.reload(); items.reload(); stores.reload() }, [invoiceId])
+  useEffect(() => {
+    const inv = detail.data?.invoice
+    if (!inv) return
+    setDateValue(inv.invoiceDate || localDate(inv.createdAt))
+    setNumber(inv.number || '')
+    setStoreUuid(inv.storeUuid || '')
+    setNotes(inv.notes || '')
+    setRows((detail.data?.lines ?? []).map((l) => ({
+      key: `l-${l.id}`, stockItemId: String(l.stockItemId), qty: String(l.qty), costRub: String(Number(l.unitCostKop || 0) / 100),
+      expiresDate: localDate(l.expiresAt), lotCode: l.lotCode || '',
+    })))
+  }, [detail.data])
   const inv = detail.data?.invoice
   const lines = detail.data?.lines ?? []
   const debt = inv ? Math.max(0, (inv.debtKop ?? inv.totalKop - inv.paidKop)) : 0
+  const editable = Boolean(inv && inv.status === 'draft' && (inv.canEditDraft ?? Number(inv.acceptancesCount ?? 0) === 0))
+  const totalPreview = rows.reduce((s, r) => s + Math.round((Number(r.qty) || 0) * Math.round((Number(r.costRub) || 0) * 100)), 0)
 
+  const saveDraft = async () => {
+    if (!inv) return
+    if (!dateValue) { toast.push('Укажите дату накладной', 'bad'); return }
+    const payloadLines = rows.filter((r) => Number(r.stockItemId) > 0 && Number(r.qty) > 0)
+    if (!payloadLines.length) { toast.push('Добавьте хотя бы одну строку', 'bad'); return }
+    setBusy('save')
+    try {
+      await api(`/purchases/invoices/${inv.id}/draft`, {
+        method: 'PUT',
+        body: {
+          invoiceDate: dateValue,
+          number: number || null,
+          storeUuid: storeUuid || null,
+          notes: notes || null,
+          expectedUpdatedAt: inv.updatedAt,
+          lines: payloadLines.map((r) => ({
+            stockItemId: Number(r.stockItemId),
+            qty: Number(r.qty),
+            unitCostKop: Math.round((Number(r.costRub) || 0) * 100),
+            expiresAt: r.expiresDate ? new Date(r.expiresDate + 'T12:00:00').getTime() : null,
+            lotCode: r.lotCode.trim() || null,
+          })),
+        },
+      })
+      toast.push('Черновик сохранён')
+      detail.reload(); onChanged()
+    } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка сохранения', 'bad') }
+    finally { setBusy('') }
+  }
   const post = async () => {
     if (!inv) return
     setBusy('post')
@@ -61,25 +116,53 @@ export default function InvoiceDetailDrawer({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'grid', gap: 4 }}>
               <div style={{ fontWeight: 700 }}>{inv.supplierName}</div>
-              <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>{inv.storeName || inv.storeUuid || 'Общий склад'} · создана {date(inv.createdAt)}</div>
+              <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>{inv.storeName || inv.storeUuid || 'Общий склад'} · дата {inv.invoiceDate || '—'} · создана {date(inv.createdAt)}</div>
             </div>
             {statusBadge(inv.status)}
           </div>
           <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-            <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Сумма</div><b>{money(inv.totalKop)}</b></div>
+            <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Сумма</div><b>{money(editable ? totalPreview : inv.totalKop)}</b></div>
             <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Оплачено</div><b>{money(inv.paidKop)}</b></div>
             <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Долг</div><b style={{ color: debt > 0 ? 'var(--an2-warn)' : undefined }}>{money(debt)}</b></div>
-            <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Позиций / количество</div><b>{inv.linesCount ?? lines.length} / {fmtNum(inv.totalQty ?? lines.reduce((s, l) => s + Number(l.qty || 0), 0))}</b></div>
+            <div style={{ border: '1px solid var(--c-line)', borderRadius: 10, padding: 10 }}><div style={{ fontSize: 11, color: 'var(--c-fg-muted)' }}>Позиций / количество</div><b>{editable ? rows.length : (inv.linesCount ?? lines.length)} / {editable ? fmtNum(rows.reduce((s, r) => s + Number(r.qty || 0), 0)) : fmtNum(inv.totalQty ?? lines.reduce((s, l) => s + Number(l.qty || 0), 0))}</b></div>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--c-fg-muted)', display: 'grid', gap: 3 }}>
-            {inv.postedAt != null && <div>Проведена: <b>{date(inv.postedAt)}</b> · товар принят на склад</div>}
-            {inv.dueAt != null && <div>Срок оплаты: <b>{date(inv.dueAt)}</b></div>}
-            {inv.notes && <div>Заметка: {inv.notes}</div>}
-            {inv.status === 'draft' && <div>Черновик: состав ниже ещё не принят на склад.</div>}
-          </div>
-          {inv.status === 'draft' && <Button loading={busy === 'post'} disabled={!!busy} onClick={() => void post()}>Провести накладную</Button>}
+          {!editable && inv.status === 'draft' && Number(inv.acceptancesCount ?? 0) > 0 && (
+            <div className="rounded-xl bg-warn-bg px-3 py-2 text-sm text-warn">По накладной уже есть частичная приёмка — дата и состав заблокированы.</div>
+          )}
+          {!editable && inv.status !== 'draft' && (
+            <div style={{ fontSize: 12, color: 'var(--c-fg-muted)' }}>Накладная {inv.status === 'posted' ? 'проведена' : 'отменена'} — редактирование недоступно.</div>
+          )}
+          {editable && (
+            <div className="rounded-2xl border border-line p-3 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Дата накладной *"><Input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} required /></Field>
+                <Field label="Номер"><Input value={number} onChange={(e) => setNumber(e.target.value)} /></Field>
+                <Field label="Точка прихода"><Select value={storeUuid} onChange={(e) => setStoreUuid(e.target.value)}><option value="">Общий склад</option>{(stores.data?.stores ?? []).map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}</Select></Field>
+                <Field label="Заметка"><Input value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+              </div>
+              <div className="text-[12px] font-medium text-ink-secondary">Состав черновика</div>
+              <div className="space-y-2">
+                {rows.map((r) => (
+                  <div key={r.key} className="grid gap-2 rounded-xl border border-line p-2 sm:grid-cols-6">
+                    <Field label="Товар"><Select value={r.stockItemId} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, stockItemId: e.target.value } : x))}><option value="">—</option>{(items.data?.items ?? []).map((it) => <option key={it.id} value={it.id}>{it.name} ({it.unit})</option>)}</Select></Field>
+                    <Field label="Кол-во"><Input type="number" min={0} step="any" value={r.qty} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, qty: e.target.value } : x))} /></Field>
+                    <Field label="Цена, ₽"><Input type="number" min={0} step="any" value={r.costRub} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, costRub: e.target.value } : x))} /></Field>
+                    <Field label="Годен до"><Input type="date" value={r.expiresDate} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, expiresDate: e.target.value } : x))} /></Field>
+                    <Field label="Партия"><Input value={r.lotCode} onChange={(e) => setRows((all) => all.map((x) => x.key === r.key ? { ...x, lotCode: e.target.value } : x))} /></Field>
+                    <div className="flex items-end"><Button size="sm" variant="ghost" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>Удалить</Button></div>
+                  </div>
+                ))}
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => setRows((all) => [...all, emptyRow()])}>+ Добавить товар</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button loading={busy === 'save'} disabled={!!busy || !dateValue} onClick={() => void saveDraft()}>Сохранить черновик</Button>
+                <Button variant="secondary" loading={busy === 'post'} disabled={!!busy || !rows.length || !dateValue} onClick={() => void post()}>Провести накладную</Button>
+              </div>
+            </div>
+          )}
+          {!editable && inv.status === 'draft' && <Button loading={busy === 'post'} disabled={!!busy} onClick={() => void post()}>Провести накладную</Button>}
           {inv.status === 'posted' && debt > 0 && <Button loading={busy === 'pay'} disabled={!!busy} onClick={() => void pay()}>Оплатить долг {money(debt)}</Button>}
-          {lines.length === 0 ? <EmptyState title="В накладной нет позиций" text="Состав накладной пуст." /> : (
+          {!editable && (lines.length === 0 ? <EmptyState title="В накладной нет позиций" text="Состав накладной пуст." /> : (
             <DataTable
               rows={lines}
               rowKey={(l) => l.id}
@@ -92,7 +175,7 @@ export default function InvoiceDetailDrawer({
                 { key: 'lot', header: 'Партия', render: (l) => l.lotCode || (l.batchId != null ? `#${l.batchId}` : '—'), hideOnPhone: true },
               ]}
             />
-          )}
+          ))}
         </div>
       )}
     </Drawer>

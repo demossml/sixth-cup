@@ -21,7 +21,7 @@ import Stage2Tab from './purchases/Stage2Tab'
 
 type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
 type Invoice = {
-  id: number; supplierId: number; supplierName: string; number: string | null
+  id: number; supplierId: number; supplierName: string; number: string | null; invoiceDate?: string | null
   status: string; totalKop: number; paidKop: number; dueAt: number | null; postedAt: number | null
 }
 type StockItem = { id: number; name: string; unit: string; packageQty: number | null }
@@ -62,6 +62,8 @@ export default function Purchases() {
   // invoice form (multi-line per audit)
   const [supplierId, setSupplierId] = useState('')
   const [number, setNumber] = useState('')
+  const todayLocal = () => new Date().toLocaleDateString('sv-SE')
+  const [invoiceDate, setInvoiceDate] = useState(todayLocal())
   type LineDraft = { key: string; stockItemId: string; qty: string; costRub: string; expiresDate: string }
   const emptyLine = (): LineDraft => ({
     key: String(Date.now()) + Math.random(),
@@ -104,8 +106,8 @@ export default function Purchases() {
         expiresAt: l.expiresDate ? new Date(l.expiresDate + 'T12:00:00').getTime() : null,
       }))
       .filter((l) => l.stockItemId > 0 && l.qty > 0)
-    if (!supplierId || !parsed.length) {
-      toast.push('Укажите поставщика и хотя бы одну строку', 'bad')
+    if (!supplierId || !parsed.length || !invoiceDate) {
+      toast.push('Укажите дату накладной, поставщика и хотя бы одну строку', 'bad')
       return
     }
     setBusy(true)
@@ -116,6 +118,7 @@ export default function Purchases() {
           supplierId: Number(supplierId),
           storeUuid: storeUuid || null,
           number: number || null,
+          invoiceDate,
           lines: parsed,
         },
       })
@@ -123,6 +126,7 @@ export default function Purchases() {
       setShowInvoice(false)
       setLines([emptyLine()])
       setStoreUuid('')
+      setInvoiceDate(todayLocal())
       invoices.reload()
     } catch (e) {
       toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
@@ -318,6 +322,9 @@ export default function Purchases() {
                 ))}
               </Select>
             </Field>
+            <Field label="Дата накладной *">
+              <Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required />
+            </Field>
             <Field label="Номер">
               <Input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="опционально" />
             </Field>
@@ -416,6 +423,7 @@ export default function Purchases() {
               columns={[
                 { key: 'num', header: '№', primary: true, render: (inv) => <span className="num">{inv.number || inv.id}</span> },
                 { key: 'supplier', header: 'Поставщик', render: (inv) => <span className="font-medium">{inv.supplierName}</span> },
+                { key: 'date', header: 'Дата', hideOnPhone: true, render: (inv) => inv.invoiceDate || '—' },
                 { key: 'status', header: 'Статус', render: (inv) => statusBadge(inv.status) },
                 { key: 'total', header: 'Сумма', align: 'right', render: (inv) => money(inv.totalKop) },
                 { key: 'paid', header: 'Оплачено', align: 'right', hideOnPhone: true, render: (inv) => money(inv.paidKop) },
