@@ -14,7 +14,7 @@ const eventSchema = z.object({
   event: z.string().min(1).max(64),
   ts: z.number().finite().optional(),
   sessionId: z.string().max(64).optional(),
-  meta: z.record(z.unknown()).optional(),
+  meta: z.record(z.string(), z.unknown()).optional(),
 }).passthrough()
 
 const limit = bodyLimit({

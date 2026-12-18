@@ -40,7 +40,7 @@ export const levelZ = z.enum(['error', 'warn', 'info'])
 export const entryZ = z.object({
   level: levelZ.default('info'),
   message: z.string().min(1).max(2000),
-  meta: z.record(z.unknown()).optional(),
+  meta: z.record(z.string(), z.unknown()).optional(),
 })
 
 /** Write validated entries; message is truncated here, and redaction/masking happens in writeLog. */

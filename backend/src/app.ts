@@ -68,10 +68,11 @@ app.use('/api/*', async (c, next) => {
 app.use('*', logger())
 app.use('*', async (c, next) => {
   await next()
+  c.header('X-Content-Type-Options', 'nosniff')
+  c.header('Referrer-Policy', isMiniHost(c.req.header('host')) ? 'no-referrer' : 'strict-origin-when-cross-origin')
+  c.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)')
   if (isMiniHost(c.req.header('host'))) {
-    c.header('Referrer-Policy', 'no-referrer')
     c.header('Content-Security-Policy', "frame-ancestors 'self'")
-    c.header('X-Content-Type-Options', 'nosniff')
   }
 })
 // CORS: только известные origin (P2-6). Прод отдаёт PWA и админку с того же домена,

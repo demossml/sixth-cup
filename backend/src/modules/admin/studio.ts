@@ -280,7 +280,7 @@ export const adminStudio = new Hono()
       ogrn: z.string().max(20).nullable().optional(),
       legalAddr: z.string().max(500).nullable().optional(),
       deliveryAddr: z.string().max(500).nullable().optional(),
-      extra: z.record(z.unknown()).optional(),
+      extra: z.record(z.string(), z.unknown()).optional(),
     })),
     (c) => {
       const id = idParam(c.req.param('id'))

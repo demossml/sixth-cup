@@ -27,7 +27,7 @@ export const api = hc<AppType>(apiBase, {
 /** Ошибка API с HTTP-статусом: по нему UI отличает кривой код (400) от лимита (429). */
 export type ApiError = Error & { status?: number }
 
-export async function unwrap<T>(p: Promise<{ ok: boolean; json: () => Promise<T>; status?: number }>): Promise<T> {
+export async function unwrap<T = any>(p: Promise<any>): Promise<T> {
   const res = await p
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as unknown as { error?: string }
@@ -35,5 +35,5 @@ export async function unwrap<T>(p: Promise<{ ok: boolean; json: () => Promise<T>
     err.status = res.status
     throw err
   }
-  return res.json()
+  return res.json() as Promise<T>
 }
