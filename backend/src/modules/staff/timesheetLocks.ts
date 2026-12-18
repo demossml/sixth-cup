@@ -51,6 +51,10 @@ export function ensurePeriodRow(db: Database.Database, storeUuid: string, month:
 
 export function findLockingPeriod(db: Database.Database, storeUuid: string, day: string): PeriodRow | null {
   try {
+    // Месяц в статусе reopened означает, что владелец открыл весь месяц.
+    // Старые closed/posted половины после такого открытия не должны продолжать блокировать дни.
+    const month = db.prepare(`SELECT status FROM timesheet_periods WHERE store_uuid=? AND period_key=? AND kind='month'`).get(storeUuid, day.slice(0, 7)) as { status?: string } | undefined
+    if (month?.status === 'reopened') return null
     const row = db.prepare(`
       SELECT * FROM timesheet_periods
       WHERE store_uuid=? AND period_start<=? AND period_end>=? AND status IN ('closed','posted')

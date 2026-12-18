@@ -104,6 +104,8 @@ export const staffTimesheetAdminRoutes = new Hono()
     const p1 = ensurePeriodRow(db, storeUuid, month, 'half_1')
     const p2 = ensurePeriodRow(db, storeUuid, month, 'half_2')
     const pm = ensurePeriodRow(db, storeUuid, month, 'month')
+    const monthReopened = pm.status === 'reopened'
+    const halfLocked = (p: { status: string }) => !monthReopened && ['closed', 'posted'].includes(p.status)
     const live = buildTimesheet(db, { storeUuid, month, staffId: staffIdRaw > 0 ? staffIdRaw : null })
     const ts: any = live
     let fromSnapshot = false
@@ -129,8 +131,8 @@ export const staffTimesheetAdminRoutes = new Hono()
       ok: true, ...ts, fromSnapshot, sync, alerts, replacementApprovals: listReplacementApprovals(db, storeUuid, month), shiftDefaults: getShiftDefaults(db, storeUuid),
       templateStatus: getTemplateStatus(db, storeUuid, month),
       periods: {
-        half_1: { id: p1.id, key: p1.period_key, kind: p1.kind, start: p1.period_start, end: p1.period_end, status: p1.status, revision: p1.revision, locked: ['closed', 'posted'].includes(p1.status) },
-        half_2: { id: p2.id, key: p2.period_key, kind: p2.kind, start: p2.period_start, end: p2.period_end, status: p2.status, revision: p2.revision, locked: ['closed', 'posted'].includes(p2.status) },
+        half_1: { id: p1.id, key: p1.period_key, kind: p1.kind, start: p1.period_start, end: p1.period_end, status: p1.status, revision: p1.revision, locked: halfLocked(p1) },
+        half_2: { id: p2.id, key: p2.period_key, kind: p2.kind, start: p2.period_start, end: p2.period_end, status: p2.status, revision: p2.revision, locked: halfLocked(p2) },
         month: { id: pm.id, key: pm.period_key, kind: pm.kind, start: pm.period_start, end: pm.period_end, status: pm.status, revision: pm.revision, locked: ['closed', 'posted'].includes(pm.status) },
       },
       period: {
