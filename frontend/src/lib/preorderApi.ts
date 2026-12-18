@@ -211,6 +211,37 @@ export async function createOrder(
   }
 }
 
+
+export type OrderTemplate = {
+  id: number
+  name: string
+  storeId: number
+  items: Array<Record<string, unknown>>
+  cart: CartLine[]
+  createdAt: number
+  updatedAt: number
+}
+
+export async function listOrderTemplates(): Promise<OrderTemplate[]> {
+  const { res, data } = await jsonFetch('/api/orders/templates')
+  return res.ok && data.ok && Array.isArray(data.templates) ? (data.templates as OrderTemplate[]) : []
+}
+
+export async function saveOrderTemplate(input: { name?: string; storeId: number; items: unknown[]; cart?: CartLine[] }): Promise<OrderTemplate | null> {
+  const { res, data } = await jsonFetch('/api/orders/templates', { method: 'POST', body: JSON.stringify(input) })
+  return res.ok && data.ok ? (data.template as OrderTemplate) : null
+}
+
+export async function deleteOrderTemplate(id: number): Promise<boolean> {
+  const { res, data } = await jsonFetch(`/api/orders/templates/${id}`, { method: 'DELETE' })
+  return res.ok && Boolean(data.ok)
+}
+
+export async function revalidateOrderTemplate(id: number): Promise<{ ok: boolean; quote?: unknown; message?: string }> {
+  const { res, data } = await jsonFetch(`/api/orders/templates/${id}/revalidate`, { method: 'POST', body: '{}' })
+  return { ok: res.ok && Boolean(data.ok), quote: data.quote, message: data.message }
+}
+
 // ── Локальная ссылка на текущий заказ: нужна баннеру после перезагрузки страницы ──
 const ORDER_REF_KEY = 'sc_order_current'
 

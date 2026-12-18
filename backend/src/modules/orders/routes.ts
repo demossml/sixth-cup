@@ -84,6 +84,25 @@ const createSchema = z.object({
   paymentChannel: z.enum(['card', 'sbp']).nullish(),
 }).passthrough()
 
+const templateSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  storeId: storeIdSchema,
+  items: z.array(itemSchema).min(1).max(50),
+  cart: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+}).passthrough()
+
+function ensureTemplateTable(dbx: Db) {
+  dbx.exec(`CREATE TABLE IF NOT EXISTS customer_order_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT 'Любимый заказ',
+    store_id INTEGER NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  )`)
+}
+function templateOut(r: { id: number; name: string; store_id: number; payload_json: string; created_at: number; updated_at: number }) {
+  let payload: Record<string, unknown> = {}
+  try { payload = JSON.parse(r.payload_json) as Record<string, unknown> } catch { /* ignore */ }
+  return { id: r.id, name: r.name, storeId: r.store_id, items: payload.items ?? [], cart: payload.cart ?? [], createdAt: r.created_at, updatedAt: r.updated_at }
+}
+
 /** Тело заказа небольшое: 64 КБ с запасом покрывает 50 позиций с опциями. */
 const guestBodyLimit = bodyLimit({
   maxSize: 64 * 1024,
@@ -162,6 +181,44 @@ orderGuestRoutes.post('/quote', zValidator('json', quoteSchema), async (c) => {
   } catch (e) {
     if (e instanceof BenefitError) return c.json({ ok: false, error: e.code, message: e.message }, e.code === 'bad_request' ? 400 : 409)
     throw e
+  }
+})
+
+orderGuestRoutes.get('/templates', (c) => {
+  ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
+  const rows = dbOf(c).prepare(`SELECT id, name, store_id, payload_json, created_at, updated_at FROM customer_order_templates WHERE user_id=? ORDER BY updated_at DESC LIMIT 20`).all(c.get('userId')) as Array<{ id: number; name: string; store_id: number; payload_json: string; created_at: number; updated_at: number }>
+  return c.json({ ok: true, templates: rows.map(templateOut) })
+})
+
+orderGuestRoutes.post('/templates', zValidator('json', templateSchema), (c) => {
+  ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
+  const p = c.req.valid('json') as { name?: string; storeId: number | string; items: unknown[]; cart?: unknown[] }
+  const userId = c.get('userId'); const t = Math.floor(Date.now() / 1000)
+  const name = (p.name || 'Любимый заказ').trim().slice(0, 80)
+  const payload = JSON.stringify({ storeId: Number(p.storeId), items: p.items, cart: p.cart ?? [] })
+  dbOf(c).prepare(`INSERT INTO customer_order_templates(user_id,name,store_id,payload_json,created_at,updated_at) VALUES(?,?,?,?,?,?)`).run(userId, name, Number(p.storeId), payload, t, t)
+  const id = Number((dbOf(c).prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id)
+  const row = dbOf(c).prepare(`SELECT id,name,store_id,payload_json,created_at,updated_at FROM customer_order_templates WHERE id=?`).get(id) as { id: number; name: string; store_id: number; payload_json: string; created_at: number; updated_at: number }
+  return c.json({ ok: true, template: templateOut(row) }, 201)
+})
+
+orderGuestRoutes.delete('/templates/:id', (c) => {
+  ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
+  const r = dbOf(c).prepare(`DELETE FROM customer_order_templates WHERE id=? AND user_id=?`).run(Number(c.req.param('id')), c.get('userId'))
+  return c.json({ ok: true, deleted: r.changes })
+})
+
+orderGuestRoutes.post('/templates/:id/revalidate', (c) => {
+  ensurePreorderTables(dbOf(c)); ensureTemplateTable(dbOf(c))
+  const row = dbOf(c).prepare(`SELECT id,name,store_id,payload_json,created_at,updated_at FROM customer_order_templates WHERE id=? AND user_id=?`).get(Number(c.req.param('id')), c.get('userId')) as { id: number; name: string; store_id: number; payload_json: string; created_at: number; updated_at: number } | undefined
+  if (!row) return c.json({ ok: false, error: 'not_found', message: 'Шаблон не найден' }, 404)
+  const tpl = templateOut(row)
+  try {
+    const quote = quoteOrder(dbOf(c), { userId: c.get('userId'), storeId: Number(tpl.storeId), items: tpl.items as ItemIn[], benefit: null, strict: true })
+    return c.json({ ok: true, template: tpl, quote })
+  } catch (e) {
+    const err = e as { code?: string; message?: string }
+    return c.json({ ok: false, error: err.code || 'template_stale', message: err.message || 'Заказ изменился — проверьте корзину', template: tpl }, 409)
   }
 })
 

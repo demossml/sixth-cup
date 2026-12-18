@@ -14,6 +14,7 @@ import {
   payPreorder,
   saveCart,
   saveOrderRef,
+  saveOrderTemplate,
   type CartLine,
   type OrderOut,
 } from '../lib/preorderApi'
@@ -43,6 +44,7 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [blockNote, setBlockNote] = useState<string | null>(null)
+  const [templateNote, setTemplateNote] = useState<string | null>(null)
   const [placed, setPlaced] = useState<{ orderId: string; qrPayload: string | null; order: OrderOut } | null>(null)
   /** Возврат с оплаты ЮKassa (`/cart?order=<id>`): показываем заказ и его статус. */
   const [resumeId, setResumeId] = useState<string | null>(null)
@@ -216,6 +218,18 @@ export default function CartPage() {
       return
     }
     setPlaced({ orderId: r.order.id, qrPayload: r.qrPayload, order: r.order })
+  }
+
+  const saveTemplate = async () => {
+    if (!store || !lines.length || !storeId) return
+    setTemplateNote(null)
+    const items = lines.map((l) => ({
+      productId: l.productId, quantity: l.quantity, volumeId: l.volumeId,
+      modifiers: l.modifiers.filter((m) => m.groupKey !== 'choice').map((m) => ({ groupKey: m.groupKey, modifierId: m.modifierId })),
+      choices: lineChoices(l),
+    }))
+    const tpl = await saveOrderTemplate({ name: 'Любимый заказ', storeId, items, cart: lines })
+    setTemplateNote(tpl ? 'Заказ сохранён в любимые' : 'Не удалось сохранить шаблон')
   }
 
   const pad = { paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }
@@ -392,6 +406,15 @@ export default function CartPage() {
             </div>
           </section>
         )}
+
+        {lines.length > 0 && (
+          <div className="mt-3 flex justify-center">
+            <button type="button" onClick={() => void saveTemplate()} className="text-[13px] font-semibold text-brand underline">
+              Сохранить как любимый заказ
+            </button>
+          </div>
+        )}
+        {templateNote && <p className="mt-1 text-center text-[12px] text-ink-secondary">{templateNote}</p>}
 
         <p className="mt-3 text-[12px] leading-[18px] text-ink-secondary text-center">
           Финальная цена и чек — на кассе. После создания QR состав не меняется.
