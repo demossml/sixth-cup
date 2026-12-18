@@ -360,6 +360,33 @@ orderGuestRoutes.get('/wallet/google', (c) => {
   }
 })
 
+orderGuestRoutes.get('/cart', (c) => {
+  const row = dbOf(c).prepare('SELECT store_id AS storeId, lines_json AS linesJson, updated_at AS updatedAt FROM customer_carts WHERE user_id=?').get(c.get('userId')) as { storeId: number | null; linesJson: string; updatedAt: number } | undefined
+  if (!row) return c.json({ ok: true, cart: null })
+  let lines: unknown[] = []
+  try { lines = JSON.parse(row.linesJson) as unknown[] } catch { /* ignore */ }
+  return c.json({ ok: true, cart: { storeId: row.storeId, lines, updatedAt: row.updatedAt } })
+})
+orderGuestRoutes.put('/cart', zValidator('json', z.object({ storeId: z.number().int().positive().nullable().optional(), lines: z.array(z.record(z.string(), z.unknown())).max(100), updatedAt: z.number().int().optional() })), (c) => {
+  const body = c.req.valid('json')
+  const userId = c.get('userId')
+  const db = dbOf(c)
+  const existing = db.prepare('SELECT updated_at AS updatedAt FROM customer_carts WHERE user_id=?').get(userId) as { updatedAt: number } | undefined
+  if (existing && body.updatedAt != null && body.updatedAt < existing.updatedAt) {
+    const row = db.prepare('SELECT store_id AS storeId, lines_json AS linesJson, updated_at AS updatedAt FROM customer_carts WHERE user_id=?').get(userId) as { storeId: number | null; linesJson: string; updatedAt: number }
+    return c.json({ ok: true, conflict: true, cart: { storeId: row.storeId, lines: JSON.parse(row.linesJson || '[]'), updatedAt: row.updatedAt } })
+  }
+  const now = Date.now()
+  db.prepare(`INSERT INTO customer_carts(user_id,store_id,lines_json,updated_at) VALUES(?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET store_id=excluded.store_id, lines_json=excluded.lines_json, updated_at=excluded.updated_at`)
+    .run(userId, body.storeId ?? null, JSON.stringify(body.lines), now)
+  return c.json({ ok: true, updatedAt: now })
+})
+orderGuestRoutes.delete('/cart', (c) => {
+  dbOf(c).prepare('DELETE FROM customer_carts WHERE user_id=?').run(c.get('userId'))
+  return c.json({ ok: true })
+})
+
 orderGuestRoutes.get('/loyalty/progress', (c) => c.json({ ok: true, ...loyaltyProgress(dbOf(c) as unknown as Parameters<typeof loyaltyProgress>[0], c.get('userId')) }))
 
 orderGuestRoutes.get('/drops', (c) => c.json({ ok: true, drops: listDrops(dbOf(c) as unknown as Parameters<typeof listDrops>[0], c.get('userId')) }))

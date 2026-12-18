@@ -288,6 +288,19 @@ export async function getGoogleWalletUrl(): Promise<string | null> {
   return res.ok && data.ok ? String(data.saveUrl) : null
 }
 
+export type CloudCart = { storeId: number | null; lines: CartLine[]; updatedAt: number }
+export async function getCloudCart(): Promise<CloudCart | null> {
+  const { res, data } = await jsonFetch('/api/orders/cart')
+  return res.ok && data.ok && data.cart ? (data.cart as CloudCart) : null
+}
+export async function putCloudCart(storeId: number | null, lines: CartLine[]): Promise<number | null> {
+  const { res, data } = await jsonFetch('/api/orders/cart', { method: 'PUT', body: JSON.stringify({ storeId, lines, updatedAt: Date.now() }) })
+  return res.ok && data.ok ? Number(data.updatedAt ?? 0) : null
+}
+export async function deleteCloudCart(): Promise<void> {
+  await jsonFetch('/api/orders/cart', { method: 'DELETE' }).catch(() => undefined)
+}
+
 export type LoyaltyProgress = { cups: number; freeUsed: number; current: { code: string; title: string; minCups: number; perks?: string | null } | null; next: { code: string; title: string; minCups: number; perks?: string | null } | null; cupsToNext: number; progress: number; levels: Array<{ code: string; title: string; minCups: number; perks?: string | null }> }
 export async function getLoyaltyProgress(): Promise<LoyaltyProgress | null> {
   const { res, data } = await jsonFetch('/api/orders/loyalty/progress')
