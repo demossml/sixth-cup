@@ -35,6 +35,34 @@ function allProgress(userId: number) {
   })
 }
 
+
+const DAILY_QUESTS = [
+  { code: 'play_1', title: 'Сыграть 1 забег', target: 1, metric: 'runs' },
+  { code: 'collect_10', title: 'Собрать 10 зёрен', target: 10, metric: 'beans' },
+  { code: 'finish_1', title: 'Завершить уровень', target: 1, metric: 'completed' },
+] as const
+function dayKey(ts = Date.now()): string {
+  return new Date(ts).toISOString().slice(0, 10)
+}
+function questsFor(userId: number, ts = Date.now()) {
+  const day = dayKey(ts)
+  const start = Date.parse(`${day}T00:00:00.000Z`)
+  const agg = db.prepare(`SELECT COUNT(*) AS runs, COALESCE(SUM(beans_collected),0) AS beans,
+    COALESCE(SUM(CASE WHEN completed=1 THEN 1 ELSE 0 END),0) AS completed
+    FROM runner_runs WHERE user_id=? AND created_at>=? AND created_at<?`).get(userId, start, start + 86_400_000) as { runs: number; beans: number; completed: number }
+  return DAILY_QUESTS.map((q) => {
+    const value = q.metric === 'runs' ? Number(agg.runs) : q.metric === 'beans' ? Number(agg.beans) : Number(agg.completed)
+    const progress = Math.min(q.target, value)
+    const completed = progress >= q.target
+    try {
+      db.prepare(`INSERT INTO game_quest_progress(user_id,day,quest_code,progress,completed_at) VALUES(?,?,?,?,?)
+        ON CONFLICT(user_id,day,quest_code) DO UPDATE SET progress=excluded.progress, completed_at=COALESCE(game_quest_progress.completed_at,excluded.completed_at)`)
+        .run(userId, day, q.code, progress, completed ? Date.now() : null)
+    } catch { /* table absent on old db */ }
+    return { code: q.code, title: q.title, target: q.target, progress, completed }
+  })
+}
+
 export const runnerRoutes = new Hono<AuthEnv>()
   .use('*', requireAuth)
   .get('/meta', (c) => {
@@ -48,7 +76,7 @@ export const runnerRoutes = new Hono<AuthEnv>()
     if (!completedDays.has(today.toISOString().slice(0, 10))) today.setUTCDate(today.getUTCDate() - 1)
     let streakDays = 0
     for (let cursor = today.getTime(); completedDays.has(new Date(cursor).toISOString().slice(0, 10)); cursor -= 86_400_000) streakDays++
-    return c.json({ ok: true, levels: allProgress(userId), streakDays, recentRuns: recentRuns.map(r => ({ ...r, completed: !!r.completed,
+    return c.json({ ok: true, levels: allProgress(userId), streakDays, quests: questsFor(userId), recentRuns: recentRuns.map(r => ({ ...r, completed: !!r.completed,
       levelName: LEVEL_BY_ID.get(r.levelId)?.name ?? r.levelId, createdAt: new Date(r.createdAt).toISOString() })), rewardsEnabled: false,
       message: 'Прогресс, звёзды и разблокировка — игровые достижения; кэшбэк и чашки не начисляются.' })
   })
@@ -103,5 +131,5 @@ export const runnerRoutes = new Hono<AuthEnv>()
       return { completedRuns, bestBeans, bestDurationMs, stars: bestStars }
     })
     const progress = tx()
-    return c.json({ ok: true, duplicate: false, runId: body.runId, starsEarned: stars, progress, levels: allProgress(userId) })
+    return c.json({ ok: true, duplicate: false, runId: body.runId, starsEarned: stars, progress, levels: allProgress(userId), quests: questsFor(userId) })
   })

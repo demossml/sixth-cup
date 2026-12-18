@@ -6,7 +6,7 @@ import { RUNNER_LEVELS, DEFAULT_LEVEL } from '../game/alpaca/levels'
 import type { GameHudSnapshot, GameStatus, RunnerRunResult } from '../game/alpaca/types'
 import type { RunnerScene } from '../game/alpaca/scenes/RunnerScene'
 import { enqueueRunner, flushRunnerQueue } from '../lib/runnerQueue'
-import { runnerApi, type RunnerLevelMeta } from '../lib/runnerApi'
+import { runnerApi, type RunnerLevelMeta, type RunnerQuest } from '../lib/runnerApi'
 
 const TIP_PREFIX = 'sc_runner_tip_'
 const emptyHud: GameHudSnapshot = { beans: 0, beansTotal: DEFAULT_LEVEL.beansTotal, progress01: 0, levelName: DEFAULT_LEVEL.name }
@@ -30,6 +30,7 @@ export default function GamePage() {
   const [portraitDismissed, setPortraitDismissed] = useState(false)
   const [meta, setMeta] = useState<RunnerLevelMeta[]>([])
   const [streakDays, setStreakDays] = useState(0)
+  const [quests, setQuests] = useState<RunnerQuest[]>([])
   const [recentRuns, setRecentRuns] = useState<{ levelId: string; levelName: string; beansCollected: number; durationMs: number; completed: boolean; createdAt: string }[]>([])
   const [metaLoaded, setMetaLoaded] = useState(false)
   const sceneRef = useRef<RunnerScene | null>(null)
@@ -42,6 +43,7 @@ export default function GamePage() {
       const response = await runnerApi.meta()
       setMeta(response.levels)
       setStreakDays(response.streakDays ?? 0)
+      setQuests(response.quests ?? [])
       setRecentRuns(response.recentRuns ?? [])
     } catch { /* без сети остаётся доступен первый уровень; результаты забега ставятся в очередь */ }
     finally { setMetaLoaded(true) }
@@ -141,6 +143,19 @@ export default function GamePage() {
           <h2 className="font-display text-lg font-bold text-ink">Выбери уровень</h2>
           <button type="button" className="text-sm text-brand font-medium" onClick={() => void refreshMeta()}>Обновить</button>
         </div>
+        {quests.length > 0 && (
+          <div className="rounded-2xl bg-white border border-line p-4 mb-3">
+            <div className="font-semibold text-ink mb-2">Ежедневные задания</div>
+            <div className="space-y-2">
+              {quests.map((q) => (
+                <div key={q.code} className="flex items-center justify-between gap-3 text-sm">
+                  <span className={q.completed ? 'text-ok font-semibold' : 'text-ink-secondary'}>{q.completed ? '✓ ' : ''}{q.title}</span>
+                  <span className="text-ink-tertiary">{q.progress}/{q.target}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {streakDays > 0 && <div className="rounded-xl bg-white border border-line px-4 py-3 mb-3 text-sm text-ink-secondary">Серия: <b className="text-brand">{streakDays} {streakDays === 1 ? 'день' : streakDays < 5 ? 'дня' : 'дней'}</b>. Пропуск дня не обнуляет награды — это просто статистика. </div>}
         <div className="space-y-3">
           {RUNNER_LEVELS.map((level, index) => {
