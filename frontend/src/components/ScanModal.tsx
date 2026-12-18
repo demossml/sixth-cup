@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import jsQR from 'jsqr'
 import { Camera, X } from '../lib/icons'
+import { useModalFocus } from '../lib/useModalFocus'
 
 export default function ScanModal({ title, onResult, onClose }: {
   title: string; onResult: (text: string) => void; onClose: () => void
@@ -8,12 +9,8 @@ export default function ScanModal({ title, onResult, onClose }: {
   const video = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
   const [manual, setManual] = useState('')
+  const dialogRef = useModalFocus(true, onClose)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
   useEffect(() => {
     let stopped = false
     let stream: MediaStream | undefined
@@ -48,7 +45,7 @@ export default function ScanModal({ title, onResult, onClose }: {
 
   return (
     <div className="fixed inset-0 bg-[var(--c-fg-ink)]/45 flex items-end justify-center z-30" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="bg-white w-full max-w-[520px] rounded-t-3xl p-4 max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} className="bg-white w-full max-w-[520px] rounded-t-3xl p-4 max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-semibold text-ink flex items-center gap-2">
             <Camera size={20} className="text-brand" /> {title}

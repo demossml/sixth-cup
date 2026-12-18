@@ -71,6 +71,7 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', isMiniHost(c.req.header('host')) ? 'no-referrer' : 'strict-origin-when-cross-origin')
   c.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)')
+  c.header('Content-Security-Policy-Report-Only', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' https:")
   if (isMiniHost(c.req.header('host'))) {
     c.header('Content-Security-Policy', "frame-ancestors 'self'")
   }

@@ -13,7 +13,8 @@
     "dev": "turbo run dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
-    "start": "npm run start -w backend"
+    "start": "npm run start -w backend",
+    "audit:check": "node scripts/check-audit.mjs"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

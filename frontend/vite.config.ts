@@ -55,7 +55,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
-        globIgnores: ['**/GamePage*.js', '**/phaser*.js', '**/alpaca/**/*.js'],
+        globIgnores: ['**/GamePage*.js', '**/phaser*.js', '**/alpaca/**/*.js', '**/logo-full.png'],
         // Новые иконки/лого: старые записи precache удаляем при обновлении SW.
         cleanupOutdatedCaches: true,
         // Новый воркер активируется сразу и забирает открытые вкладки: иначе обновление ждёт,

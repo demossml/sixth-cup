@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
 import { Clock, CreditCard, MapPin, Smartphone, X } from 'lucide-react'
+import { useModalFocus } from '../../lib/useModalFocus'
 import type { PaymentChannel } from './PaymentMethodSheet'
 
 type Props = {
@@ -35,14 +35,7 @@ export default function PayConfirmSheet({
   onClose,
   onConfirm,
 }: Props) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    const old = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = old }
-  }, [open, onClose])
+  const dialogRef = useModalFocus(open, onClose)
   if (!open) return null
   const options: Array<{ key: PaymentChannel; title: string; Icon: typeof CreditCard }> = [
     { key: 'card' as const, title: 'Картой', Icon: CreditCard },
@@ -53,6 +46,7 @@ export default function PayConfirmSheet({
   return (
     <div className="fixed inset-0 z-[70] flex items-end bg-ink/40" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Подтверждение заказа"
