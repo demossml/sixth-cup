@@ -77,6 +77,8 @@ export type OrderOut = {
   serverNow: string
   /** Когда гость забрал заказ (только для paid). */
   pickedUpAt: string | null
+  /** Когда гость нажал «Я подхожу». */
+  arrivingAt?: string | null
   /** Кто перевёл в «готов»: авто по ETA или кассир. */
   readyBy: 'auto' | 'cashier' | null
   estimateTotal: number

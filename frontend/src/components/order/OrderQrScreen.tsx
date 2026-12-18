@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Qr from '../Qr'
 import PushToggle from '../PushToggle'
-import { cancelPreorder, getPreorder, markReceived, payPreorder, type OrderOut } from '../../lib/preorderApi'
+import { cancelPreorder, getPreorder, markArriving, markReceived, payPreorder, type OrderOut } from '../../lib/preorderApi'
 import { etaLeftSec } from '../../lib/orderBanner'
 import { clearOrderRef } from '../../lib/preorderApi'
 import { X } from '../../lib/icons'
@@ -210,6 +210,12 @@ export function OrderQrScreen({ orderId, qrPayload, initial, onClose, onOpenLoya
           })}
         </ol>
 
+        {order && ['accepted', 'cooking', 'ready'].includes(order.status) && !order.arrivingAt && (
+          <button type="button" disabled={busy} onClick={async () => { setBusy(true); const o = await markArriving(order.id); setBusy(false); if (o) setOrder(o); else setNote('Не удалось отметить прибытие') }} className="mt-3 w-full rounded-2xl border border-brand text-brand px-3 py-2.5 text-[14px] font-semibold">
+            Я подхожу к кофейне
+          </button>
+        )}
+        {order?.arrivingAt && <div className="mt-3 rounded-2xl bg-brand-tint px-3.5 py-3 text-[14px] font-semibold text-ink">Вы отметили, что подходите — бариста предупреждён</div>}
         {order?.status === 'ready' && (
           <div className="mt-3 rounded-2xl bg-ok/10 text-ok px-3.5 py-3 text-[14px] leading-5 font-semibold">Можно забирать</div>
         )}

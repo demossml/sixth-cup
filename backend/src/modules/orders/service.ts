@@ -117,6 +117,7 @@ function loadOrder(db: Db, id: string): OrderOut | null {
       : null,
     serverNow: iso(now),
     pickedUpAt: fresh.picked_up_at ? iso(Number(fresh.picked_up_at)) : null,
+    arrivingAt: fresh.arriving_at ? iso(Number(fresh.arriving_at)) : null,
     readyBy: fresh.ready_by === 'auto' || fresh.ready_by === 'cashier' ? fresh.ready_by : null,
     estimateTotal: Number(fresh.estimate_total),
     quoteTotal: fresh.quote_total != null ? Number(fresh.quote_total) : null,
@@ -510,7 +511,7 @@ export function listActive(db: Db, storeId: number): Array<{
   const rows = db
     .prepare(
       `SELECT id, short_code, status, created_at, estimate_total, expires_at, accepted_at, updated_at,
-              eta_ready_at, paid_at, guest_user_id, store_id
+              eta_ready_at, paid_at, guest_user_id, store_id, COALESCE(arriving_at, NULL) AS arriving_at
          FROM preorders
         WHERE store_id = ? AND status IN ('draft','accepted','cooking','ready') ${onlineFilter}
         ORDER BY created_at DESC LIMIT 100`,
@@ -530,6 +531,7 @@ export function listActive(db: Db, storeId: number): Array<{
       createdAt: iso(Number(r.created_at)),
       estimateTotal: Number(r.estimate_total),
       itemsCount: Number(cnt?.c || 0),
+      arrivingAt: (r as Record<string, unknown>).arriving_at ? iso(Number((r as Record<string, unknown>).arriving_at)) : null,
     })
   }
   return out
@@ -597,6 +599,16 @@ function applyTransition(
 }
 
 /** Кассир уточняет ETA: пересчитываем eta_ready_at от «сейчас» и продлеваем TTL. */
+export function markOrderArriving(db: Db, id: string, userId: number): OrderOut {
+  const row = db.prepare('SELECT * FROM preorders WHERE id=? AND guest_user_id=?').get(id, userId) as Record<string, unknown> | undefined
+  if (!row) throw Object.assign(new Error('not_found'), { code: 'not_found' })
+  if (!['accepted', 'cooking', 'ready'].includes(String(row.status))) throw Object.assign(new Error('invalid_transition'), { code: 'invalid_transition' })
+  const t = nowSec()
+  db.prepare('UPDATE preorders SET arriving_at=?, updated_at=? WHERE id=?').run(t, t, id)
+  try { db.prepare('INSERT INTO order_status_events(order_id,status,source,created_at) VALUES(?,?,?,?)').run(id, 'arriving', 'guest', t) } catch { /* table may be absent */ }
+  return loadOrder(db, id)!
+}
+
 export function setOrderEta(db: Db, id: string, etaMinutes: number): OrderOut {
   const row = db.prepare(`SELECT * FROM preorders WHERE id = ?`).get(id)
   if (!row) throw Object.assign(new Error('not_found'), { code: 'not_found' })
@@ -752,7 +764,8 @@ CREATE TABLE IF NOT EXISTS preorders (
   picked_up_at INTEGER,
   ready_by TEXT,
   fiscal_document_number TEXT,
-  paid_amount INTEGER
+  paid_amount INTEGER,
+  arriving_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS preorder_bans (
   user_id INTEGER PRIMARY KEY,
@@ -798,5 +811,6 @@ CREATE TABLE IF NOT EXISTS preorder_item_modifiers (
   }
   if (!preorderCols.includes('fiscal_document_number')) db.exec('ALTER TABLE preorders ADD COLUMN fiscal_document_number TEXT')
   if (!preorderCols.includes('paid_amount')) db.exec('ALTER TABLE preorders ADD COLUMN paid_amount INTEGER')
+  if (!preorderCols.includes('arriving_at')) db.exec('ALTER TABLE preorders ADD COLUMN arriving_at INTEGER')
   preorderSchemaReady.add(key)
 }

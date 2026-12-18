@@ -17,6 +17,7 @@ import {
   getOrderByCode,
   listActive,
   markPaid,
+  markOrderArriving,
   markPickedUp,
   rejectOrder,
   setOrderEta,
@@ -399,6 +400,16 @@ orderGuestRoutes.get('/:id', async (c) => {
  * Онлайн-оплата (MVP ЮKassa). Сумма — серверная (`quote_total`/`estimate_total`),
  * клиент присылает только свой заказ. Возвращаем ссылку на страницу оплаты ЮKassa.
  */
+orderGuestRoutes.post('/:id/arriving', (c) => {
+  try {
+    const order = markOrderArriving(dbOf(c) as unknown as Parameters<typeof markOrderArriving>[0], c.req.param('id'), c.get('userId'))
+    return c.json({ ok: true, order })
+  } catch (e) {
+    const err = e as { code?: string; message?: string }
+    return c.json({ ok: false, error: err.code || 'error', message: err.message || 'error' }, err.code === 'not_found' ? 404 : 409)
+  }
+})
+
 orderGuestRoutes.post('/:id/pay', async (c) => {
   ensurePreorderTables(dbOf(c))
   ensurePaymentTables(dbOf(c))

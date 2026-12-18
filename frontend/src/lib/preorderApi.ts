@@ -45,6 +45,7 @@ export type OrderOut = {
   /** Серверное «сейчас» — обратный отсчёт считаем от него, а не от часов телефона. */
   serverNow?: string
   pickedUpAt?: string | null
+  arrivingAt?: string | null
   readyBy?: 'auto' | 'cashier' | null
   /** Онлайн-оплата: способ, статус и момент подтверждённой оплаты. */
   paymentMethod?: 'cash' | 'online' | null
@@ -146,6 +147,11 @@ export async function getActiveOrder(): Promise<ActiveOrderState> {
 }
 
 /** «Я забрал»: закрывает активный заказ, оплата и статус для кассы не меняются. */
+export async function markArriving(id: string): Promise<OrderOut | null> {
+  const { res, data } = await jsonFetch(`/api/orders/${encodeURIComponent(id)}/arriving`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? ((data.order as OrderOut) ?? null) : null
+}
+
 export async function markReceived(id: string): Promise<boolean> {
   const { res, data } = await jsonFetch(`/api/orders/${id}/received`, { method: 'POST', body: '{}' })
   return res.ok && Boolean(data.ok)
