@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Clock, CreditCard, MapPin, Smartphone, X } from 'lucide-react'
 import type { PaymentChannel } from './PaymentMethodSheet'
 
@@ -34,6 +35,14 @@ export default function PayConfirmSheet({
   onClose,
   onConfirm,
 }: Props) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    const old = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = old }
+  }, [open, onClose])
   if (!open) return null
   const options: Array<{ key: PaymentChannel; title: string; Icon: typeof CreditCard }> = [
     { key: 'card' as const, title: 'Картой', Icon: CreditCard },

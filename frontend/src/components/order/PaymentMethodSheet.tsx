@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { CreditCard, Smartphone, X } from 'lucide-react'
 
 export type PaymentChannel = 'card' | 'sbp'
@@ -14,6 +15,14 @@ type Props = {
 
 /** Модалка Drinkit «Способ оплаты»: Новая карта / СБП, кнопка повторяет выбор. */
 export default function PaymentMethodSheet({ open, value, methods, totalLabel, onSelect, onClose, onPay }: Props) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    const old = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = old }
+  }, [open, onClose])
   if (!open) return null
   const all: Array<{ key: PaymentChannel; title: string; hint: string; Icon: typeof CreditCard }> = [
     { key: 'card', title: 'Новая карта', hint: 'Оплата банковской картой', Icon: CreditCard },
