@@ -34,7 +34,7 @@ import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
 import { loyaltyProgress } from '../payments/loyaltyLevels'
 import { experimentsForUser } from '../admin/experiments'
 import { joinDrop, listDrops } from '../payments/drops'
-import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
+import { cancelGiftCard, confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
 import { bad } from '../../lib/errors'
 import type { CreateOrderBody, ItemIn, PreorderStatus } from './types'
 import { BenefitError, benefitAvailable, parseBenefit, quoteOrder, readQuote, releaseReservation, reserveForOrder } from './benefit'
@@ -306,6 +306,15 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         autoBenefit = quote.autoBenefit
         benefitJson = JSON.stringify(quote.autoBenefit)
         quoteTotal = quote.total
+        if (autoBenefit.kind === 'pass') {
+          reservationId = reserveForOrder(dbOf(c), {
+            userId,
+            storeId: Number(body.storeId),
+            benefit: { kind: 'gift', title: autoBenefit.title, amountRub: autoBenefit.amountRub },
+            total: quote.total,
+          })
+          pendingReservationId = reservationId
+        }
       }
     }
     // Idempotency-Key уже прочитан выше: повторная отправка не создаст второй заказ.
@@ -369,6 +378,8 @@ orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId:
 orderGuestRoutes.get('/gift-cards', (c) => c.json({ ok: true, giftCards: listGiftCards(dbOf(c) as unknown as Parameters<typeof listGiftCards>[0], c.get('userId')) }))
 orderGuestRoutes.post('/gift-cards', zValidator('json', z.object({ amountRub: z.number().int().min(100).max(50000), message: z.string().max(200).nullable().optional() })), (c) => { const p = c.req.valid('json'); return c.json({ ok: true, giftCard: createGiftCard(dbOf(c) as unknown as Parameters<typeof createGiftCard>[0], c.get('userId'), p.amountRub, p.message) }, 201) })
 orderGuestRoutes.get('/gift-cards/:code', (c) => { const g = getGiftCard(dbOf(c) as unknown as Parameters<typeof getGiftCard>[0], c.req.param('code')); return g ? c.json({ ok: true, giftCard: g }) : c.json({ ok: false, error: 'not_found' }, 404) })
+
+orderGuestRoutes.post('/gift-cards/:code/cancel', (c) => { const g = cancelGiftCard(dbOf(c) as unknown as Parameters<typeof cancelGiftCard>[0], c.get('userId'), c.req.param('code')); return g ? c.json({ ok: true, giftCard: g }) : c.json({ ok: false, error: 'not_found' }, 404) })
 
 orderGuestRoutes.get('/wallet/status', (c) => c.json({ ok: true, ...walletStatus() }))
 orderGuestRoutes.get('/wallet/google', (c) => {

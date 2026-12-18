@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Qr from './Qr'
-import { createGiftCard, listGiftCards, type GiftCard } from '../lib/preorderApi'
+import { cancelGiftCard, createGiftCard, listGiftCards, type GiftCard } from '../lib/preorderApi'
 import { formatPrice } from '../lib/menuModel'
 
 export default function GiftCardCard() {
@@ -28,7 +28,7 @@ export default function GiftCardCard() {
       {cards.slice(0, 3).map((g) => (
         <div key={g.id} className="rounded-xl border border-line p-3 text-center">
           <div className="text-sm font-semibold text-ink">{formatPrice(g.amountRub)} · {g.status === 'active' ? 'активен' : g.status === 'redeemed' ? 'использован' : 'ожидает оплаты'}</div>
-          {g.status === 'pending_payment' && <div className="mt-2"><Qr value={g.qrPayload} size={200} alt="QR подарочного сертификата" /></div>}
+          {g.status === 'pending_payment' && <><div className="mt-2"><Qr value={g.qrPayload} size={200} alt="QR подарочного сертификата" /></div><button type="button" className="mt-2 text-[12px] text-ink-secondary underline" onClick={() => void cancelGiftCard(g.code).then((n) => { if (n) setCards((p) => p.map((x) => x.id === g.id ? n : x)) })}>Отменить</button></>}
           <div className="mt-1 text-[12px] break-all text-ink-secondary">{g.code}</div>
         </div>
       ))}

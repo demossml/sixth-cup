@@ -38,6 +38,7 @@ export default function CoffeePassCard() {
           </div>
           {sub.status === 'pending_payment' && <><div className="mt-2"><Qr value={sub.qrPayload} size={220} alt="QR кофе-пасса" /></div><div className="mt-1 text-center text-[12px] text-ink-secondary">{sub.paymentRef}</div></>}
           {sub.status === 'active' && sub.currentPeriodEnd && <div className="mt-1 text-[12px] text-ink-secondary">Действует до {new Date(sub.currentPeriodEnd * 1000).toLocaleDateString('ru-RU')}</div>}
+          {sub.status === 'active' && <div className="mt-1 text-[12px] text-ink-secondary">Осталось сегодня: {sub.remainingToday ?? '—'} · за период: {sub.remainingPeriod ?? '—'}</div>}
         </div>
       )}
       {!sub && plans.map((p) => (

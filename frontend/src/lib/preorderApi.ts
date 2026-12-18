@@ -223,6 +223,10 @@ export async function createOrder(
 
 
 export type GiftCard = { id: string; code: string; amountRub: number; message?: string | null; status: string; qrPayload: string; createdAt: number; activatedAt: number | null; redeemedAt: number | null; expiresAt: number }
+export async function cancelGiftCard(code: string): Promise<GiftCard | null> {
+  const { res, data } = await jsonFetch(`/api/orders/gift-cards/${encodeURIComponent(code)}/cancel`, { method: 'POST', body: '{}' })
+  return res.ok && data.ok ? (data.giftCard as GiftCard) : null
+}
 export async function listGiftCards(): Promise<GiftCard[]> {
   const { res, data } = await jsonFetch('/api/orders/gift-cards')
   return res.ok && data.ok && Array.isArray(data.giftCards) ? (data.giftCards as GiftCard[]) : []
@@ -244,7 +248,11 @@ export async function claimOffer(id: number): Promise<{ claimCode: string; title
 }
 
 export type SubscriptionPlan = { id: number; code: string; title: string; priceRub: number; periodDays: number; drinksLimit: number; dailyLimit: number; active: number }
-export type CustomerSubscription = { id: string; planId: number; status: string; paymentRef: string; qrPayload: string; startedAt: number | null; currentPeriodEnd: number | null; autoRenew: boolean; createdAt: number; updatedAt: number }
+export type CustomerSubscription = {
+  id: string; planId: number; status: string; paymentRef: string; qrPayload: string; startedAt: number | null; currentPeriodEnd: number | null; autoRenew: boolean; createdAt: number; updatedAt: number
+  remainingToday?: number
+  remainingPeriod?: number
+}
 export async function listSubscriptionPlans(): Promise<SubscriptionPlan[]> {
   const { res, data } = await jsonFetch('/api/orders/subscriptions/offers')
   return res.ok && data.ok && Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : []

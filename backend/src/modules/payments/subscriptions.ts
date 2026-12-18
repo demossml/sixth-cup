@@ -43,6 +43,13 @@ export function getActiveSubscription(db: Db, userId: number) {
   if (!row) return null
   const sub = outSub(db, row)
   if (sub.status === 'expired') db.prepare(`UPDATE customer_subscriptions SET status='expired', updated_at=? WHERE id=?`).run(now(), sub.id)
+  if (sub.status === 'active') {
+    const plan = db.prepare('SELECT daily_limit AS dailyLimit, drinks_limit AS drinksLimit FROM subscription_plans WHERE id=?').get(Number(sub.planId)) as { dailyLimit: number; drinksLimit: number } | undefined
+    const day = dayKey()
+    const usedDay = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(sub.id, day) as { n: number }).n)
+    const usedPeriod = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(sub.id, Number(sub.startedAt ?? 0)) as { n: number }).n)
+    return { ...sub, remainingToday: Math.max(0, Number(plan?.dailyLimit ?? 0) - usedDay), remainingPeriod: Math.max(0, Number(plan?.drinksLimit ?? 0) - usedPeriod) }
+  }
   return sub
 }
 

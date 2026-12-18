@@ -261,16 +261,23 @@ function autoBenefitFor(db: Db, userId: number, items: QuoteItem[], subtotal: nu
     }
   } catch { /* offers table may not exist on old DB */ }
   try {
-    const sub = getActiveSubscription(db as unknown as Parameters<typeof getActiveSubscription>[0], userId)
-    if (sub && sub.status === 'active') {
-      const plan = db.prepare('SELECT daily_limit AS dailyLimit, drinks_limit AS drinksLimit FROM subscription_plans WHERE id=?').get(Number(sub.planId)) as { dailyLimit: number; drinksLimit: number } | undefined
-      const day = new Date().toISOString().slice(0, 10)
-      const usedDay = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(sub.id, day) as { n: number }).n)
-      const periodUsed = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(sub.id, Number(sub.startedAt ?? 0)) as { n: number }).n)
-      if (usedDay < Number(plan?.dailyLimit ?? 1) && periodUsed < Number(plan?.drinksLimit ?? 0)) {
-        const unit = items.reduce((m, it) => Math.max(m, Number(it.unitPriceEstimate) || 0), 0)
-        const amount = Math.max(0, Math.min(subtotal, unit))
-        if (amount > 0) candidates.push({ kind: 'pass', title: 'Кофе-пасс: напиток включён', amountRub: amount, ref: String(sub.paymentRef) })
+    if (!config.loyaltyBonusMode) {
+      const sub = getActiveSubscription(db as unknown as Parameters<typeof getActiveSubscription>[0], userId)
+      if (sub && sub.status === 'active') {
+        const plan = db.prepare('SELECT daily_limit AS dailyLimit, drinks_limit AS drinksLimit FROM subscription_plans WHERE id=?').get(Number(sub.planId)) as { dailyLimit: number; drinksLimit: number } | undefined
+        const day = new Date().toISOString().slice(0, 10)
+        const usedDay = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(sub.id, day) as { n: number }).n)
+        const periodUsed = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(sub.id, Number(sub.startedAt ?? 0)) as { n: number }).n)
+        if (usedDay < Number(plan?.dailyLimit ?? 1) && periodUsed < Number(plan?.drinksLimit ?? 0)) {
+          let unit = 0
+          for (const it of items) {
+            const p = productOf(db, it.productId)
+            if (!p || Number(p.free_eligible) !== 1) continue
+            unit = Math.max(unit, Number(it.unitPriceEstimate) || 0)
+          }
+          const amount = Math.max(0, Math.min(subtotal, unit))
+          if (amount > 0) candidates.push({ kind: 'pass', title: 'Кофе-пасс: напиток включён', amountRub: amount, ref: String(sub.paymentRef) })
+        }
       }
     }
   } catch { /* subscriptions table may not exist */ }
