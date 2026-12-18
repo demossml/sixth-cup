@@ -279,6 +279,15 @@ export async function cancelQrPaymentSession(token: string): Promise<QrPaymentSe
   return res.ok && data.ok ? (data.session as QrPaymentSession) : null
 }
 
+export async function getWalletStatus(): Promise<{ google: boolean; apple: boolean } | null> {
+  const { res, data } = await jsonFetch('/api/orders/wallet/status')
+  return res.ok && data.ok ? { google: Boolean(data.google), apple: Boolean(data.apple) } : null
+}
+export async function getGoogleWalletUrl(): Promise<string | null> {
+  const { res, data } = await jsonFetch('/api/orders/wallet/google')
+  return res.ok && data.ok ? String(data.saveUrl) : null
+}
+
 export type OrderTemplate = {
   id: number
   name: string

@@ -28,6 +28,7 @@ import { ensurePaymentTables, returnUrlFor, startOnlinePayment, syncPendingPayme
 import { createYkPayment, fetchYkPayment, yookassaConfigured } from '../payments/yookassa'
 import { cancelQrPaymentSession, createQrPaymentSession, getQrPaymentSession, markQrPaymentPaid } from '../payments/qrPayments'
 import { buildCardProof } from '../loyalty/proof'
+import { walletStatus, googleWalletSaveUrl } from '../payments/wallet'
 import { cancelSubscription, confirmSubscription, createSubscription, getActiveSubscription, listSubscriptionPlans, redeemSubscription } from '../payments/subscriptions'
 import { claimOffer, listOffersForUser, redeemOffer } from '../payments/offers'
 import { confirmGiftCard, createGiftCard, getGiftCard, listGiftCards, redeemGiftCard } from '../payments/giftCards'
@@ -340,6 +341,22 @@ orderGuestRoutes.post('/qr-pay/sessions', zValidator('json', z.object({ storeId:
 orderGuestRoutes.get('/gift-cards', (c) => c.json({ ok: true, giftCards: listGiftCards(dbOf(c) as unknown as Parameters<typeof listGiftCards>[0], c.get('userId')) }))
 orderGuestRoutes.post('/gift-cards', zValidator('json', z.object({ amountRub: z.number().int().min(100).max(50000), message: z.string().max(200).nullable().optional() })), (c) => { const p = c.req.valid('json'); return c.json({ ok: true, giftCard: createGiftCard(dbOf(c) as unknown as Parameters<typeof createGiftCard>[0], c.get('userId'), p.amountRub, p.message) }, 201) })
 orderGuestRoutes.get('/gift-cards/:code', (c) => { const g = getGiftCard(dbOf(c) as unknown as Parameters<typeof getGiftCard>[0], c.req.param('code')); return g ? c.json({ ok: true, giftCard: g }) : c.json({ ok: false, error: 'not_found' }, 404) })
+
+orderGuestRoutes.get('/wallet/status', (c) => c.json({ ok: true, ...walletStatus() }))
+orderGuestRoutes.get('/wallet/google', (c) => {
+  try {
+    const userId = c.get('userId')
+    const me = dbOf(c).prepare('SELECT card_code AS cardCode, cashback_balance AS cashback FROM users WHERE id=?').get(userId) as { cardCode: string; cashback: number } | undefined
+    const card = dbOf(c).prepare('SELECT paid_total, free_used FROM cards WHERE user_id=?').get(userId) as { paid_total: number; free_used: number } | undefined
+    if (!me || !card) return c.json({ ok: false, error: 'no_card' }, 404)
+    const cups = Number(card.paid_total) % 7
+    const url = googleWalletSaveUrl({ userId, cardCode: me.cardCode, cups, cupsForFree: 7, cashbackRub: Math.round(Number(me.cashback) / 100) })
+    return c.json({ ok: true, saveUrl: url })
+  } catch (e) {
+    const err = e as { code?: string; message?: string }
+    return c.json({ ok: false, error: err.code || 'wallet_error', message: err.message }, err.code === 'wallet_not_configured' ? 503 : 500)
+  }
+})
 
 orderGuestRoutes.get('/offers', (c) => {
   const res = listOffersForUser(dbOf(c) as unknown as Parameters<typeof listOffersForUser>[0], c.get('userId'))
