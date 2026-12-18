@@ -7,6 +7,8 @@ import { db } from '../../db'
 const ALLOWED = new Set([
   'pwa_open', 'qr_visible', 'sync_ok', 'sync_fail', 'menu_open',
   'install_prompt_shown', 'install_accepted',
+  'view_menu', 'open_product', 'add_to_cart', 'start_checkout', 'pay_started',
+  'order_created', 'order_ready', 'repeat_order', 'referral_shared',
 ])
 
 /** H-03: публичная аналитика — жёсткие границы формы и размера тела. */

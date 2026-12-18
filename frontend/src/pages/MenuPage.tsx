@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, RefreshCw, WifiOff } from 'lucide-react'
 import { useApp } from '../lib/app'
+import { track } from '../lib/analytics'
 import { fmtClock, STALE_MS } from '../lib/syncStatus'
 import {
   buildMenuItems,
@@ -104,6 +105,7 @@ export default function MenuPage({ catalog = false }: Props) {
     return () => clearTimeout(t)
   }, [dir, syncing, waited])
 
+  useEffect(() => { track('view_menu') }, [])
   const items = useMemo(() => (dir ? buildMenuItems(dir) : []), [dir])
   // Самое долгое приготовление в корзине — его показываем на полосе заказа.
   const cartPrep = useMemo(() => {

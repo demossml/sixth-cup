@@ -23,6 +23,7 @@ import { formatNutritionValue, nutritionRows, scaleNutrition } from '../lib/prod
 import Odometer from '../components/menu/Odometer'
 import SheetShell from '../components/menu/SheetShell'
 import { hapticSyncOk } from '../lib/haptics'
+import { track } from '../lib/analytics'
 
 /** Буквы размеров как в эталоне: объём показываем только у выбранной плитки. */
 const SIZE_LETTERS = ['S', 'M', 'L', 'XL', 'XXL']
@@ -62,6 +63,7 @@ export default function ProductPage() {
     return () => { delete root.dataset.sheet }
   }, [])
 
+  useEffect(() => { track('open_product', { productId: String(productId) }) }, [productId])
   useEffect(() => {
     let alive = true
     setCfg(null)
@@ -121,6 +123,7 @@ export default function ProductPage() {
       ? prev.map((l) => (l.key === line.key ? { ...l, quantity: Math.min(99, l.quantity + line.quantity) } : l))
       : [...prev, line]
     saveCart(next)
+    track('add_to_cart', { productId: String(productId), quantity })
     hapticSyncOk()
     nav('/', { replace: true })
   }

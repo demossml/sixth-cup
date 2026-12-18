@@ -5,6 +5,7 @@ import { useApp } from '../lib/app'
 import { formatRub } from '../lib/money'
 import { friendsWord } from '../lib/plural'
 import { Share2, Users } from '../lib/icons'
+import { track } from '../lib/analytics'
 
 export default function InvitePage() {
   const { me, dir } = useApp()
@@ -20,6 +21,7 @@ export default function InvitePage() {
 
   async function share() {
     if (!link) return
+    track('referral_shared')
     if (navigator.share) {
       try { await navigator.share({
         title: '6.7 Coffee',

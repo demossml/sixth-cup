@@ -26,6 +26,7 @@ import { benefitLabel, fetchQuote, type BenefitChoice, type QuoteResponse } from
 import { useNow } from '../lib/useNow'
 import { usePwaUpdateBlock } from '../lib/usePwaUpdate'
 import { getStored, setStored, removeStored } from '../lib/storage'
+import { track } from '../lib/analytics'
 
 /**
  * Состав заказа отдельным экраном (как в макете): точка выдачи, бонусы, строки с составом,
@@ -162,6 +163,7 @@ export default function CartPage() {
     setBusy(true)
     setError(null)
     setBlockNote(null)
+    track('start_checkout')
     const r = await createOrder({
       storeId: store.id,
       cardId: me?.cardCode ? String(me.cardCode) : null,
