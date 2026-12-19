@@ -6,6 +6,7 @@ import { adminConsole } from './console'
 import { staffAdminRoutes } from '../staff/adminRoutes'
 import { staffTimesheetAdminRoutes } from '../staff/timesheetAdminRoutes'
 import { appUsersAdmin } from '../staff/appUsersAdmin'
+import { adminExternalRoutes } from '../external/routes'
 import { auditMiddleware } from './audit'
 import { enqueueProductSync } from './enqueue'
 import { timingSafeEqual } from 'node:crypto'
@@ -3599,3 +3600,4 @@ adminRoutes.route('/', adminMenuAssets)
 adminRoutes.route('/', staffAdminRoutes)
 adminRoutes.route('/', appUsersAdmin)
 adminRoutes.route('/', staffTimesheetAdminRoutes)
+adminRoutes.route('/', adminExternalRoutes)

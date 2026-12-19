@@ -32,6 +32,7 @@ import { pushRoutes } from './modules/push/routes'
 import { orderGuestRoutes, orderDeviceRoutes } from './modules/orders/routes'
 import { paymentRoutes } from './modules/payments/routes'
 import { analyticsRoutes } from './modules/analytics/routes'
+import { externalRoutes, setExternalInternalApp } from './modules/external/routes'
 import { agentRoutes } from './modules/agent/routes'
 import { miniRoutes } from './modules/mini/routes'
 
@@ -208,8 +209,10 @@ const routes = app
   .route('/api/analytics', analyticsRoutes)
   .route('/api/agent/v1', agentRoutes)
   .route('/api/mini', miniRoutes)
+  .route('/api/external', externalRoutes)
 
 export type AppType = typeof routes
+setExternalInternalApp(routes)
 export { app }
 export default app
 
