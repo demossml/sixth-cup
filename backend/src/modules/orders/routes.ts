@@ -313,7 +313,9 @@ orderGuestRoutes.post('/', zValidator('json', createSchema), async (c) => {
         pendingReservationId = reservationId
       } else if (quote.autoBenefit) {
         autoBenefit = quote.autoBenefit
-        benefitJson = JSON.stringify(quote.autoBenefit)
+        benefitJson = JSON.stringify(autoBenefit.kind === 'pass'
+          ? { kind: 'gift', title: autoBenefit.title, amountRub: autoBenefit.amountRub }
+          : { kind: 'voucher', title: autoBenefit.title, amountRub: autoBenefit.amountRub, voucherId: null })
         quoteTotal = quote.total
         if (autoBenefit.kind === 'pass') {
           reservationId = reserveForOrder(dbOf(c), {

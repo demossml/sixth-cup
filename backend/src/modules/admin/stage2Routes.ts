@@ -129,10 +129,14 @@ export const adminStage2Routes = new Hono()
     requireFlag('FEATURE_PROCUREMENT_PARTIAL_RECEIPT')
     const id = Number(c.req.param('id'))
     const p = c.req.valid('json')
-    const inv = db.prepare(`SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, order_id AS orderId FROM purchase_invoices WHERE id=?`).get(id) as { id: number; status: string; supplierId: number; storeUuid: string | null; orderId: number | null } | undefined
+    const inv = db.prepare(`SELECT id, status, supplier_id AS supplierId, store_uuid AS storeUuid, order_id AS orderId,
+      COALESCE(invoice_date, date(created_at / 1000, 'unixepoch', '+3 hours')) AS invoiceDate, created_at AS createdAt
+      FROM purchase_invoices WHERE id=?`).get(id) as { id: number; status: string; supplierId: number; storeUuid: string | null; orderId: number | null; invoiceDate: string | null; createdAt: number } | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
     if (inv.status === 'cancelled') throw bad('Накладная отменена', 400)
-    periodGuard(inv.storeUuid)
+    if (inv.status !== 'draft') throw bad('Приёмка доступна только для черновика накладной', 409)
+    const invDate = /^\d{4}-\d{2}-\d{2}$/.test(String(inv.invoiceDate ?? '')) ? String(inv.invoiceDate) : localDayString(Number(inv.createdAt))
+    if (featureFlagEnabled(db, 'FEATURE_PERIOD_LOCKS')) assertPeriodOpen(db, inv.storeUuid, invDate)
     const t = now()
     const movementCost = hasMovementCostColumns(db)
     const acceptanceId = db.transaction(() => {

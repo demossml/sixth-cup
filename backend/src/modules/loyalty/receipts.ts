@@ -73,13 +73,19 @@ function applyOne(r: Receipt) {
     'UPDATE vouchers SET used_at=?, receipt_id=? WHERE id=? AND user_id=? AND used_at IS NULL',
   )
   for (const id of r.vu) {
-    const v = db.prepare('SELECT user_id, used_at FROM vouchers WHERE id=?')
-      .get(id) as { user_id: number; used_at: number | null } | undefined
+    const v = db.prepare('SELECT v.user_id, v.used_at, v.expires_at, v.expires_day, COALESCE(t.active,1) AS template_active FROM vouchers v LEFT JOIN voucher_templates t ON t.id=v.template_id WHERE v.id=?')
+      .get(id) as { user_id: number; used_at: number | null; expires_at: number | null; expires_day: number; template_active: number } | undefined
     if (!v || v.user_id !== r.u) {
       dispute('voucher_invalid', r.u, r.r, `voucher ${id}`)
       continue
     }
-    const res = redeem.run(Date.now(), r.r, id, r.u)
+    const nowMs = Date.now()
+    const expired = v.expires_at != null ? Number(v.expires_at) <= nowMs : Number(v.expires_day) < Math.floor(nowMs / 86_400_000)
+    if (expired || Number(v.template_active) !== 1) {
+      dispute('voucher_expired', r.u, r.r, `voucher ${id} expired or inactive`)
+      continue
+    }
+    const res = redeem.run(nowMs, r.r, id, r.u)
     if (res.changes !== 1) dispute('voucher_double_use', r.u, r.r, `voucher ${id} already used`)
   }
 

@@ -249,12 +249,14 @@ function autoBenefitFor(db: Db, userId: number, items: QuoteItem[], subtotal: nu
   try {
     ensureOffersTables(db as unknown as Parameters<typeof ensureOffersTables>[0])
     const t = nowSec()
-    const row = db.prepare(`SELECT co.claim_code AS ref, o.title, o.discount_type AS discountType, o.value, o.min_amount_rub AS minRub
+    const rows = db.prepare(`SELECT co.claim_code AS ref, o.title, o.discount_type AS discountType, o.value, o.min_amount_rub AS minRub
       FROM customer_offers co JOIN offers o ON o.id=co.offer_id
       WHERE co.user_id=? AND co.status='claimed' AND o.active=1 AND o.discount_type IN ('percent','fixed')
         AND (o.starts_at IS NULL OR o.starts_at<=?) AND (o.ends_at IS NULL OR o.ends_at>=?)
-      ORDER BY co.id DESC LIMIT 1`).get(userId, t, t) as { ref: string; title: string; discountType: string; value: number; minRub: number } | undefined
-    if (row && subtotal >= Number(row.minRub ?? 0)) {
+        AND (co.expires_at IS NULL OR co.expires_at>?)
+      ORDER BY co.id DESC`).all(userId, t, t, t) as { ref: string; title: string; discountType: string; value: number; minRub: number }[]
+    for (const row of rows) {
+      if (subtotal < Number(row.minRub ?? 0)) continue
       const raw = row.discountType === 'percent' ? Math.round((subtotal * Number(row.value || 0)) / 100) : Math.round(Number(row.value || 0))
       const amount = Math.max(0, Math.min(subtotal, raw))
       if (amount > 0) candidates.push({ kind: 'offer', title: `Оффер: ${row.title}`, amountRub: amount, ref: String(row.ref) })
@@ -411,12 +413,18 @@ export function extendReservation(db: Db, reservationId: string | null | undefin
 export function parseBenefit(raw: unknown): BenefitOut | null {
   if (!raw) return null
   try {
-    const b = JSON.parse(String(raw)) as BenefitOut
+    const b = JSON.parse(String(raw)) as Record<string, unknown>
     if (!b || typeof b !== 'object' || !b.kind) return null
-    return { kind: b.kind, title: String(b.title ?? ''), amountRub: Number(b.amountRub) || 0, voucherId: b.voucherId ?? null }
+    const rawKind = String(b.kind)
+    const kind: BenefitKind | null = rawKind === 'gift' || rawKind === 'pass' ? 'gift'
+      : rawKind === 'voucher' || rawKind === 'offer' ? 'voucher'
+        : rawKind === 'cashback' ? 'cashback' : null
+    if (!kind) return null
+    const voucherId = kind === 'voucher' && b.voucherId != null && Number.isFinite(Number(b.voucherId)) ? Number(b.voucherId) : null
+    return { kind, title: String(b.title ?? ''), amountRub: Number(b.amountRub) || 0, voucherId }
   } catch {
     return null
   }
 }
 
-export const benefitInternals = { priceItems, applyBenefit, todayDay }
+export const benefitInternals = { priceItems, applyBenefit, autoBenefitFor, todayDay }

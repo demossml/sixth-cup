@@ -270,7 +270,7 @@ function preorderBenefitOf(
     } catch { /* битый json — считаем, что бонуса нет */ }
     return {
       reservationId: String(row.reservation_id),
-      free: kind === 'gift' ? 1 : 0,
+      free: kind === 'gift' || kind === 'pass' ? 1 : 0,
       cb: kind === 'cashback' ? Math.round(amountRub * 100) : 0,
       voucherId: kind === 'voucher' ? voucherId : 0,
     }

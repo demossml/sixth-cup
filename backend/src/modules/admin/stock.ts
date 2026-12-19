@@ -943,6 +943,7 @@ export const adminStock = new Hono()
     const inv = db.prepare(`SELECT status FROM purchase_invoices WHERE id=?`).get(id) as { status: string } | undefined
     if (!inv) throw bad('Накладная не найдена', 404)
     if (inv.status === 'posted') throw bad('Проведённую накладную нельзя удалить', 400)
+    if (invoiceAcceptancesCount(id) > 0) throw bad('Нельзя удалить накладную с приёмками', 409)
     db.prepare(`DELETE FROM purchase_invoices WHERE id=?`).run(id)
     return c.json({ ok: true })
   })

@@ -30,23 +30,37 @@ export function listOffersForUser(db: Db, userId: number) {
 
 export function claimOffer(db: Db, userId: number, offerId: number) {
   ensureOffersTables(db)
-  const offer = db.prepare('SELECT * FROM offers WHERE id=? AND active=1').get(offerId) as Record<string, unknown> | undefined
+  const t = nowSec()
+  const offer = db.prepare('SELECT * FROM offers WHERE id=? AND active=1 AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?)').get(offerId, t, t) as Record<string, unknown> | undefined
   if (!offer) return null
   const used = (db.prepare('SELECT COUNT(*) n FROM customer_offers WHERE user_id=? AND offer_id=? AND status IN (\'claimed\',\'used\')').get(userId, offerId) as { n: number }).n
   if (used >= Number(offer.max_per_user ?? 1)) return { ok: false as const, error: 'limit' }
   const code = `off_${randomUUID().replace(/-/g, '').slice(0, 16)}`
-  const t = nowSec()
-  db.prepare('INSERT INTO customer_offers(user_id,offer_id,claim_code,status,claimed_at) VALUES(?,?,?,\'claimed\',?)').run(userId, offerId, code, t)
+  db.prepare('INSERT INTO customer_offers(user_id,offer_id,claim_code,status,claimed_at,expires_at) VALUES(?,?,?,\'claimed\',?,?)').run(userId, offerId, code, t, offer.ends_at ?? null)
   return { ok: true as const, claimCode: code, offerId, title: offer.title, value: offer.value, discountType: offer.discount_type }
 }
 
 export function redeemOffer(db: Db, claimCode: string, storeId: number | null, orderId: string | null) {
   ensureOffersTables(db)
-  const row = db.prepare('SELECT * FROM customer_offers WHERE claim_code=?').get(claimCode) as Record<string, unknown> | undefined
-  if (!row) return { ok: false as const, error: 'not_found' }
-  if (row.status !== 'claimed') return { ok: false as const, error: row.status === 'used' ? 'already_used' : 'not_available' }
   const t = nowSec()
-  db.prepare(`UPDATE customer_offers SET status='used', used_at=? WHERE id=? AND status='claimed'`).run(t, row.id)
-  db.prepare('INSERT INTO offer_redemptions(offer_id,customer_offer_id,user_id,store_id,order_id,redeemed_at) VALUES(?,?,?,?,?,?)').run(row.offer_id, row.id, row.user_id, storeId, orderId, t)
-  return { ok: true as const, claimId: Number(row.id), offerId: Number(row.offer_id), userId: Number(row.user_id) }
+  return db.transaction(() => {
+    const row = db.prepare(`SELECT co.*, o.active AS offer_active, o.starts_at AS offer_starts, o.ends_at AS offer_ends
+      FROM customer_offers co JOIN offers o ON o.id=co.offer_id WHERE co.claim_code=?`).get(claimCode) as Record<string, unknown> | undefined
+    if (!row) return { ok: false as const, error: 'not_found' }
+    if (row.status !== 'claimed') return { ok: false as const, error: row.status === 'used' ? 'already_used' : 'not_available' }
+    const expires = row.expires_at == null ? Number(row.offer_ends ?? 0) : Number(row.expires_at)
+    const expired = (row.expires_at != null && Number(row.expires_at) <= t) ||
+      (Number(row.expires_at ?? 0) === 0 && row.offer_ends != null && Number(row.offer_ends) < t)
+    if (expired) {
+      db.prepare(`UPDATE customer_offers SET status='expired', used_at=? WHERE id=? AND status='claimed'`).run(t, row.id)
+      return { ok: false as const, error: 'expired' }
+    }
+    if (Number(row.offer_active) !== 1 || (row.offer_starts != null && Number(row.offer_starts) > t) || (row.offer_ends != null && Number(row.offer_ends) < t)) {
+      return { ok: false as const, error: 'not_available' }
+    }
+    const upd = db.prepare(`UPDATE customer_offers SET status='used', used_at=? WHERE id=? AND status='claimed'`).run(t, row.id)
+    if (Number(upd.changes) !== 1) return { ok: false as const, error: 'already_used' }
+    db.prepare('INSERT INTO offer_redemptions(offer_id,customer_offer_id,user_id,store_id,order_id,redeemed_at) VALUES(?,?,?,?,?,?)').run(row.offer_id, row.id, row.user_id, storeId, orderId, t)
+    return { ok: true as const, claimId: Number(row.id), offerId: Number(row.offer_id), userId: Number(row.user_id) }
+  })()
 }

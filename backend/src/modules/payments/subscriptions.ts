@@ -86,15 +86,22 @@ export function cancelSubscription(db: Db, userId: number, id: string) {
 
 export function redeemSubscription(db: Db, paymentRef: string, storeId: number | null, orderId: string | null) {
   ensureSubscriptionTables(db)
-  const row = db.prepare('SELECT * FROM customer_subscriptions WHERE payment_ref=?').get(paymentRef) as Record<string, unknown> | undefined
-  if (!row) return { ok: false as const, error: 'not_found' }
-  if (row.status !== 'active') return { ok: false as const, error: 'not_active' }
-  const plan = db.prepare('SELECT * FROM subscription_plans WHERE id=?').get(Number(row.plan_id)) as Record<string, unknown> | undefined
-  const day = dayKey(); const limit = Number(plan?.daily_limit ?? 1)
-  const used = (db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(row.id, day) as { n: number }).n
-  if (used >= limit) return { ok: false as const, error: 'daily_limit' }
-  const periodUsed = (db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(row.id, Number(row.started_at ?? 0)) as { n: number }).n
-  if (periodUsed >= Number(plan?.drinks_limit ?? 0)) return { ok: false as const, error: 'period_limit' }
-  db.prepare('INSERT INTO subscription_redemptions(subscription_id,user_id,store_id,order_id,day_key,redeemed_at) VALUES(?,?,?,?,?,?)').run(row.id, Number(row.user_id), storeId, orderId, day, now())
-  return { ok: true as const, subscription: outSub(db, row), remainingToday: Math.max(0, limit - used - 1), remainingPeriod: Math.max(0, Number(plan?.drinks_limit ?? 0) - periodUsed - 1) }
+  return db.transaction(() => {
+    const row = db.prepare('SELECT * FROM customer_subscriptions WHERE payment_ref=?').get(paymentRef) as Record<string, unknown> | undefined
+    if (!row) return { ok: false as const, error: 'not_found' }
+    if (row.status !== 'active') return { ok: false as const, error: 'not_active' }
+    const t = now()
+    if (row.current_period_end != null && Number(row.current_period_end) <= t) {
+      db.prepare(`UPDATE customer_subscriptions SET status='expired', updated_at=? WHERE id=? AND status='active'`).run(t, row.id)
+      return { ok: false as const, error: 'expired' }
+    }
+    const plan = db.prepare('SELECT * FROM subscription_plans WHERE id=?').get(Number(row.plan_id)) as Record<string, unknown> | undefined
+    const day = dayKey(); const limit = Number(plan?.daily_limit ?? 1)
+    const used = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND day_key=?').get(row.id, day) as { n: number }).n)
+    if (used >= limit) return { ok: false as const, error: 'daily_limit' }
+    const periodUsed = Number((db.prepare('SELECT COUNT(*) AS n FROM subscription_redemptions WHERE subscription_id=? AND redeemed_at>=?').get(row.id, Number(row.started_at ?? 0)) as { n: number }).n)
+    if (periodUsed >= Number(plan?.drinks_limit ?? 0)) return { ok: false as const, error: 'period_limit' }
+    db.prepare('INSERT INTO subscription_redemptions(subscription_id,user_id,store_id,order_id,day_key,redeemed_at) VALUES(?,?,?,?,?,?)').run(row.id, Number(row.user_id), storeId, orderId, day, t)
+    return { ok: true as const, subscription: outSub(db, row), remainingToday: Math.max(0, limit - used - 1), remainingPeriod: Math.max(0, Number(plan?.drinks_limit ?? 0) - periodUsed - 1) }
+  })()
 }

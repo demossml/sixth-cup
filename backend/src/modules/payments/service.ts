@@ -284,11 +284,28 @@ export function applyPaymentResult(db: Db, payment: YkPayment): ApplyResult {
     return { orderId, outcome: 'failed', reason: 'amount_mismatch' }
   }
   if (orderPaid) {
-    if (stored) {
-      db.prepare('UPDATE preorder_payments SET status=?, paid_amount=?, updated_at=? WHERE payment_id=?')
-        .run('succeeded', paidRub, t, paymentId)
+    const primaryPaymentId = String(orderRow.payment_id ?? '')
+    if (primaryPaymentId && primaryPaymentId === paymentId) {
+      if (stored) {
+        db.prepare('UPDATE preorder_payments SET status=?, paid_amount=?, updated_at=? WHERE payment_id=?')
+          .run('succeeded', paidRub, t, paymentId)
+      }
+      return { orderId, outcome: 'paid', reason: 'already_paid' }
     }
-    return { orderId, outcome: 'paid', reason: 'already_paid' }
+    // Второй успешный платёж по уже оплаченному заказу: деньги списаны повторно.
+    // Заказ оставляем оплаченным, а лишний платёж помечаем на возврат.
+    tx(db, () => {
+      if (stored) {
+        db.prepare('UPDATE preorder_payments SET status=?, paid_amount=?, raw=?, updated_at=? WHERE payment_id=?')
+          .run('refund_needed', paidRub, JSON.stringify(payment), t, paymentId)
+      } else {
+        db.prepare(`INSERT OR REPLACE INTO preorder_payments(payment_id, order_id, status, amount, paid_amount, confirmation_url, idempotence_key, raw, created_at, updated_at)
+          VALUES(?, ?, 'refund_needed', ?, ?, NULL, NULL, ?, ?, ?)`)
+          .run(paymentId, orderId, expected, paidRub, JSON.stringify(payment), t, t)
+      }
+    })
+    console.warn(`[payments] duplicate successful payment order=${orderId} payment=${paymentId} primary=${primaryPaymentId || '-'} — нужен возврат`)
+    return { orderId, outcome: 'failed', reason: 'duplicate_payment' }
   }
 
   const curStatus = String(orderRow.status)
