@@ -2,8 +2,12 @@
 
 ## resolve (POST /api/devices/loyalty/resolve)
 
-Поле `vouchers` присутствует всегда. Непусто только если: `VOUCHERS_IN_RESOLVE=1`, код — подписанный QR (`kind: 'token'`),
-резерв создан или продлён своей кассой. Иначе `[]` (ручной числовой код, ALREADY_RESERVED, флаг выключен).
+Поле `vouchers` присутствует всегда. Непусто только если: `VOUCHERS_IN_RESOLVE=1`, гость идентифицирован
+подписанным QR (`kind: 'token'`) или телефоном на авторизованной кассе (`phone`, `suffix/select`), резерв создан
+или продлён своей кассой. Иначе `[]` (ручной числовой номер карты, ALREADY_RESERVED, флаг выключен).
+
+Если гость найден по телефону, в ответе `kind: 'code'` (проводной контракт APK знает только `token | code` —
+его отличит `identifiedBy: 'PHONE'` на кассе), но `canRedeem: true`, резерв и `vouchers[]` отдаются как обычно.
 
 Элемент: `{ id, title, kind: 'percent'|'fixed', value, redemptionMode: 'once', stackableWithFreeCup: false, expiresDay|null, imageUrl|null }`
 
@@ -14,13 +18,17 @@
 
 ## extras.sc
 
-`voucherId?: number` — только вместе с `op` (резерв) и подписанным токеном в `c`.
+`voucherId?: number` — только вместе с `op` (резерв, `reservationId` из resolve).
+Резерв выдаётся по QR или по телефону; по ручному числовому номеру карты резерв не создаётся,
+поэтому `voucherId` без `op` ничего не погасит. В `c` для QR — подписанный токен, для телефона — `cardCode`
+(числовой код из resolve).
 
 ## SellHandler
 
 1. `consumeReservation` → `{ free, cb, voucherIds }` (`backend/src/modules/loyalty/reservations.ts`).
 2. Если `voucherId`: id ∈ `voucherIds`, затем `UPDATE vouchers SET used_at, receipt_id WHERE id AND user_id AND used_at IS NULL AND expires_day>=today`.
-3. `changes ≠ 1` или id вне резерва или числовой код → `disputes`: `voucher_invalid | voucher_double_use`. Ваучер не гасится.
+3. `changes ≠ 1`, или id вне резерва (`reason: not_in_reservation`), или резерва нет — ручной номер карты
+   (`reason: numeric_code`) → `disputes`: `voucher_invalid | voucher_double_use`. Ваучер не гасится.
 4. `loyalty_ops.voucher` = id погашенного ваучера (`String(id)`).
 5. Ваучер вместе с `free`/`cb`: льготы по резерву как обычно, спор `benefit_conflict`.
 6. PAYBACK ваучер НЕ возвращает (решение владельца D-01).

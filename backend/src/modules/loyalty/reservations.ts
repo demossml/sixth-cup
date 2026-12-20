@@ -42,7 +42,7 @@ export type ResolveResult =
       reservationExpiresAt: number | null
       /** FREE_RESERVED | FREE_ALREADY_RESERVED | NONE */
       freeStatus: 'RESERVED' | 'ALREADY_RESERVED' | 'NONE'
-      /** Ваучеры к предъявлению (только QR: числовой код ничего не гасит и не показывает). */
+      /** Ваучеры к предъявлению (QR и телефон; ручной числовой код ничего не гасит и не показывает). */
       vouchers: ResolveVoucher[]
       /**
        * `false` — касса может только идентифицировать карту и показать цифры:
@@ -156,6 +156,7 @@ export function resolveAndReserve(input: ResolveInput, now = Date.now()): Resolv
     db.prepare(`UPDATE loyalty_reservations SET status='EXPIRED' WHERE card_id=? AND status='RESERVED' AND expires_at<=?`).run(user.card_id, nowSec)
     // D-09: ваучеры уходят кассе только при включённом флаге; id запоминаем в резерве,
     // чтобы SellHandler мог проверить, что касса предъявила именно выданный ваучер.
+    // Сюда доходят только QR и телефон (числовой код вернулся выше без резерва и без ваучеров).
     const offer = config.vouchersInResolve ? vouchersForResolve(user.id) : []
     const offerIds = JSON.stringify(offer.map((v) => v.id))
     const active = db.prepare(`SELECT id, expires_at, benefit_free, benefit_cb FROM loyalty_reservations WHERE card_id=? AND status='RESERVED'`)

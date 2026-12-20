@@ -98,6 +98,25 @@ https://admin.67coffee.ru/api/payments/yookassa/webhook
 - миграции не нужны: таблица `preorder_payments` и колонки `preorders.payment_*`
   создаются на первом запросе (`ensurePaymentTables`), данные не переписываются.
 
+### Ваучеры на кассе (`VOUCHERS_IN_RESOLVE`)
+
+| Переменная | Зачем | Что будет без неё |
+|---|---|---|
+| `VOUCHERS_IN_RESOLVE` | `1` — касса получает ваучеры гостя в `POST /api/devices/loyalty/resolve` (по QR и по телефону) | ваучеры не показываются на кассе и не гасятся: `resolve` всегда возвращает `vouchers: []` |
+
+```bash
+# включить отдачу ваучеров кассе (нужен перезапуск backend)
+VOUCHERS_IN_RESOLVE=1
+```
+
+Проверка: после скана QR/телефона гостя с активным ваучером в логе backend строка
+`loyalty resolve ok` содержит `vouchers: N` (`N > 0`); в админке → Система → Логи.
+Откат: `VOUCHERS_IN_RESOLVE=0` (или убрать строку) и перезапустить backend.
+
+Контракт и правила гашения — [`docs/CONTRACT-VOUCHERS-CASHIER.md`](docs/CONTRACT-VOUCHERS-CASHIER.md):
+по телефону (`phone` / `suffix` / `suffix/select`) resolve отдаёт ваучеры и резерв, но `kind` в ответе
+остаётся `code` (проводной контракт); по ручному номеру карты ваучеры не отдаются и не гасятся.
+
 ### Проверка перед выкладкой
 
 ```bash

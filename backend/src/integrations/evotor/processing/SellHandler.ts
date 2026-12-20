@@ -403,7 +403,6 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   }
   const freeAvail = Math.max(0, freeEarned(state.paid_total) - state.free_used)
   const amount = amountKopecks(doc, txs, moneyScaleForStore(db, storeUuid))
-  const isToken = rawCard.includes('.')
   // Предзаказ: бонус выбран гостем в PWA, резерв уже создан сервером и привязан к заказу.
   // Касса передаёт id заказа в sc.preorder (канон). `sc.ord` — id очереди, не заказ.
   const orderBenefit = preorderBenefitOf(db, preorderRef.orderId, storeUuid)
@@ -411,11 +410,13 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   // F-08: в bonus-режиме бесплатные чашки отключены на всех слоях.
   let claimedFree = bonusMode ? 0 : (orderBenefit ? orderBenefit.free : Math.max(0, Math.floor(number(sc.free))))
   let claimedCb = orderBenefit ? orderBenefit.cb : Math.max(0, Math.floor(number(sc.cb)))
-  // Benefits are only honoured for a signed QR with a server-issued reservation (sc.op or заказ).
+  // Льготы подтверждает серверный резерв (sc.op или заказ). Резерв создаёт только
+  // авторизованный resolve — по подписанному QR или по телефону на кассе (phone / suffix /
+  // suffix/select). Ручной числовой код резерв не создаёт, поэтому без op льгот нет.
   const claimedQ = typeof sc.q === 'number' && Number.isInteger(sc.q) ? sc.q : null
   const sequenceMatches = claimedQ == null || claimedQ > Number(state.seq || 0)
   const reservationOp = orderBenefit?.reservationId ?? sc.op
-  const trustedReservation = sequenceMatches && (isToken || Boolean(orderBenefit?.reservationId))
+  const trustedReservation = sequenceMatches && Boolean(reservationOp)
   const reserved = trustedReservation
     ? consumeReservation(db, reservationOp, user.card_id, storeUuid, docId)
     : { free: 0, cb: 0, voucherIds: [] as number[] }
@@ -462,10 +463,14 @@ export function handleSell(db: Database.Database, storeUuid: string, doc: Record
   let redeemedVoucher: number | null = null
 
   db.transaction(() => {
-    // D-11: ваучер гасится только по подписанному QR и только если его действительно выдавали кассе.
+    // D-11: ваучер гасится только если его действительно выдавали кассе вместе с резервом.
+    // Резерв бывает по QR и по телефону; ручной числовой код резерва не получает (reservationOp пуст).
     if (claimedVoucher > 0) {
-      if ((!isToken && !orderBenefit) || !reserved.voucherIds.includes(claimedVoucher)) {
-        vDispute('voucher_invalid', { voucherId: claimedVoucher, reason: isToken ? 'not_in_reservation' : 'numeric_code' })
+      if (!reserved.voucherIds.includes(claimedVoucher)) {
+        vDispute('voucher_invalid', {
+          voucherId: claimedVoucher,
+          reason: reservationOp ? 'not_in_reservation' : 'numeric_code',
+        })
       } else {
         const r = db.prepare(
           `UPDATE vouchers SET used_at=?, receipt_id=? WHERE id=? AND user_id=? AND used_at IS NULL AND expires_day>=?`,
