@@ -9,7 +9,7 @@ import InvoiceLinesTable from './InvoiceLinesTable'
 import InvoiceFooter from './InvoiceFooter'
 import {
   linesDirtySignature, linesToRows, localDate, rowsDirtySignature, rowsQty, rowsTotalKop,
-  validateRows, type InvoiceDetail, type InvoiceLine, type PickerOption, type RowDraft, type StockItemOption, type StoreOption,
+  validateRowFields, validateRows, type InvoiceDetail, type InvoiceLine, type PickerOption, type RowDraft, type StockItemOption, type StoreOption,
 } from './invoiceModel'
 
 const statusBadge = (s: string) => s === 'posted' ? <Badge tone="ok">проведена</Badge> : s === 'draft' ? <Badge tone="neutral">черновик</Badge> : s === 'cancelled' ? <Badge tone="bad">отменена</Badge> : <Badge tone="neutral">{s}</Badge>
@@ -31,6 +31,7 @@ export default function InvoiceEditor({
   const [showErrors, setShowErrors] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
   const [focusKey, setFocusKey] = useState<string | null>(null)
+  const [touched, setTouched] = useState<Set<string>>(() => new Set())
   const ref = useRef<HTMLDivElement>(null)
   const closeRef = useRef<() => void>(() => {})
   const prevFocus = useRef<HTMLElement | null>(null)
@@ -38,7 +39,7 @@ export default function InvoiceEditor({
   useEffect(() => {
     if (!invoiceId) return
     detail.reload(); items.reload(); stores.reload()
-    setBusy(''); setShowErrors(false); setConfirmClose(false); setFocusKey(null)
+    setBusy(''); setShowErrors(false); setConfirmClose(false); setFocusKey(null); setTouched(new Set())
   }, [invoiceId])
 
   useEffect(() => {
@@ -57,6 +58,11 @@ export default function InvoiceEditor({
   const editable = Boolean(inv && inv.status === 'draft' && (inv.canEditDraft ?? Number(inv.acceptancesCount ?? 0) === 0))
   const debt = inv ? Math.max(0, inv.debtKop ?? inv.totalKop - inv.paidKop) : 0
   const errors = useMemo(() => validateRows(rows), [rows])
+  const fieldErrors = useMemo(() => validateRowFields(rows), [rows])
+  const visibleFieldErrors = useMemo(() => {
+    if (showErrors) return fieldErrors
+    return Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => touched.has(k)))
+  }, [fieldErrors, showErrors, touched])
   const dateError = !dateValue ? 'Укажите дату накладной' : ''
   const dirty = Boolean(editable && inv && (
     dateValue !== (inv.invoiceDate || localDate(inv.createdAt)) ||
@@ -68,8 +74,9 @@ export default function InvoiceEditor({
   ))
   const totalPreview = rowsTotalKop(rows)
   const qty = rowsQty(rows)
-  const canPost = rows.length > 0 && !dateError && Object.keys(errors).length === 0
-  const postDisabledReason = dirty ? 'Сначала сохраните черновик' : !rows.length ? 'Добавьте хотя бы одну строку' : dateError || (Object.keys(errors).length ? 'Исправьте ошибки в строках' : undefined)
+  const hasRowErrors = Object.keys(fieldErrors).length > 0
+  const canPost = rows.length > 0 && !dateError && !hasRowErrors
+  const postDisabledReason = dirty ? 'Сначала сохраните черновик' : !rows.length ? 'Добавьте хотя бы одну строку' : dateError || (hasRowErrors ? 'Исправьте ошибки в строках' : undefined)
 
   const itemOptions: PickerOption[] = useMemo(() => {
     const map = new Map<number, PickerOption>()
@@ -115,12 +122,17 @@ export default function InvoiceEditor({
 
   const updateRow = (key: string, patch: Partial<RowDraft>) => {
     setRows((all) => all.map((r) => r.key === key ? { ...r, ...patch } : r))
+    setTouched((prev) => new Set(prev).add(key))
     setFocusKey(null)
   }
-  const removeRow = (key: string) => setRows((all) => all.filter((r) => r.key !== key))
+  const removeRow = (key: string) => {
+    setRows((all) => all.filter((r) => r.key !== key))
+    setTouched((prev) => { const n = new Set(prev); n.delete(key); return n })
+  }
   const addRow = () => {
     const r: RowDraft = { key: `n-${Date.now()}-${Math.random().toString(36).slice(2)}`, stockItemId: '', qty: '1', costRub: '0', expiresDate: '', lotCode: '' }
     setRows((all) => [...all, r])
+    setTouched((prev) => new Set(prev).add(r.key))
     setFocusKey(r.key)
     setShowErrors(false)
   }
@@ -128,7 +140,7 @@ export default function InvoiceEditor({
   const saveDraft = async () => {
     if (!inv) return
     setShowErrors(true)
-    if (dateError || Object.keys(errors).length > 0) {
+    if (dateError || hasRowErrors) {
       toast.push(dateError || 'Исправьте ошибки в строках накладной', 'bad')
       return
     }
@@ -234,7 +246,7 @@ export default function InvoiceEditor({
                     rows={rows}
                     options={itemOptions}
                     editable={editable}
-                    errors={showErrors ? errors : {}}
+                    errors={visibleFieldErrors}
                     dirty={dirty}
                     focusKey={focusKey}
                     onChange={updateRow}

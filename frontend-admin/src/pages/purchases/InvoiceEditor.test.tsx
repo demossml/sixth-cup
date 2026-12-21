@@ -41,7 +41,7 @@ const baseLines = [
   { id: 2, stockItemId: 11, itemName: 'Сахар', unit: 'kg', qty: 1, unitCostKop: 8000, lineTotalKop: 8000, expiresAt: null, lotCode: null, batchId: null },
 ]
 
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); Object.defineProperty(window, 'innerWidth', { value: 1024, configurable: true }) })
 beforeEach(() => {
   state.calls = []
   state.detail = { invoice: baseInvoice, lines: baseLines }
@@ -113,6 +113,24 @@ describe('InvoiceEditor', () => {
     expect(screen.getByText('Накладная проведена — редактирование недоступно.')).toBeTruthy()
     expect(screen.queryByText('Сохранить черновик')).toBeNull()
     expect(screen.queryByText('Добавить строку')).toBeNull()
+  })
+
+  it('renders mobile line cards at narrow viewport', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true })
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByText('Позиция 1')).toBeTruthy())
+    expect(document.querySelector('.inv-line-card')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Удалить позицию 1'))
+    expect(screen.queryByText('Позиция 2')).toBeNull()
+    expect(screen.getAllByText('Позиция 1').length).toBeGreaterThan(0)
+  })
+
+  it('shows inline errors for invalid quantity after editing and keeps post disabled', async () => {
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByLabelText('Количество, позиция 1')).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Количество, позиция 1'), { target: { value: '0' } })
+    expect(screen.getByText('Количество должно быть больше 0')).toBeTruthy()
+    expect((screen.getByText('Провести накладную').closest('button') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('shows backend error on save without losing the editor', async () => {

@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import ProductPicker from './ProductPicker'
+
+afterEach(() => cleanup())
+
+describe('ProductPicker', () => {
+  it('selects the first filtered product on Enter and does not bubble to parent row', () => {
+    const onChange = vi.fn()
+    const onEnter = vi.fn()
+    const onParentEnter = vi.fn()
+    const options = [
+      { id: 10, label: 'Мука (kg)', unit: 'kg' },
+      { id: 11, label: 'Сахар (kg)', unit: 'kg' },
+    ]
+    render(
+      <div onKeyDown={(e) => { if (e.key === 'Enter') onParentEnter() }}>
+        <ProductPicker value="" options={options} onChange={onChange} onEnter={onEnter} />
+      </div>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Товар' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'Сах' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledWith('11')
+    expect(onEnter).not.toHaveBeenCalled()
+    expect(onParentEnter).not.toHaveBeenCalled()
+  })
+
+  it('Escape closes the dropdown and stops propagation', () => {
+    const onParentKey = vi.fn()
+    render(
+      <div onKeyDown={onParentKey}>
+        <ProductPicker value="" options={[{ id: 1, label: 'Мука (kg)', unit: 'kg' }]} onChange={() => {}} />
+      </div>,
+    )
+    const input = screen.getByRole('combobox', { name: 'Товар' })
+    fireEvent.focus(input)
+    expect(screen.getByRole('listbox', { name: 'Товары' })).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('listbox', { name: 'Товары' })).toBeNull()
+    expect(onParentKey).not.toHaveBeenCalled()
+  })
+})

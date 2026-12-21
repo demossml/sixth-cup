@@ -3260,6 +3260,7 @@ input.pl-12 { padding-left: 48px; }
 .inv-lines-table tbody tr.has-error { background: color-mix(in srgb, var(--c-bad-soft) 55%, transparent); }
 .inv-lines-table .st-input { width: 100%; min-width: 0; height: 34px; min-height: 34px; padding: 0 8px; font-size: 13px; }
 .inv-lines-table .st-input.num { text-align: right; }
+.inv-editor .st-input.has-error { border-color: var(--c-fg-red); box-shadow: 0 0 0 1px var(--c-fg-red); }
 .inv-lines-table .inv-picker { width: 100%; min-width: 0; }
 .inv-lines-table .inv-picker__input { width: 100%; }
 .inv-line-num { color: var(--c-fg-muted); font-size: 12px; padding-top: 15px !important; }

@@ -13,6 +13,7 @@ export type StockItemOption = { id: number; name: string; unit: string; packageQ
 export type StoreOption = { uuid: string; name: string }
 export type RowDraft = { key: string; lineId?: number; stockItemId: string; qty: string; costRub: string; expiresDate: string; lotCode: string }
 export type PickerOption = { id: number; label: string; unit: string; inactive?: boolean }
+export type RowFieldErrors = { product?: string; qty?: string; price?: string }
 
 export const money = (kop: number) => new Intl.NumberFormat('ru-RU').format(Math.round((Number(kop) || 0) / 100)) + ' ₽'
 export const localDate = (ms: number | null | undefined) => ms == null ? '' : new Date(ms).toLocaleDateString('sv-SE')
@@ -33,13 +34,28 @@ export function rowsQty(rows: RowDraft[]): number {
   return rows.reduce((sum, r) => sum + (Number(String(r.qty).replace(',', '.')) || 0), 0)
 }
 
-export function rowError(r: RowDraft): string {
-  if (!(Number(r.stockItemId) > 0)) return 'Выберите товар'
+export function rowFieldErrors(r: RowDraft): RowFieldErrors {
+  const out: RowFieldErrors = {}
+  if (!(Number(r.stockItemId) > 0)) out.product = 'Выберите товар'
   const qty = Number(String(r.qty).replace(',', '.'))
-  if (!Number.isFinite(qty) || qty <= 0) return 'Количество должно быть больше 0'
+  if (!Number.isFinite(qty) || qty <= 0) out.qty = 'Количество должно быть больше 0'
   const cost = Number(String(r.costRub).replace(',', '.'))
-  if (!Number.isFinite(cost) || cost < 0) return 'Цена должна быть не отрицательной'
-  return ''
+  if (!Number.isFinite(cost) || cost < 0) out.price = 'Цена должна быть не отрицательной'
+  return out
+}
+
+export function rowError(r: RowDraft): string {
+  const e = rowFieldErrors(r)
+  return e.product || e.qty || e.price || ''
+}
+
+export function validateRowFields(rows: RowDraft[]): Record<string, RowFieldErrors> {
+  const out: Record<string, RowFieldErrors> = {}
+  for (const r of rows) {
+    const e = rowFieldErrors(r)
+    if (e.product || e.qty || e.price) out[r.key] = e
+  }
+  return out
 }
 
 export function validateRows(rows: RowDraft[]): Record<string, string> {

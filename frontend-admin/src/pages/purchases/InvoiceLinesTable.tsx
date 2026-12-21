@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../ui/kit'
 import ProductPicker from './ProductPicker'
 import InvoiceLineCard from './InvoiceLineCard'
-import { money, rowSumKop, type PickerOption, type RowDraft } from './invoiceModel'
+import { money, rowSumKop, type PickerOption, type RowDraft, type RowFieldErrors } from './invoiceModel'
 
 function useMobile() {
   const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768)
@@ -32,7 +32,7 @@ export default function InvoiceLinesTable({
   rows: RowDraft[]
   options: PickerOption[]
   editable: boolean
-  errors: Record<string, string>
+  errors: Record<string, RowFieldErrors>
   dirty?: boolean
   focusKey?: string | null
   onChange: (key: string, patch: Partial<RowDraft>) => void
@@ -49,7 +49,7 @@ export default function InvoiceLinesTable({
           index={i}
           options={options}
           editable={editable}
-          error={errors[r.key]}
+          fieldErrors={errors[r.key]}
           autoFocus={r.key === focusKey}
           onChange={(patch) => onChange(r.key, patch)}
           onRemove={() => onRemove(r.key)}
@@ -90,7 +90,7 @@ export default function InvoiceLinesTable({
                     value={r.stockItemId}
                     options={options}
                     disabled={!editable}
-                    error={err}
+                    error={err?.product}
                     autoFocus={r.key === focusKey}
                     onEnter={onEnter}
                     onChange={(stockItemId) => onChange(r.key, { stockItemId, lineId: stockItemId === r.stockItemId ? r.lineId : undefined })}
@@ -98,14 +98,16 @@ export default function InvoiceLinesTable({
                 </td>
                 <td data-label="Кол-во" className="num">
                   {editable
-                    ? <input className="st-input num" inputMode="decimal" type="number" min={0} step="any" value={r.qty} aria-label={`Количество, позиция ${i + 1}`} onChange={(e) => onChange(r.key, { qty: e.target.value })} />
+                    ? <input className={`st-input num${err?.qty ? ' has-error' : ''}`} inputMode="decimal" type="number" min={0} step="any" value={r.qty} aria-label={`Количество, позиция ${i + 1}`} onChange={(e) => onChange(r.key, { qty: e.target.value })} />
                     : <span className="num">{r.qty}</span>}
+                  {err?.qty && <div className="inv-row-error">{err.qty}</div>}
                 </td>
                 <td data-label="Ед." className="inv-unit">{unit || '—'}</td>
                 <td data-label="Цена, ₽" className="num">
                   {editable
-                    ? <input className="st-input num" inputMode="decimal" type="number" min={0} step="any" value={r.costRub} aria-label={`Цена, позиция ${i + 1}`} onChange={(e) => onChange(r.key, { costRub: e.target.value })} />
+                    ? <input className={`st-input num${err?.price ? ' has-error' : ''}`} inputMode="decimal" type="number" min={0} step="any" value={r.costRub} aria-label={`Цена, позиция ${i + 1}`} onChange={(e) => onChange(r.key, { costRub: e.target.value })} />
                     : <span className="num">{money(Math.round(Number(r.costRub.replace(',', '.')) * 100) || 0)}</span>}
+                  {err?.price && <div className="inv-row-error">{err.price}</div>}
                 </td>
                 <td data-label="Сумма" className="num"><b className="inv-sum">{money(rowSumKop(r))}</b></td>
                 <td data-label="Годен до">
