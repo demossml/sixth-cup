@@ -43,4 +43,35 @@ describe('external API gateway', () => {
     const after = await app.request('/api/external/v1/me', { headers: { 'X-API-Key': created.key } })
     expect(after.status).toBe(401)
   })
+
+  it('enforces scopes for /v1/admin mirror and blocks key management', async () => {
+    const keyRes = await app.request('/api/admin/external/keys', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ name: 'catalog-reader', scopes: ['catalog:read'], storeUuids: ['store-1'] }),
+    })
+    expect(keyRes.status).toBe(201)
+    const created = await keyRes.json() as { key: string; id: number }
+
+    const denied = await app.request('/api/external/v1/admin/timesheet?storeUuid=store-1', {
+      headers: { 'X-API-Key': created.key },
+    })
+    expect(denied.status).toBe(403)
+    expect((await denied.json() as { error: string }).error).toBe('scope_denied')
+
+    const catalog = await app.request('/api/external/v1/admin/products?storeUuid=store-1', {
+      headers: { 'X-API-Key': created.key },
+    })
+    expect(catalog.status).toBe(200)
+
+    const keys = await app.request('/api/external/v1/admin/external/keys?storeUuid=store-1', {
+      headers: { 'X-API-Key': created.key },
+    })
+    expect(keys.status).toBe(403)
+    expect((await keys.json() as { error: string }).error).toBe('forbidden')
+
+    const seller = await app.request('/api/external/v1/sales/sellers?storeUuid=store-1', {
+      headers: { 'X-API-Key': created.key },
+    })
+    expect(seller.status).toBe(403)
+  })
 })

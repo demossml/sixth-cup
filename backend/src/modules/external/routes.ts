@@ -8,6 +8,8 @@ import { db } from '../../db'
 import { config } from '../../config'
 import { bad } from '../../lib/errors'
 import { allowRequest } from '../../lib/rateLimit'
+import { sellerSalesRating } from '../agent/salesSellers'
+import { validMonth } from '../staff/timesheet'
 
 type InternalApp = { request: (input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response> }
 let internalApp: InternalApp | null = null
@@ -96,7 +98,11 @@ function scopeAllows(scopes: string[], domain: string, write: boolean): boolean 
   return c.some((s) => scopes.includes(s))
 }
 function classify(path: string): string {
-  const p = path.toLowerCase()
+  let p = path.toLowerCase().replace(/^\/+/, '')
+  // /v1/admin/* is a scoped mirror of internal admin routes: classify the
+  // actual resource after the prefix, not the generic 'admin' word.
+  if (p.startsWith('admin/')) p = p.slice(6)
+  if (!p) return 'system'
   if (/^(system|meta|health|features|experiments|app-users|migrations|jobs|backup|audit)(\/|$)/.test(p)) return 'system'
   if (/^(webhooks)(\/|$)/.test(p)) return 'webhooks'
   if (/^(analytics|reports|peaks|margin|cogs|sales)(\/|$)/.test(p)) return 'analytics'
@@ -114,17 +120,21 @@ function classify(path: string): string {
 }
 function internalCandidates(sub: string): string[] {
   const clean = sub.replace(/^\/+/, '')
+  const bare = clean.startsWith('admin/') ? clean.slice(6) : clean
   const out: string[] = []
   const add = (p: string) => { if (p && !out.includes(p)) out.push(p) }
-  if (clean.startsWith('admin/')) add('/api/admin/' + clean.slice(6))
+  if (clean.startsWith('admin/')) add('/api/admin/' + bare)
   add('/api/admin/' + clean)
-  if (clean.startsWith('catalog/')) add('/api/admin/' + clean.slice(8))
-  if (clean.startsWith('analytics/')) add('/api/admin/analytics/v2/' + clean.slice(10))
-  if (clean.startsWith('orders')) add('/api/admin/preorder/orders' + clean.slice(6))
-  if (clean.startsWith('stores')) add('/api/admin/evotor/stores' + clean.slice(6))
-  if (clean.startsWith('evotor/')) add('/api/admin/' + clean)
-  if (clean.startsWith('meta/')) add('/api/admin/system/' + clean.slice(5))
-  if (clean.startsWith('devices/') || clean.startsWith('public/')) add('/api/' + clean)
+  if (bare.startsWith('catalog/')) add('/api/admin/' + bare.slice(8))
+  if (bare.startsWith('analytics/')) add('/api/admin/analytics/v2/' + bare.slice(10))
+  if (bare.startsWith('peaks') || bare.startsWith('margin') || bare.startsWith('cogs')) add('/api/admin/analytics/v2/' + bare)
+  if (bare === 'stock/summary') add('/api/admin/analytics/v2/stock/summary')
+  if (bare === 'timesheet/rates' || bare === 'payroll/rates') add('/api/admin/pay-rates')
+  if (bare.startsWith('orders')) add('/api/admin/preorder/orders' + bare.slice(6))
+  if (bare.startsWith('stores')) add('/api/admin/evotor/stores' + bare.slice(6))
+  if (bare.startsWith('evotor/')) add('/api/admin/' + bare)
+  if (bare.startsWith('meta/')) add('/api/admin/system/' + bare.slice(5))
+  if (bare.startsWith('devices/') || bare.startsWith('public/')) add('/api/' + bare)
   return out
 }
 
@@ -175,10 +185,26 @@ export const externalRoutes = new Hono()
     admin: ['/v1/admin/* - scoped mirror of existing admin routes'],
   }, note: 'All routes use JSON and follow internal API filters. Use /v1/admin/<path> to access any existing admin endpoint.' }))
   .get('/v1/audit/events', (c) => { const k = keyOf(c); const limit = Math.max(1, Math.min(200, Number(c.req.query('limit')) || 50)); const rows = db.prepare('SELECT * FROM external_api_log WHERE key_id=? ORDER BY id DESC LIMIT ?').all(k?.id ?? 0, limit); return c.json({ ok: true, events: rows }) })
+  .get('/v1/sales/sellers', (c) => {
+    const k = keyOf(c)
+    if (!k) return err({ ok: false, error: 'unauthorized' }, 401)
+    if (!scopeAllows(k.scopes, 'analytics', false)) return err({ ok: false, error: 'scope_denied', message: 'Scope analytics:read required' }, 403)
+    const storeUuid = String(c.req.query('storeUuid') || '').trim()
+    if (!storeUuid) return err({ ok: false, error: 'store_required', message: 'storeUuid required' }, 400)
+    if (k.storeUuids.length && !k.storeUuids.includes(storeUuid)) return err({ ok: false, error: 'store_forbidden', message: 'Store is not allowed for this key' }, 403)
+    const monthRaw = String(c.req.query('month') || '')
+    if (monthRaw && !validMonth(monthRaw)) return err({ ok: false, error: 'bad_request', message: 'month must be YYYY-MM' }, 400)
+    return c.json(sellerSalesRating(db, { storeUuid, ...(monthRaw ? { month: monthRaw } : {}) }))
+  })
   .all('/v1/*', async (c) => {
     const key = keyOf(c)
     if (!key) return err({ ok: false, error: 'unauthorized' }, 401)
     const sub = c.req.path.replace(/^\/api\/external\/v1\/?/, '')
+    const subLower = sub.toLowerCase().replace(/^\/+/, '')
+    // API keys must never be able to manage other API keys through the proxy.
+    if (/^(admin\/)?external(\/|$)/.test(subLower) || /^(admin\/)?keys(\/|$)/.test(subLower)) {
+      return err({ ok: false, error: 'forbidden', message: 'External key management is not available through the external gateway' }, 403)
+    }
     const write = !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)
     const domain = classify(sub)
     if (!scopeAllows(key.scopes, domain, write)) return err({ ok: false, error: 'scope_denied', message: `Scope ${domain}:${write ? 'write' : 'read'} required` }, 403)
