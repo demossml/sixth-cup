@@ -5,7 +5,7 @@ import type { PickerOption } from './invoiceModel'
 type Rect = { top: number; left: number; width: number }
 
 export default function ProductPicker({
-  value, options, onChange, disabled, error, autoFocus, onEnter,
+  value, options, onChange, disabled, error, autoFocus, onEnter, onCreate,
 }: {
   value: string
   options: PickerOption[]
@@ -14,6 +14,7 @@ export default function ProductPicker({
   error?: string
   autoFocus?: boolean
   onEnter?: () => void
+  onCreate?: (query: string) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -91,6 +92,16 @@ export default function ProductPicker({
           {o.inactive && <span className="inv-picker__note">неактивен</span>}
         </button>
       ))}
+      {onCreate && q && (
+        <button
+          type="button"
+          className="inv-picker__create"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => { const text = query.trim(); setOpen(false); onCreate(text) }}
+        >
+          + Создать позицию «{query.trim()}»
+        </button>
+      )}
     </div>,
     document.body,
   ) : null

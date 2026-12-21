@@ -7,6 +7,7 @@ import { Badge, ConfirmDialog, EmptyState, ErrorBox, Skeleton, useToast } from '
 import InvoiceHeader from './InvoiceHeader'
 import InvoiceLinesTable from './InvoiceLinesTable'
 import InvoiceFooter from './InvoiceFooter'
+import StockItemModal from './StockItemModal'
 import {
   linesDirtySignature, linesToRows, localDate, rowsDirtySignature, rowsQty, rowsTotalKop,
   validateRowFields, validateRows, type InvoiceDetail, type InvoiceLine, type PickerOption, type RowDraft, type StockItemOption, type StoreOption,
@@ -32,6 +33,10 @@ export default function InvoiceEditor({
   const [confirmClose, setConfirmClose] = useState(false)
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [touched, setTouched] = useState<Set<string>>(() => new Set())
+  const [createdItems, setCreatedItems] = useState<PickerOption[]>([])
+  const [createItem, setCreateItem] = useState<{ key: string; query: string } | null>(null)
+  const modalOpenRef = useRef(false)
+  modalOpenRef.current = !!createItem
   const ref = useRef<HTMLDivElement>(null)
   const closeRef = useRef<() => void>(() => {})
   const prevFocus = useRef<HTMLElement | null>(null)
@@ -82,8 +87,9 @@ export default function InvoiceEditor({
     const map = new Map<number, PickerOption>()
     for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit })
     for (const l of lines) if (!map.has(l.stockItemId)) map.set(l.stockItemId, { id: l.stockItemId, label: `${l.itemName} (${l.unit})`, unit: l.unit, inactive: true })
+    for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
     return [...map.values()]
-  }, [items.data, lines])
+  }, [items.data, lines, createdItems])
 
   const lockedReason = !inv ? undefined
     : inv.status !== 'draft' ? `Накладная ${inv.status === 'posted' ? 'проведена' : 'отменена'} — редактирование недоступно.`
@@ -100,6 +106,7 @@ export default function InvoiceEditor({
     if (!invoiceId) return
     prevFocus.current = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
+      if (modalOpenRef.current) return
       if (e.key === 'Escape') { e.preventDefault(); closeRef.current(); return }
       if (e.key !== 'Tab' || !ref.current) return
       const list = [...ref.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
@@ -135,6 +142,19 @@ export default function InvoiceEditor({
     setTouched((prev) => new Set(prev).add(r.key))
     setFocusKey(r.key)
     setShowErrors(false)
+  }
+  const selectCreatedItem = (rowKey: string, item: PickerOption) => {
+    setRows((all) => all.map((r) => r.key === rowKey ? { ...r, stockItemId: String(item.id), lineId: undefined } : r))
+    setTouched((prev) => new Set(prev).add(rowKey))
+    setCreateItem(null)
+    setFocusKey(null)
+    items.reload()
+  }
+  const handleCreated = (item: PickerOption) => {
+    if (!createItem) return
+    setCreatedItems((all) => all.some((x) => x.id === item.id) ? all : [...all, item])
+    selectCreatedItem(createItem.key, item)
+    toast.push(`Позиция «${item.label}» создана и выбрана`)
   }
 
   const saveDraft = async () => {
@@ -252,6 +272,7 @@ export default function InvoiceEditor({
                     onChange={updateRow}
                     onRemove={removeRow}
                     onAdd={addRow}
+                    onCreate={(key, query) => setCreateItem({ key, query })}
                   />
                 )}
             </div>
@@ -276,6 +297,14 @@ export default function InvoiceEditor({
           />
         )}
       </div>
+      <StockItemModal
+        open={!!createItem}
+        initialName={createItem?.query ?? ''}
+        defaultSupplierId={inv?.supplierId ?? null}
+        onClose={() => setCreateItem(null)}
+        onCreated={handleCreated}
+        onExisting={(item) => { if (createItem) selectCreatedItem(createItem.key, item); toast.push('Выбрана существующая позиция') }}
+      />
       <ConfirmDialog
         open={confirmClose}
         title="Закрыть накладную без сохранения?"

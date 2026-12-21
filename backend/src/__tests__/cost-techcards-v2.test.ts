@@ -11,6 +11,15 @@ import { db } from '../db'
 import { lastInventoryAt } from '../modules/admin/costTechCards'
 import { admin } from './wh-helpers'
 
+/** Исторический дубль в БД (API теперь запрещает дубли по точному имени). */
+function insertLegacyDuplicate(name: string, unit: string): number {
+  const t = Date.now()
+  return Number(
+    db.prepare(`INSERT INTO stock_items(name, kind, unit, min_qty, multiplicity, active, created_at, updated_at)
+      VALUES(?,?,?,?,?,1,?,?)`).run(name, 'raw', unit, 0, 1, t, t).lastInsertRowid,
+  )
+}
+
 async function createItem(name: string, unit: string, extra: { manualCostKop?: number } = {}) {
   const r = await admin('POST', '/stock/items', { name, kind: 'raw', unit })
   expect([200, 201]).toContain(r.status)
@@ -640,7 +649,9 @@ describe('F9: импорт пишет в модель v2, а не в cost_*', ()
 describe('F10: склейка дублей позиций', () => {
   it('находит группу дублей и предлагает оставить самую используемую', async () => {
     const a = await createItem('Дубль Молоко QA', 'ml', { manualCostKop: 9 })
-    const b = await createItem('дубль молоко QA', 'ml', { manualCostKop: 12 })
+    const b = insertLegacyDuplicate('дубль молоко QA', 'ml')
+    const putCost = await admin('PUT', `/cost/items/${b}`, { manualCostRub: 0.12 })
+    expect(putCost.status).toBe(200)
     const card = await admin('POST', '/cost/tech-cards', { name: 'Дубль карта QA', productId: makeProduct('Дубль карта QA'), lines: [{ stockItemId: b, qtyBrutto: 50 }] })
     expect(card.status).toBe(200)
 
@@ -666,7 +677,7 @@ describe('F10: склейка дублей позиций', () => {
 
   it('переносит поставки: средневзвешенная считается по обеим позициям', async () => {
     const a = await createItem('Дубль Сироп QA', 'g')
-    const b = await createItem('дубль сироп QA', 'g')
+    const b = insertLegacyDuplicate('дубль сироп QA', 'g')
     await receive(a, 100, 20)
     await receive(b, 100, 40)
     const merged = await admin('POST', '/cost/items/merge', { keepId: b, mergeIds: [a] })
@@ -678,7 +689,7 @@ describe('F10: склейка дублей позиций', () => {
 
   it('разные единицы и разные имена склеить нельзя', async () => {
     const g = await createItem('Дубль Вес QA', 'g')
-    const ml = await createItem('Дубль Вес QA', 'ml')
+    const ml = insertLegacyDuplicate('Дубль Вес QA', 'ml')
     const bad1 = await admin('POST', '/cost/items/merge', { keepId: g, mergeIds: [ml] })
     expect(bad1.status).toBe(400)
     expect(String(bad1.json.error?.message ?? bad1.json.error ?? '')).toMatch(/разные единицы/)

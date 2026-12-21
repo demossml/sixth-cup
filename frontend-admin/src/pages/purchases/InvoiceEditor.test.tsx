@@ -24,6 +24,8 @@ vi.mock('../../api/client', () => ({
   api: async (path: string, opts?: { method?: string; body?: unknown }) => {
     state.calls.push({ path, opts })
     if (state.reject) throw state.reject
+    if (path === '/stock/items' && opts?.method === 'POST') return { id: 99, item: { id: 99, name: 'Новый сироп', unit: 'l' } }
+    if (path === '/stock/items') return { items: [] }
     return {}
   },
 }))
@@ -123,6 +125,23 @@ describe('InvoiceEditor', () => {
     fireEvent.click(screen.getByLabelText('Удалить позицию 1'))
     expect(screen.queryByText('Позиция 2')).toBeNull()
     expect(screen.getAllByText('Позиция 1').length).toBeGreaterThan(0)
+  })
+
+  it('creates a missing stock item from the invoice line and selects it', async () => {
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getAllByRole('combobox', { name: 'Товар' }).length).toBeGreaterThan(0))
+    const picker = screen.getAllByRole('combobox', { name: 'Товар' })[0]
+    fireEvent.focus(picker)
+    fireEvent.change(picker, { target: { value: 'Новый сироп' } })
+    fireEvent.click(screen.getByText(/Создать позицию «Новый сироп»/))
+    expect(screen.getByRole('dialog', { name: 'Новая позиция склада' })).toBeTruthy()
+    fireEvent.click(screen.getByText('Создать и выбрать'))
+    await waitFor(() => expect(state.calls.some((c) => c.path === '/stock/items' && c.opts?.method === 'POST')).toBe(true))
+    const post = state.calls.find((c) => c.path === '/stock/items' && c.opts?.method === 'POST')!
+    expect(post.opts?.body).toMatchObject({ name: 'Новый сироп', kind: 'raw', unit: 'kg', defaultSupplierId: 1 })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Новая позиция склада' })).toBeNull())
+    expect((screen.getAllByRole('combobox', { name: 'Товар' })[0] as HTMLInputElement).value).toBe('Новый сироп (l)')
+    expect(screen.getByText('Не сохранено')).toBeTruthy()
   })
 
   it('shows inline errors for invalid quantity after editing and keeps post disabled', async () => {

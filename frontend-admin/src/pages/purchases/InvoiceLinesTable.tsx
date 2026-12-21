@@ -27,7 +27,7 @@ function useMobile() {
 }
 
 export default function InvoiceLinesTable({
-  rows, options, editable, errors, dirty, focusKey, onChange, onRemove, onAdd,
+  rows, options, editable, errors, dirty, focusKey, onChange, onRemove, onAdd, onCreate,
 }: {
   rows: RowDraft[]
   options: PickerOption[]
@@ -38,6 +38,7 @@ export default function InvoiceLinesTable({
   onChange: (key: string, patch: Partial<RowDraft>) => void
   onRemove: (key: string) => void
   onAdd: () => void
+  onCreate?: (key: string, query: string) => void
 }) {
   const mobile = useMobile()
   const body = mobile ? (
@@ -53,6 +54,7 @@ export default function InvoiceLinesTable({
           autoFocus={r.key === focusKey}
           onChange={(patch) => onChange(r.key, patch)}
           onRemove={() => onRemove(r.key)}
+          onCreate={onCreate ? (q) => onCreate(r.key, q) : undefined}
           onEnterLast={editable && i === rows.length - 1 ? onAdd : undefined}
         />
       ))}
@@ -93,6 +95,7 @@ export default function InvoiceLinesTable({
                     error={err?.product}
                     autoFocus={r.key === focusKey}
                     onEnter={onEnter}
+                    onCreate={onCreate ? (q) => onCreate(r.key, q) : undefined}
                     onChange={(stockItemId) => onChange(r.key, { stockItemId, lineId: stockItemId === r.stockItemId ? r.lineId : undefined })}
                   />
                 </td>

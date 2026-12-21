@@ -118,6 +118,31 @@ function batchLeft(stockItemId: number): number {
   return Number(r.q) || 0
 }
 
+const STOCK_ITEM_PUBLIC_COLS = `id, name, sku, kind, unit, package_qty AS packageQty,
+  package_price_kop AS packagePriceKop, price_mode AS priceMode, min_qty AS minQty,
+  multiplicity, shelf_life_days AS shelfLifeDays, default_supplier_id AS defaultSupplierId,
+  notes, active, created_at AS createdAt, updated_at AS updatedAt`
+
+function normalizeStockName(name: string): string {
+  return String(name ?? '').trim().normalize('NFC').toLocaleLowerCase('ru-RU')
+}
+
+/** Точное совпадение названия без учёта регистра/пробелов по краям; SQLite lower() не знает кириллицу. */
+function findStockItemByName(name: string, excludeId?: number): Record<string, unknown> | null {
+  const target = normalizeStockName(name)
+  if (!target) return null
+  const rows = db.prepare(`SELECT ${STOCK_ITEM_PUBLIC_COLS} FROM stock_items ORDER BY id`).all() as Record<string, unknown>[]
+  return rows.find((r) => Number(r.id) !== excludeId && normalizeStockName(String(r.name ?? '')) === target) ?? null
+}
+
+function stockItemById(id: number): Record<string, unknown> | null {
+  return (db.prepare(`SELECT ${STOCK_ITEM_PUBLIC_COLS} FROM stock_items WHERE id=?`).get(id) as Record<string, unknown> | undefined) ?? null
+}
+
+function supplierExists(id: number): boolean {
+  return Boolean(db.prepare('SELECT id FROM suppliers WHERE id=?').get(id))
+}
+
 const itemBody = z.object({
   name: z.string().min(1).max(200),
   sku: z.string().max(64).optional().nullable(),
@@ -214,6 +239,16 @@ export const adminStock = new Hono()
 
   .post('/stock/items', zValidator('json', itemBody), (c) => {
     const p = c.req.valid('json')
+    const name = p.name.trim()
+    if (!name) return c.json({ ok: false, error: 'invalid_name', message: 'Укажите название позиции' }, 400)
+    const dup = findStockItemByName(name)
+    if (dup) return c.json({
+      ok: false, error: 'stock_item_exists', message: 'Позиция с таким названием уже есть',
+      existingId: Number(dup.id), item: dup,
+    }, 409)
+    if (p.defaultSupplierId != null && !supplierExists(p.defaultSupplierId)) {
+      return c.json({ ok: false, error: 'supplier_not_found', message: 'Поставщик не найден' }, 400)
+    }
     const t = now()
     const info = db
       .prepare(
@@ -221,7 +256,7 @@ export const adminStock = new Hono()
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
-        p.name,
+        name,
         p.sku ?? null,
         p.kind ?? 'raw',
         p.unit ?? 'kg',
@@ -234,7 +269,8 @@ export const adminStock = new Hono()
         t,
         t,
       )
-    return c.json({ id: Number(info.lastInsertRowid) }, 201)
+    const id = Number(info.lastInsertRowid)
+    return c.json({ ok: true, id, item: stockItemById(id) }, 201)
   })
 
   .patch('/stock/items/:id', zValidator('json', itemBody.partial()), (c) => {
@@ -244,6 +280,19 @@ export const adminStock = new Hono()
     if (!cur) throw bad('Позиция не найдена', 404)
     const p = c.req.valid('json')
     const row = db.prepare(`SELECT * FROM stock_items WHERE id=?`).get(id) as Record<string, unknown>
+    if (p.name !== undefined) {
+      const name = p.name.trim()
+      if (!name) return c.json({ ok: false, error: 'invalid_name', message: 'Укажите название позиции' }, 400)
+      const dup = findStockItemByName(name, id)
+      if (dup) return c.json({
+        ok: false, error: 'stock_item_exists', message: 'Позиция с таким названием уже есть',
+        existingId: Number(dup.id), item: dup,
+      }, 409)
+      p.name = name
+    }
+    if (p.defaultSupplierId != null && !supplierExists(p.defaultSupplierId)) {
+      return c.json({ ok: false, error: 'supplier_not_found', message: 'Поставщик не найден' }, 400)
+    }
     // D-14: единица — часть контракта количеств. После первого документа её менять нельзя,
     // иначе старые движения прочитаются в других единицах.
     if (p.unit !== undefined && p.unit !== row.unit) {

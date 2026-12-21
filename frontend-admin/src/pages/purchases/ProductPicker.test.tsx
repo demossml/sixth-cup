@@ -28,6 +28,16 @@ describe('ProductPicker', () => {
     expect(onParentEnter).not.toHaveBeenCalled()
   })
 
+  it('shows create action for a missing query and passes the query text', () => {
+    const onCreate = vi.fn()
+    render(<ProductPicker value="" options={[{ id: 1, label: 'Мука (kg)', unit: 'kg' }]} onChange={() => {}} onCreate={onCreate} />)
+    const input = screen.getByRole('combobox', { name: 'Товар' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'Ванильный сироп' } })
+    fireEvent.click(screen.getByText('+ Создать позицию «Ванильный сироп»'))
+    expect(onCreate).toHaveBeenCalledWith('Ванильный сироп')
+  })
+
   it('Escape closes the dropdown and stops propagation', () => {
     const onParentKey = vi.fn()
     render(

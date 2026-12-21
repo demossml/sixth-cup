@@ -3,7 +3,7 @@ import ProductPicker from './ProductPicker'
 import { money, rowSumKop, type PickerOption, type RowDraft, type RowFieldErrors } from './invoiceModel'
 
 export default function InvoiceLineCard({
-  row, index, options, editable, fieldErrors, autoFocus, onChange, onRemove, onEnterLast,
+  row, index, options, editable, fieldErrors, autoFocus, onChange, onRemove, onEnterLast, onCreate,
 }: {
   row: RowDraft
   index: number
@@ -14,6 +14,7 @@ export default function InvoiceLineCard({
   onChange: (patch: Partial<RowDraft>) => void
   onRemove: () => void
   onEnterLast?: () => void
+  onCreate?: (query: string) => void
 }) {
   const unit = options.find((o) => String(o.id) === row.stockItemId)?.unit ?? ''
   if (!editable) {
@@ -44,6 +45,7 @@ export default function InvoiceLineCard({
         error={fieldErrors?.product}
         autoFocus={autoFocus}
         onEnter={onEnterLast}
+        onCreate={onCreate}
         onChange={(stockItemId) => onChange({ stockItemId, lineId: stockItemId === row.stockItemId ? row.lineId : undefined })}
       />
       <div className="inv-line-card__grid">
