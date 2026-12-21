@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { ToastProvider } from '../../ui/kit'
+import { rowsTotalKop, validateRows, rowError, type RowDraft } from './invoiceModel'
+
+const state = vi.hoisted(() => ({
+  calls: [] as Array<{ path: string; opts?: { method?: string; body?: unknown } }>,
+  detail: null as null | { invoice: Record<string, unknown>; lines: Array<Record<string, unknown>> },
+  error: '' as string,
+  reject: null as null | Error,
+}))
+
+vi.mock('../../api/useApi', () => ({
+  useApi: (path: string | null) => {
+    if (!path) return { data: null, error: '', loading: false, reload: () => {} }
+    if (path.startsWith('/purchases/invoices/')) return { data: state.detail, error: state.error, loading: false, reload: () => {} }
+    if (path.startsWith('/stock/items')) return { data: { items: [{ id: 10, name: 'Мука', unit: 'kg' }, { id: 11, name: 'Сахар', unit: 'kg' }] }, error: '', loading: false, reload: () => {} }
+    if (path.startsWith('/stock/stores')) return { data: { stores: [{ uuid: 'S1', name: 'Точка 1' }] }, error: '', loading: false, reload: () => {} }
+    return { data: null, error: '', loading: false, reload: () => {} }
+  },
+}))
+vi.mock('../../api/client', () => ({
+  api: async (path: string, opts?: { method?: string; body?: unknown }) => {
+    state.calls.push({ path, opts })
+    if (state.reject) throw state.reject
+    return {}
+  },
+}))
+
+import InvoiceEditor from './InvoiceEditor'
+
+const baseInvoice = {
+  id: 6, supplierId: 1, supplierName: 'ООО Хербариста', storeUuid: 'S1', storeName: 'Точка 1',
+  number: '6', invoiceDate: '2026-12-18', status: 'draft', totalKop: 28000, paidKop: 0, debtKop: 28000,
+  dueAt: null, postedAt: null, notes: '', acceptancesCount: 0, canEditDraft: true,
+  createdAt: 1797600000000, updatedAt: 1797600000000, linesCount: 2, totalQty: 3,
+}
+const baseLines = [
+  { id: 1, stockItemId: 10, itemName: 'Мука', unit: 'kg', qty: 2, unitCostKop: 10000, lineTotalKop: 20000, expiresAt: null, lotCode: 'L1', batchId: null },
+  { id: 2, stockItemId: 11, itemName: 'Сахар', unit: 'kg', qty: 1, unitCostKop: 8000, lineTotalKop: 8000, expiresAt: null, lotCode: null, batchId: null },
+]
+
+afterEach(() => cleanup())
+beforeEach(() => {
+  state.calls = []
+  state.detail = { invoice: baseInvoice, lines: baseLines }
+  state.error = ''
+  state.reject = null
+})
+
+describe('invoice model', () => {
+  it('validates empty/zero rows and calculates totals', () => {
+    const row = { key: 'k', stockItemId: '', qty: '1', costRub: '10', expiresDate: '', lotCode: '' } satisfies RowDraft
+    expect(rowError(row)).toBe('Выберите товар')
+    expect(validateRows([row]).k).toBe('Выберите товар')
+    const valid: RowDraft[] = [
+      { key: 'a', stockItemId: '10', qty: '2', costRub: '125.50', expiresDate: '', lotCode: '' },
+      { key: 'b', stockItemId: '11', qty: '1.5', costRub: '80', expiresDate: '', lotCode: '' },
+    ]
+    expect(rowsTotalKop(valid)).toBe(37100)
+    expect(validateRows(valid)).toEqual({})
+  })
+})
+
+describe('InvoiceEditor', () => {
+  it('edits lines, recalculates total, shows dirty state and saves draft payload', async () => {
+    const onChanged = vi.fn()
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={onChanged} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByText('ООО Хербариста', { selector: '.inv-readonly-value' })).toBeTruthy())
+    expect(screen.getByText('Состав накладной')).toBeTruthy()
+    const price = screen.getByLabelText('Цена, позиция 1')
+    fireEvent.change(price, { target: { value: '150' } })
+    expect(screen.getByText('Не сохранено')).toBeTruthy()
+    expect(screen.getByText('380 ₽')).toBeTruthy()
+    fireEvent.click(screen.getByText('Сохранить черновик'))
+    await waitFor(() => expect(state.calls.some((c) => c.path === '/purchases/invoices/6/draft' && c.opts?.method === 'PUT')).toBe(true))
+    const call = state.calls.find((c) => c.path === '/purchases/invoices/6/draft')!
+    const body = call.opts?.body as { invoiceDate: string; lines: Array<{ stockItemId: number; qty: number; unitCostKop: number; lineId?: number }> }
+    expect(body.invoiceDate).toBe('2026-12-18')
+    expect(body.lines[0]).toMatchObject({ lineId: 1, stockItemId: 10, qty: 2, unitCostKop: 15000 })
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('adds and removes rows and prevents posting while dirty', async () => {
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByText('Добавить строку')).toBeTruthy())
+    fireEvent.click(screen.getByText('Добавить строку'))
+    expect(screen.getAllByLabelText('Товар')).toHaveLength(3)
+    fireEvent.click(screen.getByLabelText('Удалить позицию 3'))
+    expect(screen.queryByLabelText('Удалить позицию 3')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Цена, позиция 1'), { target: { value: '111' } })
+    const post = screen.getByText('Провести накладную')
+    expect((post.closest('button') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('requires confirmation before closing dirty draft', async () => {
+    const onClose = vi.fn()
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={onClose} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByLabelText('Закрыть накладную')).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Цена, позиция 1'), { target: { value: '111' } })
+    fireEvent.click(screen.getByLabelText('Закрыть накладную'))
+    expect(screen.getByText('Закрыть накладную без сохранения?')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Отмена'))
+    expect(screen.queryByText('Закрыть накладную без сохранения?')).toBeNull()
+  })
+
+  it('renders posted invoice read-only', async () => {
+    state.detail = { invoice: { ...baseInvoice, status: 'posted' }, lines: baseLines }
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByText('проведена')).toBeTruthy())
+    expect(screen.getByText('Накладная проведена — редактирование недоступно.')).toBeTruthy()
+    expect(screen.queryByText('Сохранить черновик')).toBeNull()
+    expect(screen.queryByText('Добавить строку')).toBeNull()
+  })
+
+  it('shows backend error on save without losing the editor', async () => {
+    state.reject = new Error('stale_draft')
+    render(<ToastProvider><InvoiceEditor invoiceId={6} onClose={() => {}} onChanged={() => {}} /></ToastProvider>)
+    await waitFor(() => expect(screen.getByText('Сохранить черновик')).toBeTruthy())
+    fireEvent.click(screen.getByText('Сохранить черновик'))
+    await waitFor(() => expect(screen.getByText('Документ изменён другим сеансом — обновите данные')).toBeTruthy())
+    expect(screen.getByText('Состав накладной')).toBeTruthy()
+  })
+})

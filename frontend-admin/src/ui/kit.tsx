@@ -280,7 +280,7 @@ export function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="st-drawer"
+        className={cx('st-drawer', wide && 'st-drawer--wide')}
         style={{ zIndex: layer + 1 }}
       >
         <header className="st-drawer__head">

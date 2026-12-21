@@ -16,7 +16,7 @@ import { csvName, downloadCsv } from '../lib/csv'
 import { StorePicker, defaultStoreUuid, type StoreOption } from './shared'
 import { setParams } from '../lib/query'
 import ReturnsTab from './purchases/ReturnsTab'
-import InvoiceDetailDrawer from './purchases/InvoiceDetailDrawer'
+import InvoiceEditor from './purchases/InvoiceEditor'
 import Stage2Tab from './purchases/Stage2Tab'
 
 type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
@@ -452,7 +452,7 @@ export default function Purchases() {
         </Card>
       )}
 
-      <InvoiceDetailDrawer invoiceId={selectedInvoiceId} onClose={closeInvoice} onChanged={() => { reloadAll(); items.reload() }} />
+      <InvoiceEditor invoiceId={selectedInvoiceId} onClose={closeInvoice} onChanged={() => { reloadAll(); items.reload() }} />
 
       {tab === 'suppliers' && (
         <Card pad={false}>

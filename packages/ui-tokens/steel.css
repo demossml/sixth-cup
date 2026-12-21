@@ -388,6 +388,9 @@
     animation: st-slide-in var(--t-sheet) var(--ease-ios);
   }
 }
+@media (min-width: 600px) and (pointer: fine) {
+  .st-drawer--wide { width: min(960px, 94vw); }
+}
 .st-drawer__head {
   display: flex;
   align-items: center;
