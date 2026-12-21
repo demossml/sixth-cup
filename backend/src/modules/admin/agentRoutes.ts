@@ -18,7 +18,7 @@ export const adminAgentRoutes = new Hono()
     const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
     const res = createAgentToken(db, {
       name: String(body.name ?? ''),
-      scopes: Array.isArray(body.scopes) ? body.scopes.map(String) : ['timesheet:read','timesheet:propose','timesheet:proposals:read','stores:read'],
+      scopes: Array.isArray(body.scopes) ? body.scopes.map(String) : ['timesheet:read','timesheet:propose','timesheet:proposals:read','stores:read','sales:read'],
       storeUuids: Array.isArray(body.storeUuids) ? body.storeUuids.map(String) : [],
       expiresInDays: body.expiresInDays == null ? null : Number(body.expiresInDays),
       createdBy: roleOf(c),

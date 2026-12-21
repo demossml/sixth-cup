@@ -6,6 +6,7 @@ import { buildTimesheet, validDay, validMonth } from '../staff/timesheet'
 import { listPayRates } from '../staff/payroll'
 import { verifyAgentToken, type AgentToken } from './tokens'
 import { createProposal, getProposal, listProposals, withdrawProposal } from './proposals'
+import { sellerSalesRating } from './salesSellers'
 
 type Env = { Variables: { agent: AgentToken } }
 type Obj = Record<string, unknown>
@@ -24,6 +25,9 @@ function hitRate(key: string, limit: number): boolean {
 
 function requireScope(agent: AgentToken, scope: string) {
   if (!agent.scopes.includes(scope)) throw bad(`scope required: ${scope}`, 403)
+}
+function requireAnyScope(agent: AgentToken, scopes: string[]) {
+  if (!scopes.some((scope) => agent.scopes.includes(scope))) throw bad(`scope required: ${scopes.join(' or ')}`, 403)
 }
 function requireStore(agent: AgentToken, storeUuid: string | null | undefined): string {
   if (!storeUuid) throw bad('storeUuid required', 400)
@@ -87,6 +91,10 @@ agentRoutes.get('/openapi.json', (c) => {
       '/timesheet/proposals': { get: { summary: 'List proposals' }, post: { summary: 'Create proposal (does not mutate timesheet)' } },
       '/timesheet/proposals/{id}': { get: { summary: 'Proposal detail' } },
       '/timesheet/proposals/{id}/withdraw': { post: { summary: 'Withdraw pending proposal' } },
+      '/sales/sellers': { get: { summary: 'Seller sales rating: total sales, dessert sales, loyalty-card sales, bank-card sales', parameters: [
+        { name: 'storeUuid', in: 'query', required: true, schema: { type: 'string' } },
+        { name: 'month', in: 'query', required: false, schema: { type: 'string', example: '2026-12' } },
+      ] } },
     },
     'x-token-name': a.name,
   })
@@ -116,6 +124,15 @@ agentRoutes.get('/timesheet', (c) => {
     published: ts.published,
     summary: ts.summary,
   })
+})
+
+agentRoutes.get('/sales/sellers', (c) => {
+  const a = c.get('agent')
+  requireAnyScope(a, ['sales:read', 'timesheet:read'])
+  const storeUuid = requireStore(a, c.req.query('storeUuid'))
+  const monthRaw = c.req.query('month') ? String(c.req.query('month')) : ''
+  if (monthRaw && !validMonth(monthRaw)) throw bad('month must be YYYY-MM', 400)
+  return c.json(sellerSalesRating(db, { storeUuid, ...(monthRaw ? { month: monthRaw } : {}) }))
 })
 
 agentRoutes.get('/timesheet/periods', (c) => {

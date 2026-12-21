@@ -84,6 +84,7 @@ POST /api/admin/agent/tokens/:id/revoke
 | `timesheet:read` | чтение табеля, периодов, ставок, экспорт |
 | `timesheet:propose` | создание и отзыв предложений |
 | `timesheet:proposals:read` | список и просмотр предложений |
+| `sales:read` | рейтинг продавцов и продаж (`GET /sales/sellers`) |
 | `payroll:read` | зарезервирован под расширение payroll-API |
 
 Токен всегда привязан к списку точек `storeUuids`. Чужая точка -> `403`.
@@ -194,6 +195,22 @@ CSV-колонки:
 ```text
 staffId,employee,day,planStatus,planStart,planEnd,actualMinutes,effectiveMinutes
 ```
+
+### Рейтинг продавцов по продажам
+
+```bash
+curl "https://app.67coffee.ru/api/agent/v1/sales/sellers?storeUuid=<store-uuid>&month=2026-12" \
+  -H "Authorization: Bearer $AGENT_TOKEN"
+```
+
+Требует `sales:read` (или `timesheet:read` для совместимости). Если `month` не указан — текущий месяц точки. Возвращает:
+
+- `sellers[]` с `rank`, `sellerName`, `salesCount` (чеки SELL), `totalSalesKop/Rub` (общая продажа: SELL минус PAYBACK), `sellRevenueKop/Rub`, `avgCheckKop/Rub`, `dessertQty`, `dessertSalesKop/Rub`, `cardSalesKop/Rub` (карта лояльности 6.7), `cardSalesSharePct`, `bankCardSalesKop/Rub` (эквайринг), `cashSalesKop/Rub`, `sharePct`;
+- `totals` — те же суммы по точке;
+- `unattributed` — продажи без определённого продавца;
+- `attributionCoveragePct` — доля выручки, привязанной к продавцам.
+
+Продавец определяется по `cash_operations.employee_uuid`, затем `cash_shifts.opened_by_uuid`, затем `staff_device_link`. Десерты — строки `sales_lines`, у которых категория или товар содержат признаки десерта/выпечки/сладкого (`десерт`, `выпечка`, `круассан`, `торт`, `чизкейк`, `маффин` и т.п.).
 
 ## 6. Предложения изменений
 
