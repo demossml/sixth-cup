@@ -17,6 +17,7 @@ type SellerAgg = {
   sellerUuid: string | null
   sellerName: string
   salesCount: number
+  shiftsCount: number
   totalSalesKop: number
   sellRevenueKop: number
   refundKop: number
@@ -38,6 +39,7 @@ type ReceiptRow = {
   seller_key: string
   seller_name: string | null
   sales_count: number
+  shifts_count: number
   total_sales_kop: number
   sell_revenue_kop: number
   refund_kop: number
@@ -124,6 +126,7 @@ function emptyAgg(sellerKey: string, sellerName: string): SellerAgg {
     sellerUuid: sellerKey === 'unknown' ? null : sellerKey,
     sellerName,
     salesCount: 0,
+    shiftsCount: 0,
     totalSalesKop: 0,
     sellRevenueKop: 0,
     refundKop: 0,
@@ -150,12 +153,24 @@ function mapSeller(agg: SellerAgg, rank: number | null, totals: SellerAgg, unkno
   const unattributedNewCards = agg.sellerKey === 'totals'
     ? unknownNewCards
     : agg.sellerKey === 'unknown' ? agg.newCardsCount : 0
+  const perShift = (value: number, digits = 2): number => {
+    if (agg.shiftsCount <= 0) return 0
+    const factor = 10 ** digits
+    return Math.round((value / agg.shiftsCount) * factor) / factor
+  }
   return {
     ...(rank == null ? {} : { rank }),
     sellerKey: agg.sellerKey,
     sellerUuid: agg.sellerUuid,
     sellerName: agg.sellerName,
     salesCount: agg.salesCount,
+    shiftsCount: agg.shiftsCount,
+    itemsQtyPerShift: perShift(agg.itemsQty),
+    positionsPerShift: perShift(agg.positionsCount),
+    salesCountPerShift: perShift(agg.salesCount),
+    dessertQtyPerShift: perShift(agg.dessertQty),
+    newCardsPerShift: perShift(attributedNewCards),
+    sellRevenuePerShiftRub: perShift(agg.sellRevenueKop / 100),
     totalSalesKop: roundKop(agg.totalSalesKop),
     totalSalesRub: rub(agg.totalSalesKop),
     sellRevenueKop: roundKop(agg.sellRevenueKop),
@@ -229,6 +244,7 @@ export function sellerSalesRating(db: Database.Database, input: {
       `SELECT seller_key,
               MAX(seller_name) AS seller_name,
               COALESCE(SUM(CASE WHEN type='SELL' THEN 1 ELSE 0 END),0) AS sales_count,
+              COUNT(DISTINCT COALESCE(NULLIF(TRIM(session_id),''), 'day:'||COALESCE(local_day,''))) AS shifts_count,
               COALESCE(SUM(net_kop),0) AS total_sales_kop,
               COALESCE(SUM(CASE WHEN type='SELL' THEN net_kop ELSE 0 END),0) AS sell_revenue_kop,
               COALESCE(SUM(CASE WHEN type='PAYBACK' THEN -net_kop ELSE 0 END),0) AS refund_kop,
@@ -238,6 +254,8 @@ export function sellerSalesRating(db: Database.Database, input: {
               COALESCE(SUM(cash_kop),0) AS cash_sales_kop
          FROM (
            SELECT sr.type,
+                  sr.session_id,
+                  sr.local_day,
                   sr.net_kop,
                   CASE WHEN sr.card_id IS NOT NULL AND TRIM(sr.card_id) <> '' THEN 1 ELSE 0 END AS has_card,
                   COALESCE(co.card_kop, 0) AS bank_card_kop,
@@ -278,6 +296,7 @@ export function sellerSalesRating(db: Database.Database, input: {
   for (const row of receiptRows) {
     const agg = emptyAgg(row.seller_key, row.seller_name || 'Не определён')
     agg.salesCount = Number(row.sales_count) || 0
+    agg.shiftsCount = Number(row.shifts_count) || 0
     agg.totalSalesKop = Number(row.total_sales_kop) || 0
     agg.sellRevenueKop = Number(row.sell_revenue_kop) || 0
     agg.refundKop = Number(row.refund_kop) || 0
@@ -368,6 +387,7 @@ export function sellerSalesRating(db: Database.Database, input: {
   const totals = emptyAgg('totals', 'Итого')
   for (const agg of byKey.values()) {
     totals.salesCount += agg.salesCount
+    totals.shiftsCount += agg.shiftsCount
     totals.totalSalesKop += agg.totalSalesKop
     totals.sellRevenueKop += agg.sellRevenueKop
     totals.refundKop += agg.refundKop
@@ -411,6 +431,8 @@ export function sellerSalesRating(db: Database.Database, input: {
       itemsQty: 'Количество позиций = сумма qty по sales_lines (SELL минус PAYBACK).',
       positionsCount: 'Количество строк-позиций в чеках (с учётом возвратов).',
       itemsPerCheck: 'Позиций на чек = itemsQty / количество чеков SELL.',
+      shiftsCount: 'Смены = количество уникальных смен (session_id) с продажами; если session_id нет - уникальные дни.',
+      perShift: 'На смену = показатель / shiftsCount. Это честное сравнение продавцов с разным числом смен.',
       dessertSales: 'Десерты = строки с products.is_dessert=1 или резервным совпадением по категории/названию.',
       dessertQty: 'Количество проданных единиц десертов (с учётом возвратов).',
       dessertAttachPct: 'Доля чеков с хотя бы одним десертом.',

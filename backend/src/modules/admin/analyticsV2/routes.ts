@@ -113,7 +113,7 @@ function sellerParams(c: { req: { query: () => Record<string, string> } }) {
 
 function sellerCsvRows(data: ReturnType<typeof sellerSalesRating>): unknown[][] {
   const rows = [...data.sellers, ...(data.unattributed ? [data.unattributed] : [])]
-  return rows.map((r) => [r.rank ?? '', r.sellerName, r.salesCount, r.itemsQty, r.positionsCount, r.itemsPerCheck, r.dessertQty, r.dessertPositionsCount, r.dessertAttachPct, r.dessertSalesRub, r.cardSalesCount, r.cardSalesSharePct, r.newCardsCount, r.newCardsAttributedCount, r.newCardsUnattributedCount, r.sellRevenueRub, r.avgCheckRub, r.refundKop / 100, r.bankCardSalesRub, r.cashSalesRub])
+  return rows.map((r) => [r.rank ?? '', r.sellerName, r.salesCount, r.shiftsCount, r.itemsQty, r.itemsQtyPerShift, r.positionsCount, r.positionsPerShift, r.itemsPerCheck, r.dessertQty, r.dessertQtyPerShift, r.dessertPositionsCount, r.dessertAttachPct, r.dessertSalesRub, r.cardSalesCount, r.cardSalesSharePct, r.newCardsCount, r.newCardsAttributedCount, r.newCardsPerShift, r.newCardsUnattributedCount, r.sellRevenueRub, r.sellRevenuePerShiftRub, r.avgCheckRub, r.refundKop / 100, r.bankCardSalesRub, r.cashSalesRub])
 }
 
 export const adminAnalyticsV2 = new Hono()
@@ -460,7 +460,7 @@ export const adminAnalyticsV2 = new Hono()
   .get('/analytics/v2/sellers/export', async (c) => {
     const p = sellerParams(c)
     const data = sellerSalesRating(db, p)
-    const headers = ['#', 'Продавец', 'Чеков', 'Позиций', 'Строк', 'Поз/чек', 'Десерты шт', 'Строк десертов', 'Десерты % чеков', 'Десерты ₽', 'Чеки с картой', 'Карта %', 'Новые карты', 'Новые карты (атриб.)', 'Новые карты (без продавца)', 'Выручка ₽', 'Средний чек ₽', 'Возвраты ₽', 'Банк. карта ₽', 'Наличные ₽']
+    const headers = ['#', 'Продавец', 'Чеков', 'Смен', 'Позиций', 'Позиций/смена', 'Строк', 'Строк/смена', 'Поз/чек', 'Десерты шт', 'Десерты/смена', 'Строк десертов', 'Десерты % чеков', 'Десерты ₽', 'Чеки с картой', 'Карта %', 'Новые карты', 'Новые карты (атриб.)', 'Новые карты/смена', 'Новые карты (без продавца)', 'Выручка ₽', 'Выручка/смена ₽', 'Средний чек ₽', 'Возвраты ₽', 'Банк. карта ₽', 'Наличные ₽']
     if (c.req.query('format') === 'pdf') {
       const pdf = await renderReportPdf(buildAdminReportPdf(db, buildCtx(db, { ...c.req.query(), stores: p.storeUuid }), 'sellers', { ...c.req.query(), storeUuid: p.storeUuid }))
       return pdfResponse(`sellers-${data.storeUuid}-${data.from}-${data.to}.pdf`, pdf)

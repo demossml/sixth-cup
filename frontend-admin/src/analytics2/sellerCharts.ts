@@ -5,6 +5,13 @@ export type SellerRow = {
   sellerKey: string
   sellerName: string
   salesCount: number
+  shiftsCount: number
+  itemsQtyPerShift: number
+  positionsPerShift: number
+  salesCountPerShift: number
+  dessertQtyPerShift: number
+  newCardsPerShift: number
+  sellRevenuePerShiftRub: number
   sellRevenueKop: number
   sellRevenueRub: number
   avgCheckRub: number
@@ -29,12 +36,19 @@ export type SellerMetricDef = { key: keyof SellerRow; label: string; unit: 'numb
 
 export const SELLER_METRICS: SellerMetricDef[] = [
   { key: 'salesCount', label: 'Чеки', unit: 'number' },
+  { key: 'shiftsCount', label: 'Смены', unit: 'number' },
   { key: 'itemsQty', label: 'Позиции', unit: 'number' },
+  { key: 'itemsQtyPerShift', label: 'Позиции/смена', unit: 'decimal' },
+  { key: 'positionsPerShift', label: 'Строки/смена', unit: 'decimal' },
+  { key: 'salesCountPerShift', label: 'Чеки/смена', unit: 'decimal' },
+  { key: 'dessertQtyPerShift', label: 'Десерты/смена', unit: 'decimal' },
   { key: 'positionsCount', label: 'Строки', unit: 'number' },
   { key: 'itemsPerCheck', label: 'Поз/чек', unit: 'decimal' },
   { key: 'dessertQty', label: 'Десерты', unit: 'number' },
   { key: 'dessertAttachPct', label: 'Десерты % чеков', unit: 'percent' },
   { key: 'newCardsAttributedCount', label: 'Новые карты', unit: 'number' },
+  { key: 'newCardsPerShift', label: 'Новые карты/смена', unit: 'decimal' },
+  { key: 'sellRevenuePerShiftRub', label: 'Выручка/смена', unit: 'money' },
   { key: 'cardSalesSharePct', label: 'Чеки с картой %', unit: 'percent' },
   { key: 'sellRevenueRub', label: 'Выручка', unit: 'money' },
   { key: 'avgCheckRub', label: 'Средний чек', unit: 'money' },
@@ -66,9 +80,9 @@ function axisMoneyOrNumber(unit: SellerMetricDef['unit'], v: number): string {
 }
 
 /** Горизонтальный рейтинг по одной метрике: продавцы сверху вниз, подписи значений, средняя. */
-export function sellerRankOption(rows: SellerRow[], key: keyof SellerRow, mobile = false) {
+export function sellerRankOption(rows: SellerRow[], key: keyof SellerRow, mobile = false, sortKey?: keyof SellerRow) {
   const def = SELLER_METRICS.find((m) => m.key === key) ?? SELLER_METRICS[0]
-  const sorted = sortedRows(rows, key)
+  const sorted = sortedRows(rows, sortKey ?? key)
   const unknown = rows.find((r) => r.sellerKey === 'unknown')
   const top = (unknown ? [...sorted, unknown] : sorted).slice(0, mobile ? 8 : 14)
   const labels = top.map((r) => r.sellerName)

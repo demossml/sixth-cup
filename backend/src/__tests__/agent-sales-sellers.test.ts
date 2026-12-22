@@ -94,6 +94,11 @@ type SellerRow = {
   sellerKey: string
   sellerName: string
   salesCount: number
+  shiftsCount?: number
+  itemsQtyPerShift?: number
+  dessertQtyPerShift?: number
+  newCardsPerShift?: number
+  sellRevenuePerShiftRub?: number
   totalSalesKop: number
   totalSalesRub: number
   dessertQty: number
@@ -162,6 +167,10 @@ describe('agent sales sellers rating', () => {
     expect(ivan.dessertPositionsCount).toBe(0)
     expect(ivan.checksWithDessert).toBe(1)
     expect(ivan.newCardsAttributedCount).toBe(2)
+    expect(ivan.shiftsCount).toBe(1)
+    expect(ivan.dessertQtyPerShift).toBe(1)
+    expect(ivan.newCardsPerShift).toBe(2)
+    expect(ivan.sellRevenuePerShiftRub).toBe(1000)
 
     const maria = res.body.sellers[1]
     expect(maria.totalSalesKop).toBe(50000)
@@ -170,6 +179,8 @@ describe('agent sales sellers rating', () => {
     expect(maria.cardSalesKop).toBe(0)
     expect(maria.itemsQty).toBe(1)
     expect(maria.newCardsAttributedCount).toBe(1)
+    expect(maria.shiftsCount).toBe(1)
+    expect(maria.dessertQtyPerShift).toBe(1)
 
     const oleg = res.body.sellers[2]
     expect(oleg.sellerKey).toBe(`staff:${olegId}`)

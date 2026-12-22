@@ -38,9 +38,15 @@ type Resp = {
   newCardsAttributionCoveragePct: number
 }
 
-type ChartKind = 'rank' | 'deviation' | 'smallMultiples' | 'heatmap' | 'share' | 'pareto' | 'scatter' | 'radar' | 'barLine' | 'tableBars'
+type ChartKind = 'absolutePerShift' | 'rank' | 'deviation' | 'smallMultiples' | 'heatmap' | 'share' | 'pareto' | 'scatter' | 'radar' | 'barLine' | 'tableBars'
+
+const PER_SHIFT_KEY: Partial<Record<string, keyof SellerRow>> = {
+  salesCount: 'salesCountPerShift', itemsQty: 'itemsQtyPerShift', positionsCount: 'positionsPerShift',
+  dessertQty: 'dessertQtyPerShift', newCardsAttributedCount: 'newCardsPerShift', sellRevenueRub: 'sellRevenuePerShiftRub',
+}
 
 const CHART_OPTIONS: Array<{ id: ChartKind; label: string; hint: string; metrics: 'one' | 'two' | 'many' | 'radar' }> = [
+  { id: 'absolutePerShift', label: 'Абсолют + на смену', hint: 'Два столбца: абсолютный итог и среднее на смену', metrics: 'one' },
   { id: 'rank', label: 'Горизонтальный рейтинг', hint: 'Рейтинг продавцов по одной метрике', metrics: 'one' },
   { id: 'deviation', label: 'Отклонение от средней', hint: 'Кто выше/ниже средней по команде', metrics: 'one' },
   { id: 'smallMultiples', label: 'Малые кратные', hint: 'Несколько мини-рейтингов рядом', metrics: 'many' },
@@ -120,9 +126,9 @@ export default function SellersTab({ q }: { q: string }) {
   const bp = useBreakpoint()
   const mobile = bp === 'mobile'
 
-  const [chartKind, setChartKind] = useState<ChartKind>('rank')
+  const [chartKind, setChartKind] = useState<ChartKind>('absolutePerShift')
   const [selectedMetrics, setSelectedMetrics] = useState<string[]>(DEFAULT_METRICS)
-  const [singleMetric, setSingleMetric] = useState<string>('itemsQty')
+  const [singleMetric, setSingleMetric] = useState<string>('dessertQty')
   const [secondMetric, setSecondMetric] = useState<string>('avgCheckRub')
   const [focusSeller, setFocusSeller] = useState<string>('')
 
@@ -147,7 +153,10 @@ export default function SellersTab({ q }: { q: string }) {
   const rowCount = rows.length
   const rowHeight = mobile ? 38 : 34
   const miniHeight = Math.max(132, 50 + Math.max(1, rowCount) * 30)
-  const chartHeight = chartKind === 'smallMultiples'
+  const panelHeight = Math.max(170, 58 + Math.max(1, rowCount) * rowHeight)
+  const chartHeight = chartKind === 'absolutePerShift'
+    ? mobile ? panelHeight * 2 + 28 : panelHeight + 28
+    : chartKind === 'smallMultiples'
     ? Math.max(180, Math.ceil(Math.max(1, selectedDefs.length) / (mobile ? 1 : 2)) * (miniHeight + 28))
     : chartKind === 'heatmap'
       ? Math.max(170, 82 + Math.max(1, rowCount) * rowHeight)
@@ -159,6 +168,24 @@ export default function SellersTab({ q }: { q: string }) {
   const chartExportName = `sellers-${chartKind}-${data.from}-${data.to}`
 
   const renderChart = (height: number) => {
+    if (chartKind === 'absolutePerShift') {
+      const perKey = PER_SHIFT_KEY[singleMetric]
+      if (!perKey) return <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Для этой метрики нет пересчёта на смену. Выберите количество, выручку или новые карты.</div>
+      const absDef = defOf(singleMetric)
+      const perDef = defOf(String(perKey))
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: mobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 8, height: '100%', overflow: 'auto' }}>
+          <div style={{ border: '1px solid var(--c-border)', borderRadius: 10, padding: 8, minHeight: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Абсолютно: {absDef.label}</div>
+            <EChart option={sellerRankOption(rows, singleMetric as keyof SellerRow, mobile, perKey)} height={panelHeight} ariaLabel={`Абсолютно: ${absDef.label}`} exportable exportName={`${chartExportName}-absolute`} />
+          </div>
+          <div style={{ border: '1px solid var(--c-border)', borderRadius: 10, padding: 8, minHeight: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>На смену: {perDef.label}</div>
+            <EChart option={sellerRankOption(rows, perKey, mobile)} height={panelHeight} ariaLabel={`На смену: ${perDef.label}`} exportable exportName={`${chartExportName}-per-shift`} />
+          </div>
+        </div>
+      )
+    }
     if (chartKind === 'rank') return <EChart option={sellerRankOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Рейтинг продавцов" exportable exportName={chartExportName} />
     if (chartKind === 'deviation') return <EChart option={sellerDeviationOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Отклонение от средней" exportable exportName={chartExportName} />
     if (chartKind === 'share') return <EChart option={sellerShareOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Доля от общего итога" exportable exportName={chartExportName} />
