@@ -324,8 +324,30 @@ export function sellerSalesRating(db: Database.Database, input: {
                   'unknown'
                 ) AS seller_key,
                 COALESCE(MAX(NULLIF(TRIM(ee.name), '')), MAX(NULLIF(TRIM(sm.name), '')), MAX(NULLIF(TRIM(sm2.name), '')), 'Не определён') AS seller_name,
-                COALESCE(SUM(CASE WHEN ci.is_guest_card=0 THEN 1 ELSE 0 END), 0) AS new_cards_count,
-                COALESCE(SUM(CASE WHEN ci.is_guest_card=1 THEN 1 ELSE 0 END), 0) AS guest_cards_count
+                COUNT(DISTINCT CASE
+                  WHEN ci.is_guest_card=0
+                   AND NOT EXISTS (
+                     SELECT 1 FROM users u
+                      WHERE u.id=ci.user_id AND u.created_at<?
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM card_issuances prev
+                      WHERE prev.user_id=ci.user_id
+                        AND prev.is_guest_card=0
+                        AND (prev.created_at<ci.created_at OR (prev.created_at=ci.created_at AND prev.id<ci.id))
+                   )
+                  THEN ci.user_id
+                END) AS new_cards_count,
+                COUNT(DISTINCT CASE
+                  WHEN ci.is_guest_card=1
+                   AND NOT EXISTS (
+                     SELECT 1 FROM card_issuances prev
+                      WHERE prev.user_id=ci.user_id
+                        AND prev.is_guest_card=1
+                        AND (prev.created_at<ci.created_at OR (prev.created_at=ci.created_at AND prev.id<ci.id))
+                   )
+                  THEN ci.user_id
+                END) AS guest_cards_count
            FROM card_issuances ci
            LEFT JOIN staff_members sm ON sm.id=ci.staff_id
            LEFT JOIN staff_device_link sdl2 ON sdl2.device_uuid=ci.device_uuid
@@ -334,7 +356,7 @@ export function sellerSalesRating(db: Database.Database, input: {
           WHERE ci.store_uuid=? AND ci.created_at>=? AND ci.created_at<?
           GROUP BY seller_key`,
       )
-      .all(input.storeUuid, range.fromMs, range.toMs) as CardRow[]
+      .all(range.fromMs, input.storeUuid, range.fromMs, range.toMs) as CardRow[]
   } catch { /* table may be missing on legacy DB */ }
   for (const row of cardRows) {
     const agg = byKey.get(row.seller_key) ?? emptyAgg(row.seller_key, row.seller_name || 'Не определён')
@@ -392,7 +414,7 @@ export function sellerSalesRating(db: Database.Database, input: {
       dessertSales: 'Десерты = строки с products.is_dessert=1 или резервным совпадением по категории/названию.',
       dessertQty: 'Количество проданных единиц десертов (с учётом возвратов).',
       dessertAttachPct: 'Доля чеков с хотя бы одним десертом.',
-      newCards: 'Новые карты = card_issuances с is_guest_card=0 за период; повторная регистрация существующего телефона не считается.',
+      newCards: 'Новые карты = уникальные первые выдачи card_issuances с is_guest_card=0 за период; повторная выдача/регистрация существующей карты не считается.',
       cardSales: 'Продажа с картой = сумма чеков с картой лояльности 6.7 (sales_receipts.card_id заполнен).',
       bankCardSales: 'Оплата банковской картой = cash_operations.card_kop (эквайринг), отдельно от карты лояльности.',
       attribution: 'Продавец определяется по employee_uuid из кассового документа (cash_operations), иначе по cash_shifts.opened_by_uuid, иначе по привязке кассы к сотруднику (staff_device_link).',

@@ -78,6 +78,12 @@ insCard.run(1001, 'card-1', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_ap
 insCard.run(1002, 'card-2', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
 insCard.run(1003, 'card-3', closedAt, STORE, 'emp-2', mariaId, 'dev-2', 'kassa_apk')
 insCard.run(1004, 'card-4', closedAt, STORE, null, null, null, 'pwa')
+// Повторная запись той же карты и карта, выданная до периода, не должны увеличивать новые карты.
+insCard.run(1001, 'card-1', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
+const oldUser = Number(db.prepare(`INSERT INTO users(phone, nickname, invite_code, created_at) VALUES(?,?,?,?)`).run('+79990000000', 'Старый гость', 'OLD-1', closedAt - 86_400_000 * 40).lastInsertRowid)
+insCard.run(oldUser, 'card-old', closedAt - 86_400_000 * 40, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
+const oldUser2 = Number(db.prepare(`INSERT INTO users(phone, nickname, invite_code, created_at) VALUES(?,?,?,?)`).run('+79990000001', 'Старый гость 2', 'OLD-2', closedAt - 86_400_000 * 40).lastInsertRowid)
+insCard.run(oldUser2, 'card-old-2', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
 
 // Другой месяц — не должен попасть в декабрьский отчёт.
 receipt('sale-nov', 'SELL', 99900, { at: prevMonth, day: '2026-11-17' })
