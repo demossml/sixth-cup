@@ -71,6 +71,12 @@ const avg = (rows: SellerRow[], key: keyof SellerRow) => {
   const list = attributed(rows)
   return list.length ? list.reduce((s, r) => s + sellerMetricValue(r, key), 0) / list.length : 0
 }
+export const sellerMedian = (rows: SellerRow[], key: keyof SellerRow) => {
+  const values = attributed(rows).map((r) => sellerMetricValue(r, key)).sort((a, b) => a - b)
+  if (!values.length) return 0
+  const mid = Math.floor(values.length / 2)
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2
+}
 const sortedRows = (rows: SellerRow[], key: keyof SellerRow) => [...attributed(rows)].sort((a, b) => sellerMetricValue(b, key) - sellerMetricValue(a, key) || a.sellerName.localeCompare(b.sellerName, 'ru'))
 
 function axisMoneyOrNumber(unit: SellerMetricDef['unit'], v: number): string {
@@ -88,6 +94,22 @@ export function sellerRankOption(rows: SellerRow[], key: keyof SellerRow, mobile
   const labels = top.map((r) => r.sellerName)
   const values = top.map((r) => sellerMetricValue(r, key))
   const teamAvg = avg(rows, key)
+  const teamMedian = sellerMedian(rows, key)
+  const marks: Array<Record<string, unknown>> = []
+  if (teamAvg > 0) {
+    marks.push({
+      xAxis: Math.round(teamAvg * 100) / 100,
+      lineStyle: { type: 'dashed', color: '#64748b', width: 1 },
+      label: { show: true, formatter: `ср. ${sellerMetricText(Math.round(teamAvg * 100) / 100, def.unit)}`, fontSize: 10, position: 'insideEndTop', color: '#475569' },
+    })
+  }
+  if (teamMedian > 0) {
+    marks.push({
+      xAxis: Math.round(teamMedian * 100) / 100,
+      lineStyle: { type: 'dotted', color: '#f0a020', width: 1.5 },
+      label: { show: true, formatter: `мед. ${sellerMetricText(Math.round(teamMedian * 100) / 100, def.unit)}`, fontSize: 10, position: 'insideEndBottom', color: '#b45309' },
+    })
+  }
   return {
     animation: false,
     grid: { left: 4, right: mobile ? 44 : 64, top: 10, bottom: 8, containLabel: true },
@@ -105,7 +127,7 @@ export function sellerRankOption(rows: SellerRow[], key: keyof SellerRow, mobile
       barCategoryGap: '26%',
       barMaxWidth: mobile ? 18 : 26,
       label: { show: true, position: 'right', fontSize: mobile ? 10 : 11, formatter: (p: { value: number }) => sellerMetricText(Number(p.value), def.unit) },
-      markLine: teamAvg > 0 ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: '#64748b' }, data: [{ xAxis: Math.round(teamAvg * 100) / 100 }], label: { formatter: 'среднее', fontSize: 10 } } : undefined,
+      markLine: marks.length ? { silent: true, symbol: 'none', data: marks } : undefined,
     }],
   }
 }
