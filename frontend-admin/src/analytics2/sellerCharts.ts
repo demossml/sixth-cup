@@ -84,11 +84,12 @@ export function sellerRankOption(rows: SellerRow[], key: keyof SellerRow, mobile
       return `${row?.sellerName ?? ''}<br/>${def.label}: ${sellerMetricText(Number(arr[0]?.value ?? 0), def.unit)}`
     } },
     xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => axisMoneyOrNumber(def.unit, v) } },
-    yAxis: { type: 'category', inverse: true, data: labels, axisLabel: { fontSize: mobile ? 10 : 11, width: mobile ? 100 : 160, overflow: 'truncate' } },
+    yAxis: { type: 'category', inverse: true, data: labels, axisLabel: { interval: 0, fontSize: mobile ? 10 : 11, width: mobile ? 100 : 160, overflow: 'truncate' } },
     series: [{
       type: 'bar',
       data: values.map((v, i) => ({ value: v, itemStyle: { color: top[i]?.sellerKey === 'unknown' ? '#94a3b8' : '#2b6bff' } })),
-      barMaxWidth: mobile ? 16 : 22,
+      barCategoryGap: '26%',
+      barMaxWidth: mobile ? 18 : 26,
       label: { show: true, position: 'right', fontSize: mobile ? 10 : 11, formatter: (p: { value: number }) => sellerMetricText(Number(p.value), def.unit) },
       markLine: teamAvg > 0 ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: '#64748b' }, data: [{ xAxis: Math.round(teamAvg * 100) / 100 }], label: { formatter: 'среднее', fontSize: 10 } } : undefined,
     }],
@@ -115,11 +116,12 @@ export function sellerDeviationOption(rows: SellerRow[], key: keyof SellerRow, m
       return `${row.r.sellerName}<br/>${def.label}: ${sellerMetricText(row.value, def.unit)}<br/>к средней: ${row.pct > 0 ? '+' : ''}${row.pct}%`
     } },
     xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => `${v}%` } },
-    yAxis: { type: 'category', inverse: true, data: top.map((x) => x.r.sellerName), axisLabel: { fontSize: mobile ? 10 : 11, width: mobile ? 100 : 160, overflow: 'truncate' } },
+    yAxis: { type: 'category', inverse: true, data: top.map((x) => x.r.sellerName), axisLabel: { interval: 0, fontSize: mobile ? 10 : 11, width: mobile ? 100 : 160, overflow: 'truncate' } },
     series: [{
       type: 'bar',
       data: top.map((x) => ({ value: x.pct, itemStyle: { color: x.pct >= 0 ? '#2bb673' : '#e5484d', borderRadius: [3, 3, 3, 3] } })),
-      barMaxWidth: mobile ? 16 : 22,
+      barCategoryGap: '26%',
+      barMaxWidth: mobile ? 18 : 26,
       label: { show: true, position: 'right', fontSize: mobile ? 10 : 11, formatter: (p: { value: number }) => `${Number(p.value) > 0 ? '+' : ''}${p.value}%` },
       markLine: { silent: true, symbol: 'none', lineStyle: { color: '#64748b' }, data: [{ xAxis: 0 }] },
     }],
@@ -140,14 +142,15 @@ export function sellerShareOption(rows: SellerRow[], key: keyof SellerRow, mobil
       return row ? `${row.sellerName}<br/>${def.label}: ${sellerMetricText(Number(arr[0]?.value ?? 0), def.unit)}` : ''
     } },
     xAxis: { type: 'value', axisLabel: { fontSize: 10, formatter: (v: number) => `${v}%` } },
-    yAxis: { type: 'category', inverse: true, data: sorted.map((r) => r.sellerName), axisLabel: { fontSize: 10, width: mobile ? 100 : 160, overflow: 'truncate' } },
+    yAxis: { type: 'category', inverse: true, data: sorted.map((r) => r.sellerName), axisLabel: { interval: 0, fontSize: 10, width: mobile ? 100 : 160, overflow: 'truncate' } },
     series: [{
       type: 'bar',
       data: sorted.map((r) => {
         const v = sellerMetricValue(r, key)
         return { value: Math.round((Math.max(0, v) / total) * 1000) / 10, raw: v, itemStyle: { color: '#2b6bff' } }
       }),
-      barMaxWidth: mobile ? 16 : 22,
+      barCategoryGap: '26%',
+      barMaxWidth: mobile ? 18 : 26,
       label: { show: true, position: 'right', fontSize: mobile ? 10 : 11, formatter: (p: { dataIndex: number; value: number }) => `${p.value}% (${sellerMetricText(sorted[p.dataIndex] ? sellerMetricValue(sorted[p.dataIndex], key) : 0, def.unit)})` },
     }],
   }

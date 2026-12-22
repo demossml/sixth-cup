@@ -144,26 +144,34 @@ export default function SellersTab({ q }: { q: string }) {
   const allSelected = selectedMetrics.length === SELLER_METRICS.length
   const toggleMetric = (key: string) => setSelectedMetrics((prev) => prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key])
 
+  const rowCount = rows.length
+  const rowHeight = mobile ? 38 : 34
+  const miniHeight = Math.max(132, 50 + Math.max(1, rowCount) * 30)
   const chartHeight = chartKind === 'smallMultiples'
-    ? Math.max(360, Math.min(900, Math.ceil(Math.max(1, selectedDefs.length) / 2) * 210))
+    ? Math.max(180, Math.ceil(Math.max(1, selectedDefs.length) / (mobile ? 1 : 2)) * (miniHeight + 28))
     : chartKind === 'heatmap'
-      ? Math.max(360, Math.min(900, 90 + Math.max(1, attributedRows.length) * 38))
-      : 400
+      ? Math.max(170, 82 + Math.max(1, rowCount) * rowHeight)
+      : chartKind === 'rank' || chartKind === 'deviation' || chartKind === 'share'
+        ? Math.max(170, 58 + Math.max(1, rowCount) * rowHeight)
+        : chartKind === 'pareto' || chartKind === 'barLine'
+          ? Math.max(250, Math.min(420, 120 + Math.max(1, rowCount) * 22))
+          : 360
+  const chartExportName = `sellers-${chartKind}-${data.from}-${data.to}`
 
   const renderChart = (height: number) => {
-    if (chartKind === 'rank') return <EChart option={sellerRankOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Рейтинг продавцов" />
-    if (chartKind === 'deviation') return <EChart option={sellerDeviationOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Отклонение от средней" />
-    if (chartKind === 'share') return <EChart option={sellerShareOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Доля от общего итога" />
-    if (chartKind === 'pareto') return <EChart option={sellerParetoOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Pareto по продавцам" />
-    if (chartKind === 'scatter') return <EChart option={sellerScatterOption(rows, singleMetric as keyof SellerRow, secondMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Scatter продавцов по двум метрикам" />
-    if (chartKind === 'barLine') return <EChart option={sellerBarLineOption(rows, singleMetric as keyof SellerRow, secondMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Столбцы и линия по продавцам" />
+    if (chartKind === 'rank') return <EChart option={sellerRankOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Рейтинг продавцов" exportable exportName={chartExportName} />
+    if (chartKind === 'deviation') return <EChart option={sellerDeviationOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Отклонение от средней" exportable exportName={chartExportName} />
+    if (chartKind === 'share') return <EChart option={sellerShareOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Доля от общего итога" exportable exportName={chartExportName} />
+    if (chartKind === 'pareto') return <EChart option={sellerParetoOption(rows, singleMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Pareto по продавцам" exportable exportName={chartExportName} />
+    if (chartKind === 'scatter') return <EChart option={sellerScatterOption(rows, singleMetric as keyof SellerRow, secondMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Scatter продавцов по двум метрикам" exportable exportName={chartExportName} />
+    if (chartKind === 'barLine') return <EChart option={sellerBarLineOption(rows, singleMetric as keyof SellerRow, secondMetric as keyof SellerRow, mobile)} height={height} ariaLabel="Столбцы и линия по продавцам" exportable exportName={chartExportName} />
     if (chartKind === 'radar') {
       const opt = sellerRadarOption(rows, effectiveFocus, selectedDefs.map((m) => String(m.key)))
-      return opt ? <EChart option={opt} height={height} ariaLabel="Профиль продавца" /> : <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Выберите от 3 метрик и продавца для radar.</div>
+      return opt ? <EChart option={opt} height={height} ariaLabel="Профиль продавца" exportable exportName={chartExportName} /> : <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Выберите от 3 метрик и продавца для radar.</div>
     }
     if (chartKind === 'heatmap') {
       const opt = sellerHeatmapOption(rows, selectedDefs.map((m) => String(m.key)), mobile)
-      return opt ? <EChart option={opt} height={height} ariaLabel="Heatmap продавцов по метрикам" /> : <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Выберите хотя бы одну метрику.</div>
+      return opt ? <EChart option={opt} height={height} ariaLabel="Heatmap продавцов по метрикам" exportable exportName={chartExportName} /> : <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Выберите хотя бы одну метрику.</div>
     }
     if (chartKind === 'smallMultiples') {
       if (!selectedDefs.length) return <div style={{ padding: 20, fontSize: 13, color: 'var(--c-fg-muted)' }}>Выберите хотя бы одну метрику.</div>
@@ -172,7 +180,7 @@ export default function SellersTab({ q }: { q: string }) {
           {selectedDefs.map((m) => (
             <div key={String(m.key)} style={{ border: '1px solid var(--c-border)', borderRadius: 10, padding: 8, minHeight: 0 }}>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{m.label}</div>
-              <EChart option={sellerRankOption(rows, m.key, mobile)} height={mobile ? 190 : 180} ariaLabel={`Рейтинг по метрике ${m.label}`} />
+              <EChart option={sellerRankOption(rows, m.key, mobile)} height={miniHeight} ariaLabel={`Рейтинг по метрике ${m.label}`} exportable exportName={`${chartExportName}-${String(m.key)}`} />
             </div>
           ))}
         </div>
