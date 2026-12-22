@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Input, Select, useToast } from '../ui/kit'
-import { api } from '../api/client'
+import { api, download } from '../api/client'
 import { filtersFromSearch, filtersToQuery } from './types'
 import type { Filters, SavedView, ViewsResp } from './types'
 
@@ -139,6 +139,7 @@ export function FilterBar({
                 {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
               </Select>
             )}
+            <Button variant="ghost" size="sm" onClick={() => { const extra = tab ? { tab } : undefined; void download(`/analytics/v2/export/pdf?${filtersToQuery(value, extra)}`, `analytics-${tab ?? 'overview'}.pdf`) }}>PDF</Button>
             <Button variant="ghost" size="sm" onClick={() => void share()}>Ссылка</Button>
           </div>
         </div>

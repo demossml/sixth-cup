@@ -1542,7 +1542,7 @@ export const adminRoutes = new Hono()
              p.visible_addon_groups AS visibleAddonGroups,
              g.visible_addon_groups AS groupVisibleAddonGroups,
              p.is_mono AS isMono, c.default_is_mono AS groupIsMono,
-             p.is_combo AS isCombo, COALESCE(p.combo_auto_apply,1) AS comboAutoApply,
+             p.is_combo AS isCombo, COALESCE(p.combo_auto_apply,1) AS comboAutoApply, p.is_dessert AS isDessert,
              p.stock_item_id AS stockItemId, si.name AS stockItemName
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
@@ -1685,6 +1685,8 @@ export const adminRoutes = new Hono()
     expectedUpdatedAt: z.number().int().nullable().optional(),
     /** Комбо: одна позиция кассы, состав — из существующих товаров. */
     isCombo: z.boolean().optional(),
+    /** Десерт/выпечка для отчёта по продавцам. */
+    isDessert: z.boolean().optional(),
     /** Применять комбо автоматически, когда все компоненты в корзине (по умолчанию да). */
     comboAutoApply: z.boolean().optional(),
     comboComponents: z.array(z.object({
@@ -1755,7 +1757,8 @@ export const adminRoutes = new Hono()
           -- то же правило для схемы объёмов
           volume_scheme_id=CASE WHEN ?=1 THEN ? ELSE volume_scheme_id END,
           -- группы опций на карточке: undefined = не трогать, null = все группы
-          visible_addon_groups=CASE WHEN ?=1 THEN ? ELSE visible_addon_groups END
+          visible_addon_groups=CASE WHEN ?=1 THEN ? ELSE visible_addon_groups END,
+          is_dessert=COALESCE(?, is_dessert)
         WHERE id=?
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
@@ -1787,6 +1790,7 @@ export const adminRoutes = new Hono()
         p.volumeSchemeId ?? null,
         p.visibleAddonGroups === undefined ? 0 : 1,
         serializeVisibleGroups(p.visibleAddonGroups),
+        p.isDessert === undefined ? null : (p.isDessert ? 1 : 0),
         p.id
       )
     } else {
@@ -1796,8 +1800,8 @@ export const adminRoutes = new Hono()
       db.prepare(`
         INSERT INTO products(name,price,icon,available,description,category_id,image_url,sort_order,created_at,updated_at,
           modifier_scheme_id,recipe_text,recipe_cost_rub,recipe_seconds,counts_as_cup,free_eligible,tax,measure,cost_price_kopecks,season_start_at,season_end_at,evotor_extra_json,catalog_source,size_value,size_unit,calories,milk_scheme_id,volume_scheme_id,choice_scheme_id,
-          protein_g,fat_g,carbs_g,is_popular,badge,caffeine_mg,is_decaf,media_type,video_url,poster_url,visible_addon_groups)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          protein_g,fat_g,carbs_g,is_popular,badge,caffeine_mg,is_decaf,media_type,video_url,poster_url,visible_addon_groups,is_dessert)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SIXTH_CUP',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).run(
         p.name, p.price, p.icon, p.available ? 1 : 0,
         p.description ?? null, p.categoryId ?? null, p.imageUrl ?? null,
@@ -1814,7 +1818,8 @@ export const adminRoutes = new Hono()
         p.caffeineMg ?? null,
         p.isDecaf ? 1 : 0,
         p.mediaType ?? 'image', p.videoUrl ?? null, p.posterUrl ?? null,
-        serializeVisibleGroups(p.visibleAddonGroups)
+        serializeVisibleGroups(p.visibleAddonGroups),
+        p.isDessert ? 1 : 0
       )
     }
     const productId = p.id ?? (db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id

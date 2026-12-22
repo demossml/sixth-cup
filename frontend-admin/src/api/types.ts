@@ -105,6 +105,7 @@ export type Product = {
   stockItemName?: string | null
   /** Комбо: одна позиция кассы, состав — отдельные строки. */
   isCombo?: number | null
+  isDessert?: number | null
   comboAutoApply?: number | null
   /** Служебный товар (добавка/модификатор): в состав комбо не годится. */
   isModifier?: boolean

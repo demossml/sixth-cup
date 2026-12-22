@@ -71,6 +71,14 @@ line('sale-3', cappuccino, 'p-cappuccino', 'Капучино', 1, 30000)
 receipt('sale-4', 'SELL', 10000)
 line('sale-4', cappuccino, 'p-cappuccino', 'Капучино', 1, 10000)
 
+// Новые карты: Иван выдал 2, Мария 1, одна карта без продавца (PWA).
+const insCard = db.prepare(`INSERT INTO card_issuances(user_id, card_id, created_at, store_uuid, employee_uuid, staff_id, device_uuid, source, is_guest_card)
+  VALUES(?,?,?,?,?,?,?,?,0)`)
+insCard.run(1001, 'card-1', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
+insCard.run(1002, 'card-2', closedAt, STORE, 'emp-1', ivanId, 'dev-1', 'kassa_apk')
+insCard.run(1003, 'card-3', closedAt, STORE, 'emp-2', mariaId, 'dev-2', 'kassa_apk')
+insCard.run(1004, 'card-4', closedAt, STORE, null, null, null, 'pwa')
+
 // Другой месяц — не должен попасть в декабрьский отчёт.
 receipt('sale-nov', 'SELL', 99900, { at: prevMonth, day: '2026-11-17' })
 operation('sale-nov', 'SELL', 'emp-1', 'Иван', 99900, 99900, 0, { at: prevMonth, day: '2026-11-17' })
@@ -90,6 +98,13 @@ type SellerRow = {
   cashSalesKop: number
   refundKop: number
   avgCheckKop: number
+  itemsQty?: number
+  positionsCount?: number
+  itemsPerCheck?: number
+  dessertPositionsCount?: number
+  checksWithDessert?: number
+  newCardsAttributedCount?: number
+  newCardsUnattributedCount?: number
 }
 type SalesResponse = {
   storeUuid: string
@@ -98,6 +113,8 @@ type SalesResponse = {
   unattributed: SellerRow | null
   totals: SellerRow
   attributionCoveragePct: number
+  newCardsAttributedCount?: number
+  newCardsUnattributedCount?: number
 }
 type TokenResponse = { token: string }
 type CallResult<T> = { status: number; body: T }
@@ -132,12 +149,21 @@ describe('agent sales sellers rating', () => {
     expect(ivan.cashSalesKop).toBe(30000)
     expect(ivan.refundKop).toBe(20000)
     expect(ivan.avgCheckKop).toBe(100000)
+    expect(ivan.itemsQty).toBe(2)
+    expect(ivan.positionsCount).toBe(1)
+    expect(ivan.itemsPerCheck).toBe(2)
+    expect(ivan.dessertQty).toBe(1)
+    expect(ivan.dessertPositionsCount).toBe(0)
+    expect(ivan.checksWithDessert).toBe(1)
+    expect(ivan.newCardsAttributedCount).toBe(2)
 
     const maria = res.body.sellers[1]
     expect(maria.totalSalesKop).toBe(50000)
     expect(maria.dessertQty).toBe(1)
     expect(maria.dessertSalesKop).toBe(50000)
     expect(maria.cardSalesKop).toBe(0)
+    expect(maria.itemsQty).toBe(1)
+    expect(maria.newCardsAttributedCount).toBe(1)
 
     const oleg = res.body.sellers[2]
     expect(oleg.sellerKey).toBe(`staff:${olegId}`)
@@ -150,6 +176,10 @@ describe('agent sales sellers rating', () => {
     expect(res.body.totals.dessertSalesKop).toBe(90000)
     expect(res.body.totals.cardSalesKop).toBe(80000)
     expect(res.body.totals.bankCardSalesKop).toBe(50000)
+    expect(res.body.totals.itemsQty).toBe(5)
+    expect(res.body.totals.dessertQty).toBe(2)
+    expect(res.body.newCardsAttributedCount).toBe(3)
+    expect(res.body.newCardsUnattributedCount).toBe(1)
     expect(res.body.attributionCoveragePct).toBeCloseTo(94.1, 1)
     expect(ivan.sellerKey).not.toBe(`staff:${ivanId}`)
     expect(maria.sellerKey).not.toBe(`staff:${mariaId}`)
@@ -164,5 +194,27 @@ describe('agent sales sellers rating', () => {
     const tok = await call<TokenResponse>('POST', '/api/admin/agent/tokens', { name: 'Sales агент 2', storeUuids: [STORE], scopes: ['sales:read'] })
     const foreign = await call('GET', `/api/agent/v1/sales/sellers?storeUuid=other`, undefined, { Authorization: `Bearer ${tok.body.token}` })
     expect(foreign.status).toBe(403)
+  })
+
+  it('serves admin sellers report and PDF exports', async () => {
+    const adminRes = await call<SalesResponse>('GET', `/api/admin/analytics/v2/sellers?storeUuid=${STORE}&from=2026-12-01&to=2026-12-31`, undefined, H)
+    expect(adminRes.status).toBe(200)
+    expect(adminRes.body.sellers[0].newCardsAttributedCount).toBe(2)
+
+    const csv = await app.request(`/api/admin/analytics/v2/sellers/export?storeUuid=${STORE}&from=2026-12-01&to=2026-12-31&format=csv`, { headers: H })
+    expect(csv.status).toBe(200)
+    expect(await csv.text()).toContain('Продавец')
+
+    const pdf = await app.request(`/api/admin/analytics/v2/sellers/export?storeUuid=${STORE}&from=2026-12-01&to=2026-12-31&format=pdf`, { headers: H })
+    expect(pdf.status).toBe(200)
+    expect(pdf.headers.get('content-type')).toContain('application/pdf')
+    const pdfBytes = new Uint8Array(await pdf.arrayBuffer())
+    expect(String.fromCharCode(...pdfBytes.slice(0, 4))).toBe('%PDF')
+
+    for (const tab of ['overview', 'peaks', 'menu', 'guests', 'stores', 'cash', 'stock', 'quality', 'sellers']) {
+      const allPdf = await app.request(`/api/admin/analytics/v2/export/pdf?tab=${tab}&stores=${STORE}&preset=7d`, { headers: H })
+      expect(allPdf.status, tab).toBe(200)
+      expect(allPdf.headers.get('content-type'), tab).toContain('application/pdf')
+    }
   })
 })

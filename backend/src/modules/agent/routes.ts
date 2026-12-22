@@ -132,7 +132,10 @@ agentRoutes.get('/sales/sellers', (c) => {
   const storeUuid = requireStore(a, c.req.query('storeUuid'))
   const monthRaw = c.req.query('month') ? String(c.req.query('month')) : ''
   if (monthRaw && !validMonth(monthRaw)) throw bad('month must be YYYY-MM', 400)
-  return c.json(sellerSalesRating(db, { storeUuid, ...(monthRaw ? { month: monthRaw } : {}) }))
+  const fromDay = c.req.query('from') ? String(c.req.query('from')) : ''
+  const toDay = c.req.query('to') ? String(c.req.query('to')) : ''
+  for (const d of [fromDay, toDay]) if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw bad('from/to must be YYYY-MM-DD', 400)
+  return c.json(sellerSalesRating(db, { storeUuid, ...(fromDay || toDay ? { fromDay: fromDay || toDay, toDay: toDay || fromDay } : monthRaw ? { month: monthRaw } : {}) }))
 })
 
 agentRoutes.get('/timesheet/periods', (c) => {

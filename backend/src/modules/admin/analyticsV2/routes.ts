@@ -28,6 +28,9 @@ import { customers } from './customers'
 import { receiptDetail, receiptList } from './receipts'
 import { alerts } from './alerts'
 import { deleteView, getGoals, listViews, saveView, setGoals } from './views'
+import { sellerSalesRating } from '../../agent/salesSellers'
+import { renderReportPdf } from './reportPdf'
+import { buildAdminReportPdf } from './reportData'
 
 function meta(ctx: Ctx) {
   const q = quality(db, ctx)
@@ -77,6 +80,40 @@ function csvResponse(filename: string, headers: string[], rows: unknown[][]): Re
       'Content-Disposition': `attachment; filename="${filename}"`,
     },
   })
+}
+
+
+function pdfResponse(filename: string, buf: Buffer): Response {
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': String(buf.length),
+    },
+  })
+}
+
+function sellerParams(c: { req: { query: () => Record<string, string> } }) {
+  const q = c.req.query()
+  const storeUuid = (q.storeUuid || q.store || (q.stores ?? '').split(',').filter(Boolean)[0] || '').trim()
+  if (!storeUuid) throw bad('storeUuid required', 400)
+  let fromDay = /^\d{4}-\d{2}-\d{2}$/.test(q.from ?? '') ? q.from : undefined
+  let toDay = /^\d{4}-\d{2}-\d{2}$/.test(q.to ?? '') ? q.to : undefined
+  if (!fromDay && !toDay && (q.preset || q.from || q.to)) {
+    try {
+      const ctx = buildCtx(db, { ...q, stores: q.stores || storeUuid })
+      fromDay = ctx.range.fromDay
+      toDay = ctx.range.toDay
+    } catch { /* fallback to month/default */ }
+  }
+  const month = /^\d{4}-\d{2}$/.test(q.month ?? '') ? q.month : undefined
+  return { storeUuid, fromDay, toDay, month }
+}
+
+function sellerCsvRows(data: ReturnType<typeof sellerSalesRating>): unknown[][] {
+  const rows = [...data.sellers, ...(data.unattributed ? [data.unattributed] : [])]
+  return rows.map((r) => [r.rank ?? '', r.sellerName, r.salesCount, r.itemsQty, r.positionsCount, r.itemsPerCheck, r.dessertQty, r.dessertPositionsCount, r.dessertAttachPct, r.dessertSalesRub, r.cardSalesCount, r.cardSalesSharePct, r.newCardsCount, r.newCardsAttributedCount, r.newCardsUnattributedCount, r.sellRevenueRub, r.avgCheckRub, r.refundKop / 100, r.bankCardSalesRub, r.cashSalesRub])
 }
 
 export const adminAnalyticsV2 = new Hono()
@@ -415,4 +452,53 @@ export const adminAnalyticsV2 = new Hono()
     })
     if (!note) throw bad('Operation not found', 404)
     return c.json({ ok: true, note })
+  })
+  .get('/analytics/v2/sellers', (c) => {
+    const p = sellerParams(c)
+    return c.json(sellerSalesRating(db, p))
+  })
+  .get('/analytics/v2/sellers/export', async (c) => {
+    const p = sellerParams(c)
+    const data = sellerSalesRating(db, p)
+    const headers = ['#', 'Продавец', 'Чеков', 'Позиций', 'Строк', 'Поз/чек', 'Десерты шт', 'Строк десертов', 'Десерты % чеков', 'Десерты ₽', 'Чеки с картой', 'Карта %', 'Новые карты', 'Новые карты (атриб.)', 'Новые карты (без продавца)', 'Выручка ₽', 'Средний чек ₽', 'Возвраты ₽', 'Банк. карта ₽', 'Наличные ₽']
+    if (c.req.query('format') === 'pdf') {
+      const pdf = await renderReportPdf(buildAdminReportPdf(db, buildCtx(db, { ...c.req.query(), stores: p.storeUuid }), 'sellers', { ...c.req.query(), storeUuid: p.storeUuid }))
+      return pdfResponse(`sellers-${data.storeUuid}-${data.from}-${data.to}.pdf`, pdf)
+    }
+    return csvResponse(`sellers-${data.storeUuid}-${data.from}-${data.to}.csv`, headers, sellerCsvRows(data))
+  })
+  .get('/analytics/v2/export/pdf', async (c) => {
+    const q = { ...c.req.query() }
+    const tab = q.tab || 'overview'
+    delete q.tab; delete q.format
+    let ctx
+    try { ctx = buildCtx(db, q) } catch (e) {
+      if (e instanceof z.ZodError) throw bad(`Invalid params: ${e.issues.map((i) => i.path.join('.')).join(',')}`, 400)
+      throw e
+    }
+    const pdf = await renderReportPdf(buildAdminReportPdf(db, ctx, tab, q))
+    return pdfResponse(`analytics-${tab}-${ctx.range.fromDay}-${ctx.range.toDay}.pdf`, pdf)
+  })
+  .post('/analytics/v2/report-pdf', async (c) => {
+    const body = z.object({
+      title: z.string().min(1).max(200),
+      subtitle: z.string().max(500).optional(),
+      meta: z.array(z.string().max(500)).max(30).optional(),
+      landscape: z.boolean().optional(),
+      footer: z.string().max(200).optional(),
+      sections: z.array(z.object({
+        title: z.string().max(200).optional(),
+        columns: z.array(z.object({
+          key: z.string().min(1).max(80),
+          label: z.string().min(1).max(100),
+          align: z.enum(['left', 'right', 'center']).optional(),
+          width: z.number().positive().max(2000).optional(),
+        })).min(1).max(30),
+        rows: z.array(z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())])).max(5000),
+        totals: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).optional(),
+      })).min(1).max(20),
+    }).safeParse(await c.req.json().catch(() => null))
+    if (!body.success) throw bad('PDF report body invalid', 400)
+    const pdf = await renderReportPdf(body.data)
+    return pdfResponse(`report-${new Date().toISOString().slice(0, 10)}.pdf`, pdf)
   })

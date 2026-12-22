@@ -14,6 +14,7 @@ import { bad } from '../../lib/errors'
 import { log } from '../../lib/logBuffer'
 import { effectiveEarnBps, earnSourceOf } from './settings'
 import { ensureCard } from './proof'
+import { recordCardIssuance } from './cardIssuances'
 import {
   isGuestPhone,
   maskPhone,
@@ -178,6 +179,12 @@ export function registerByPhone(input: {
   pdConsent?: boolean
   pdConsentVersion?: string | null
   source?: string
+  storeUuid?: string | null
+  employeeUuid?: string | null
+  staffId?: number | null
+  deviceUuid?: string | null
+  createdBy?: string | null
+  isGuestCard?: boolean
 }): RegisterResult {
   if (input.pdConsent !== true) throw bad('Нужно согласие на обработку персональных данных', 400)
   const version = String(input.pdConsentVersion ?? '').trim()
@@ -237,6 +244,12 @@ export function registerByPhone(input: {
     const user = db
       .prepare('SELECT id, card_id, card_code, cashback_balance, phone, pd_consent_at, pd_consent_version FROM users WHERE id=?')
       .get(id) as UserRow
+    recordCardIssuance(db, {
+      userId: id, cardId: user.card_id ?? null,
+      storeUuid: input.storeUuid, employeeUuid: input.employeeUuid, staffId: input.staffId,
+      deviceUuid: input.deviceUuid, source: input.source ?? 'unknown', createdBy: input.createdBy,
+      isGuestCard: input.isGuestCard === true,
+    })
     // В лог — только id и маска: телефон в журнал не пишем.
     log.info('customer registered by phone', { user: id, masked: maskPhone(phone), source: input.source ?? 'device' })
     return { customer: viewOf(user), created: true }

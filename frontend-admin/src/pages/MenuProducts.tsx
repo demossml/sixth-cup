@@ -301,7 +301,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
           countsAsCup: !!d.countsAsCup, freeEligible: !!d.freeEligible,
           sizeValue: d.sizeValue ?? null, sizeUnit: d.sizeValue ? (d.sizeUnit ?? 'g') : null, calories: d.calories ?? null,
           proteinG: d.proteinG ?? null, fatG: d.fatG ?? null, carbsG: d.carbsG ?? null,
-          isPopular: !!d.isPopular, badge: d.badge ?? null,
+          isPopular: !!d.isPopular, isDessert: !!d.isDessert, badge: d.badge ?? null,
           tax: d.tax || undefined, measure: d.measure || undefined, costPriceKopecks: d.costPriceKopecks ?? undefined,
           seasonStartAt: d.seasonStartAt ?? null, seasonEndAt: d.seasonEndAt ?? null, evotorExtraJson: d.evotorExtraJson ?? null,
           // Комбо: флаг + состав сохраняются вместе с карточкой. При снятии флага состав очищается на бэкенде.
@@ -633,6 +633,12 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
         <label className="inline-flex items-center gap-2 text-[15px]">
           <input type="checkbox" checked={!!d.isPopular} onChange={(e) => set('isPopular', e.target.checked ? 1 : 0)} />
           Показывать в «Популярном»
+        </label>
+      </Field>
+      <Field label="Десерт / выпечка" hint="Используется в отчёте по продавцам для метрики «десерты». Если выключено — десерт определяется только резервно по категории/названию.">
+        <label className="inline-flex items-center gap-2 text-[15px]">
+          <input type="checkbox" checked={!!d.isDessert} onChange={(e) => set('isDessert', e.target.checked ? 1 : 0)} />
+          Считать десертом в аналитике
         </label>
       </Field>
       <Field label="Описание"><Input value={d.description ?? ''} onChange={(e) => set('description', e.target.value)} maxLength={500} /></Field>

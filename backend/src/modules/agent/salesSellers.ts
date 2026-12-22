@@ -1,12 +1,10 @@
 /**
- * Рейтинг продавцов по продажам для Agent API.
+ * Рейтинг продавцов по продажам для Agent/Admin/External API.
  *
- * Источник: sales_receipts (факт чека), sales_lines + products/categories
- * (десерты), cash_operations (продавец и оплата банковской картой),
- * cash_shifts / staff_device_link / staff_members (fallback атрибуции).
- *
- * Важно: продажа с картой = карта лояльности 6.7 (sales_receipts.card_id).
- * Оплата банковской картой считается отдельно (bankCardSalesKop).
+ * Источник: sales_receipts + sales_lines (позиции/десерты), cash_operations
+ * (продавец и оплата банковской картой), cash_shifts / staff_device_link /
+ * staff_members, products/categories (is_dessert + fallback), card_issuances
+ * (новые карты лояльности, привязанные к продавцу при регистрации).
  */
 import type Database from 'better-sqlite3'
 import { getDayStartHour } from '../admin/analyticsV2/settings'
@@ -22,12 +20,18 @@ type SellerAgg = {
   totalSalesKop: number
   sellRevenueKop: number
   refundKop: number
+  itemsQty: number
+  positionsCount: number
+  checksWithDessert: number
   dessertQty: number
+  dessertPositionsCount: number
   dessertSalesKop: number
   cardSalesCount: number
   cardSalesKop: number
   bankCardSalesKop: number
   cashSalesKop: number
+  newCardsCount: number
+  newGuestCardsCount: number
 }
 
 type ReceiptRow = {
@@ -43,12 +47,22 @@ type ReceiptRow = {
   cash_sales_kop: number
 }
 
-type DessertRow = {
+type LineRow = {
   seller_key: string
-  category_name: string | null
-  product_name: string | null
+  doc_id: string
+  type: string
   qty: number
   revenue_kop: number
+  is_dessert: number
+  category_name: string | null
+  product_name: string | null
+}
+
+type CardRow = {
+  seller_key: string
+  seller_name: string | null
+  new_cards_count: number
+  guest_cards_count: number
 }
 
 const SELLER_KEY_SQL = `
@@ -92,6 +106,7 @@ const ATTRIBUTION_JOINS = `
 const roundKop = (value: number): number => Math.round(Number(value) || 0)
 const rub = (kop: number): number => Math.round(roundKop(kop)) / 100
 const pct = (part: number, total: number): number => (total === 0 ? 0 : Math.round((part / total) * 1000) / 10)
+const ratio = (part: number, total: number): number => (total === 0 ? 0 : Math.round((part / total) * 100) / 100)
 
 function monthRange(month: string, tz: string, dayStartHour: number) {
   const [year, monthNum] = month.split('-').map(Number)
@@ -112,17 +127,29 @@ function emptyAgg(sellerKey: string, sellerName: string): SellerAgg {
     totalSalesKop: 0,
     sellRevenueKop: 0,
     refundKop: 0,
+    itemsQty: 0,
+    positionsCount: 0,
+    checksWithDessert: 0,
     dessertQty: 0,
+    dessertPositionsCount: 0,
     dessertSalesKop: 0,
     cardSalesCount: 0,
     cardSalesKop: 0,
     bankCardSalesKop: 0,
     cashSalesKop: 0,
+    newCardsCount: 0,
+    newGuestCardsCount: 0,
   }
 }
 
-function mapSeller(agg: SellerAgg, rank: number | null, totals: SellerAgg) {
+function mapSeller(agg: SellerAgg, rank: number | null, totals: SellerAgg, unknownNewCards = 0) {
   const avgCheckKop = agg.salesCount > 0 ? Math.round(agg.sellRevenueKop / agg.salesCount) : 0
+  const attributedNewCards = agg.sellerKey === 'totals'
+    ? Math.max(0, agg.newCardsCount - unknownNewCards)
+    : agg.sellerKey === 'unknown' ? 0 : agg.newCardsCount
+  const unattributedNewCards = agg.sellerKey === 'totals'
+    ? unknownNewCards
+    : agg.sellerKey === 'unknown' ? agg.newCardsCount : 0
   return {
     ...(rank == null ? {} : { rank }),
     sellerKey: agg.sellerKey,
@@ -134,19 +161,34 @@ function mapSeller(agg: SellerAgg, rank: number | null, totals: SellerAgg) {
     sellRevenueKop: roundKop(agg.sellRevenueKop),
     sellRevenueRub: rub(agg.sellRevenueKop),
     refundKop: roundKop(agg.refundKop),
+    refundRatePct: pct(agg.refundKop, agg.sellRevenueKop),
     avgCheckKop,
     avgCheckRub: rub(avgCheckKop),
+    itemsQty: Math.round(agg.itemsQty * 1000) / 1000,
+    positionsCount: agg.positionsCount,
+    itemsPerCheck: ratio(agg.itemsQty, agg.salesCount),
+    checksWithDessert: agg.checksWithDessert,
     dessertQty: Math.round(agg.dessertQty * 1000) / 1000,
+    dessertPositionsCount: agg.dessertPositionsCount,
     dessertSalesKop: roundKop(agg.dessertSalesKop),
     dessertSalesRub: rub(agg.dessertSalesKop),
+    dessertAttachPct: pct(agg.checksWithDessert, agg.salesCount),
+    dessertQtySharePct: pct(agg.dessertQty, agg.itemsQty),
+    dessertRevenueSharePct: pct(agg.dessertSalesKop, agg.sellRevenueKop),
     cardSalesCount: agg.cardSalesCount,
+    cardSalesSharePct: pct(agg.cardSalesCount, agg.salesCount),
     cardSalesKop: roundKop(agg.cardSalesKop),
     cardSalesRub: rub(agg.cardSalesKop),
-    cardSalesSharePct: pct(agg.cardSalesKop, agg.totalSalesKop),
+    cardSalesShareOfRevenuePct: pct(agg.cardSalesKop, agg.totalSalesKop),
     bankCardSalesKop: roundKop(agg.bankCardSalesKop),
     bankCardSalesRub: rub(agg.bankCardSalesKop),
     cashSalesKop: roundKop(agg.cashSalesKop),
     cashSalesRub: rub(agg.cashSalesKop),
+    newCardsCount: agg.newCardsCount,
+    newGuestCardsCount: agg.newGuestCardsCount,
+    newCardsAttributedCount: attributedNewCards,
+    newCardsUnattributedCount: unattributedNewCards,
+    newCardsPer100Checks: agg.salesCount > 0 ? Math.round((attributedNewCards / agg.salesCount) * 1000) / 10 : 0,
     sharePct: pct(agg.totalSalesKop, totals.totalSalesKop),
     dessertSharePct: pct(agg.dessertSalesKop, totals.dessertSalesKop),
   }
@@ -155,6 +197,8 @@ function mapSeller(agg: SellerAgg, rank: number | null, totals: SellerAgg) {
 export function sellerSalesRating(db: Database.Database, input: {
   storeUuid: string
   month?: string
+  fromDay?: string
+  toDay?: string
   now?: number
 }) {
   const storeRow = db
@@ -168,7 +212,17 @@ export function sellerSalesRating(db: Database.Database, input: {
   const dayStartHour = getDayStartHour(db)
   const now = input.now ?? Date.now()
   const month = input.month || localParts(now, timezone, dayStartHour).day.slice(0, 7)
-  const range = monthRange(month, timezone, dayStartHour)
+  const range = input.fromDay || input.toDay
+    ? (() => {
+        const fromDay = input.fromDay || input.toDay || month + '-01'
+        const toDay = input.toDay || input.fromDay || fromDay
+        return {
+          fromDay, toDay,
+          fromMs: dayStartMs(fromDay, timezone, dayStartHour),
+          toMs: dayStartMs(addDays(toDay, 1), timezone, dayStartHour),
+        }
+      })()
+    : monthRange(month, timezone, dayStartHour)
 
   const receiptRows = db
     .prepare(
@@ -198,27 +252,27 @@ export function sellerSalesRating(db: Database.Database, input: {
     )
     .all(input.storeUuid, range.fromMs, range.toMs) as ReceiptRow[]
 
-  const dessertRows = db
+  const lineRows = db
     .prepare(
-      `SELECT seller_key, category_name, product_name,
-              COALESCE(SUM(qty),0) AS qty,
-              COALESCE(SUM(revenue_kop),0) AS revenue_kop
+      `SELECT seller_key, doc_id, type, qty, revenue_kop, is_dessert, category_name, product_name
          FROM (
            SELECT ${SELLER_KEY_SQL} AS seller_key,
-                  COALESCE(c.name, '') AS category_name,
-                  COALESCE(p.name, sl.name_snapshot, '') AS product_name,
+                  sr.doc_id AS doc_id,
+                  sr.type AS type,
                   sl.qty AS qty,
-                  sl.sum_kopecks AS revenue_kop
+                  sl.sum_kopecks AS revenue_kop,
+                  COALESCE(p.is_dessert, 0) AS is_dessert,
+                  COALESCE(c.name, '') AS category_name,
+                  COALESCE(p.name, sl.name_snapshot, '') AS product_name
              FROM sales_lines sl
              JOIN sales_receipts sr ON sr.store_uuid=sl.store_uuid AND sr.doc_id=sl.doc_id
              LEFT JOIN products p ON p.id=sl.product_id
              LEFT JOIN categories c ON c.id=p.category_id
              ${ATTRIBUTION_JOINS}
             WHERE sl.store_uuid=? AND sr.closed_at>=? AND sr.closed_at<? AND sr.type IN ('SELL','PAYBACK')
-         )
-        GROUP BY seller_key, category_name, product_name`,
+         )`,
     )
-    .all(input.storeUuid, range.fromMs, range.toMs) as DessertRow[]
+    .all(input.storeUuid, range.fromMs, range.toMs) as LineRow[]
 
   const byKey = new Map<string, SellerAgg>()
   for (const row of receiptRows) {
@@ -233,11 +287,59 @@ export function sellerSalesRating(db: Database.Database, input: {
     agg.cashSalesKop = Number(row.cash_sales_kop) || 0
     byKey.set(row.seller_key, agg)
   }
-  for (const row of dessertRows) {
-    if (!DESSERT_RE.test(`${row.category_name ?? ''} ${row.product_name ?? ''}`)) continue
+
+  const dessertDocs = new Map<string, Set<string>>()
+  for (const row of lineRows) {
     const agg = byKey.get(row.seller_key) ?? emptyAgg(row.seller_key, 'Не определён')
-    agg.dessertQty += Number(row.qty) || 0
-    agg.dessertSalesKop += Number(row.revenue_kop) || 0
+    const qty = Number(row.qty) || 0
+    agg.itemsQty += qty
+    if (qty !== 0) agg.positionsCount += qty < 0 ? -1 : 1
+    const isDessert = Number(row.is_dessert) === 1 || DESSERT_RE.test(`${row.category_name ?? ''} ${row.product_name ?? ''}`)
+    if (isDessert) {
+      agg.dessertQty += qty
+      agg.dessertSalesKop += Number(row.revenue_kop) || 0
+      if (qty !== 0) agg.dessertPositionsCount += qty < 0 ? -1 : 1
+      if (row.type === 'SELL' && qty > 0) {
+        const set = dessertDocs.get(row.seller_key) ?? new Set<string>()
+        set.add(row.doc_id)
+        dessertDocs.set(row.seller_key, set)
+      }
+    }
+    byKey.set(row.seller_key, agg)
+  }
+  for (const [sellerKey, docs] of dessertDocs) {
+    const agg = byKey.get(sellerKey)
+    if (agg) agg.checksWithDessert = docs.size
+  }
+
+  // Новые карты: только не гостевые, с привязкой к точке и (если есть) продавцу.
+  let cardRows: CardRow[] = []
+  try {
+    cardRows = db
+      .prepare(
+        `SELECT COALESCE(
+                  NULLIF(TRIM(ci.employee_uuid), ''),
+                  CASE WHEN ci.staff_id IS NOT NULL THEN 'staff:' || ci.staff_id END,
+                  CASE WHEN sdl2.staff_id IS NOT NULL THEN 'staff:' || sdl2.staff_id END,
+                  'unknown'
+                ) AS seller_key,
+                COALESCE(MAX(NULLIF(TRIM(ee.name), '')), MAX(NULLIF(TRIM(sm.name), '')), MAX(NULLIF(TRIM(sm2.name), '')), 'Не определён') AS seller_name,
+                COALESCE(SUM(CASE WHEN ci.is_guest_card=0 THEN 1 ELSE 0 END), 0) AS new_cards_count,
+                COALESCE(SUM(CASE WHEN ci.is_guest_card=1 THEN 1 ELSE 0 END), 0) AS guest_cards_count
+           FROM card_issuances ci
+           LEFT JOIN staff_members sm ON sm.id=ci.staff_id
+           LEFT JOIN staff_device_link sdl2 ON sdl2.device_uuid=ci.device_uuid
+           LEFT JOIN staff_members sm2 ON sm2.id=sdl2.staff_id
+           LEFT JOIN evotor_employees ee ON ee.employee_uuid=ci.employee_uuid
+          WHERE ci.store_uuid=? AND ci.created_at>=? AND ci.created_at<?
+          GROUP BY seller_key`,
+      )
+      .all(input.storeUuid, range.fromMs, range.toMs) as CardRow[]
+  } catch { /* table may be missing on legacy DB */ }
+  for (const row of cardRows) {
+    const agg = byKey.get(row.seller_key) ?? emptyAgg(row.seller_key, row.seller_name || 'Не определён')
+    agg.newCardsCount += Number(row.new_cards_count) || 0
+    agg.newGuestCardsCount += Number(row.guest_cards_count) || 0
     byKey.set(row.seller_key, agg)
   }
 
@@ -247,18 +349,27 @@ export function sellerSalesRating(db: Database.Database, input: {
     totals.totalSalesKop += agg.totalSalesKop
     totals.sellRevenueKop += agg.sellRevenueKop
     totals.refundKop += agg.refundKop
+    totals.itemsQty += agg.itemsQty
+    totals.positionsCount += agg.positionsCount
+    totals.checksWithDessert += agg.checksWithDessert
     totals.dessertQty += agg.dessertQty
+    totals.dessertPositionsCount += agg.dessertPositionsCount
     totals.dessertSalesKop += agg.dessertSalesKop
     totals.cardSalesCount += agg.cardSalesCount
     totals.cardSalesKop += agg.cardSalesKop
     totals.bankCardSalesKop += agg.bankCardSalesKop
     totals.cashSalesKop += agg.cashSalesKop
+    totals.newCardsCount += agg.newCardsCount
+    totals.newGuestCardsCount += agg.newGuestCardsCount
   }
 
   const attributed = [...byKey.values()]
     .filter((agg) => agg.sellerKey !== 'unknown')
     .sort((a, b) => b.totalSalesKop - a.totalSalesKop || b.cardSalesKop - a.cardSalesKop || b.salesCount - a.salesCount || a.sellerName.localeCompare(b.sellerName, 'ru'))
   const unknown = byKey.get('unknown')
+  const unknownNewCards = unknown?.newCardsCount ?? 0
+  const totalNewCards = totals.newCardsCount
+  const attributedNewCards = Math.max(0, totalNewCards - unknownNewCards)
 
   return {
     ok: true,
@@ -275,14 +386,23 @@ export function sellerSalesRating(db: Database.Database, input: {
       totalSales: 'Общая продажа = сумма net_kop по чекам SELL минус возвраты PAYBACK.',
       salesCount: 'Продажи = количество чеков SELL.',
       avgCheck: 'Средний чек = выручка SELL / количество чеков SELL.',
-      dessertSales: 'Десерты = строки sales_lines, у которых категория или товар содержит признаки десерта/выпечки/сладкого (десерт, выпечка, круассан, торт, чизкейк и т.п.).',
+      itemsQty: 'Количество позиций = сумма qty по sales_lines (SELL минус PAYBACK).',
+      positionsCount: 'Количество строк-позиций в чеках (с учётом возвратов).',
+      itemsPerCheck: 'Позиций на чек = itemsQty / количество чеков SELL.',
+      dessertSales: 'Десерты = строки с products.is_dessert=1 или резервным совпадением по категории/названию.',
+      dessertQty: 'Количество проданных единиц десертов (с учётом возвратов).',
+      dessertAttachPct: 'Доля чеков с хотя бы одним десертом.',
+      newCards: 'Новые карты = card_issuances с is_guest_card=0 за период; повторная регистрация существующего телефона не считается.',
       cardSales: 'Продажа с картой = сумма чеков с картой лояльности 6.7 (sales_receipts.card_id заполнен).',
       bankCardSales: 'Оплата банковской картой = cash_operations.card_kop (эквайринг), отдельно от карты лояльности.',
       attribution: 'Продавец определяется по employee_uuid из кассового документа (cash_operations), иначе по cash_shifts.opened_by_uuid, иначе по привязке кассы к сотруднику (staff_device_link).',
     },
-    totals: mapSeller(totals, null, totals),
-    sellers: attributed.map((agg, index) => mapSeller(agg, index + 1, totals)),
-    unattributed: unknown ? mapSeller(unknown, null, totals) : null,
+    totals: mapSeller(totals, null, totals, unknownNewCards),
+    sellers: attributed.map((agg, index) => mapSeller(agg, index + 1, totals, unknownNewCards)),
+    unattributed: unknown ? mapSeller(unknown, null, totals, unknownNewCards) : null,
     attributionCoveragePct: totals.totalSalesKop === 0 ? 100 : pct(totals.totalSalesKop - (unknown?.totalSalesKop ?? 0), totals.totalSalesKop),
+    newCardsAttributedCount: attributedNewCards,
+    newCardsUnattributedCount: unknownNewCards,
+    newCardsAttributionCoveragePct: totalNewCards === 0 ? 100 : pct(attributedNewCards, totalNewCards),
   }
 }

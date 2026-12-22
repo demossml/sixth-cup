@@ -66,7 +66,7 @@ describe('normalizePhoneRu', () => {
 describe('registerByPhone / customerByPhone', () => {
   it('создаёт гостя, карту и запоминает согласие', () => {
     const phone = uniqPhone()
-    const r = registerByPhone({ phone, pdConsent: true, pdConsentVersion: 'v1', source: 'test' })
+    const r = registerByPhone({ phone, pdConsent: true, pdConsentVersion: 'v1', source: 'kassa_apk', storeUuid: 'store-phone', employeeUuid: 'emp-phone', deviceUuid: 'dev-phone' })
     expect(r.created).toBe(true)
     expect(r.customer.cardCode).toMatch(/^\d+$/)
     expect(r.customer.cardId.length).toBeGreaterThan(10)
@@ -81,6 +81,8 @@ describe('registerByPhone / customerByPhone', () => {
       { phone: string; phone_bound_at: number | null }
     expect(row.phone).toBe(normalizePhoneRu(phone))
     expect(row.phone_bound_at).not.toBeNull()
+    const issuance = db.prepare('SELECT user_id, store_uuid, employee_uuid, device_uuid, source, is_guest_card FROM card_issuances WHERE user_id=? ORDER BY id DESC LIMIT 1').get(r.customer.userId) as { user_id: number; store_uuid: string; employee_uuid: string; device_uuid: string; source: string; is_guest_card: number }
+    expect(issuance).toMatchObject({ user_id: r.customer.userId, store_uuid: 'store-phone', employee_uuid: 'emp-phone', device_uuid: 'dev-phone', source: 'kassa_apk', is_guest_card: 0 })
   })
 
   it('повторный вызов с тем же номером возвращает того же гостя', () => {
@@ -90,6 +92,8 @@ describe('registerByPhone / customerByPhone', () => {
     expect(b.created).toBe(false)
     expect(b.customer.userId).toBe(a.customer.userId)
     expect(b.customer.cardCode).toBe(a.customer.cardCode)
+    const nIss = db.prepare('SELECT COUNT(*) AS n FROM card_issuances WHERE user_id=?').get(a.customer.userId) as { n: number }
+    expect(nIss.n).toBe(1)
     const count = db.prepare('SELECT COUNT(*) AS n FROM users WHERE phone=?').get(normalizePhoneRu(phone)) as { n: number }
     expect(count.n).toBe(1)
   })

@@ -277,17 +277,24 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       phone: z.string().min(3).max(40),
       pdConsent: z.boolean().optional(),
       pdConsentVersion: z.string().max(32).optional(),
+      employeeUuid: z.string().max(80).optional(),
+      staffId: z.number().int().positive().optional(),
     })),
     (c) => {
       const storeUuid = (c.req.header('X-Evotor-Store-Uuid') ?? '').slice(0, 64) || undefined
       const deviceUuid = (c.req.header('X-Evotor-Device-UUID') ?? '').slice(0, 64) || undefined
+      const employeeUuid = (c.req.valid('json').employeeUuid ?? c.req.header('X-Evotor-Employee-UUID') ?? '').slice(0, 80) || undefined
       hitCustomerRate(c, 'cust-register', deviceUuid, storeUuid, 30, 60_000, 'customer register')
       const body = c.req.valid('json')
       const { customer, created } = registerByPhone({
         phone: body.phone,
         pdConsent: body.pdConsent === true,
         pdConsentVersion: body.pdConsentVersion ?? '',
-        source: `device:${shortId(deviceUuid ?? storeUuid ?? 'any', 6)}`,
+        source: 'kassa_apk',
+        storeUuid: storeUuid ?? null,
+        deviceUuid: deviceUuid ?? null,
+        employeeUuid: employeeUuid ?? null,
+        staffId: body.staffId ?? null,
       })
       log.info('customer register', { created: created ? 1 : 0, user: customer.userId, dev: shortId(deviceUuid) })
       return c.json({ ok: true, found: true, created, ...customer })

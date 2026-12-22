@@ -9,6 +9,7 @@ import { KpiCard } from './KpiCard'
 import { ChartFrame } from './ChartFrame'
 import { useBreakpoint } from './useBreakpoint'
 import CashTab from './tabs/CashTab'
+import SellersTab from './tabs/SellersTab'
 import PeaksTab from './tabs/PeaksTab'
 import { ProductHourlySheet } from './components/ProductHourlySheet'
 import { BottomSheet } from '../ui/BottomSheet'
@@ -22,9 +23,9 @@ import type {
   SeriesResp, StoresResp, SummaryResp, CashSummaryResp, CashShiftRow, CashOpRow, CashAlertsResp, StaffingResp, RankingResp,
 } from './types'
 
-type Tab = 'overview' | 'peaks' | 'menu' | 'guests' | 'stores' | 'cash' | 'stock' | 'quality'
+type Tab = 'overview' | 'peaks' | 'menu' | 'guests' | 'stores' | 'cash' | 'stock' | 'quality' | 'sellers'
 const B = '/analytics/v2'
-const TAB_ALIAS: Record<string, Tab> = { pulse: 'overview', overview: 'overview', peaks: 'peaks', peak: 'peaks', menu: 'menu', margin: 'menu', customers: 'guests', guests: 'guests', stores: 'stores', cash: 'cash', stock: 'stock', quality: 'quality' }
+const TAB_ALIAS: Record<string, Tab> = { pulse: 'overview', overview: 'overview', peaks: 'peaks', peak: 'peaks', menu: 'menu', margin: 'menu', customers: 'guests', guests: 'guests', stores: 'stores', cash: 'cash', stock: 'stock', quality: 'quality', sellers: 'sellers' }
 
 function hashQuery(): string {
   const hash = window.location.hash
@@ -83,6 +84,7 @@ export default function Analytics2() {
             { key: 'cash', label: 'Касса и дисциплина' },
             { key: 'stock', label: 'Склад и себестоимость' },
             { key: 'quality', label: 'Качество данных' },
+            { key: 'sellers', label: 'Продавцы' },
           ]}
         />
       </div>
@@ -95,6 +97,7 @@ export default function Analytics2() {
       {tab === 'cash' && <CashTab q={q} />}
       {tab === 'stock' && <StockTab q={q} />}
       {tab === 'quality' && <QualityTab q={q} />}
+      {tab === 'sellers' && <SellersTab q={q} />}
     </div>
   )
 }

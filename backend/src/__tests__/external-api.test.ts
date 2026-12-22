@@ -30,7 +30,7 @@ describe('external API gateway', () => {
 
     const version = await app.request('/api/external/v1/meta/version', { headers: { 'X-API-Key': created.key } })
     expect(version.status).toBe(200)
-    expect((await version.json() as { schemaVersion: string }).schemaVersion).toBe('162_external_api')
+    expect((await version.json() as { schemaVersion: string }).schemaVersion).toBe('163_seller_analytics')
 
     const products = await app.request('/api/external/v1/catalog/products', { headers: { 'X-API-Key': created.key, 'X-Store-UUID': 'store-1' } })
     expect(products.status).toBe(200)

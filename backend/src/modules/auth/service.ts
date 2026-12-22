@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { ensureCard } from '../loyalty/proof'
+import { recordCardIssuance } from '../loyalty/cardIssuances'
 import { log } from '../../lib/logBuffer'
 
 function registerUser(inviteCode?: string): number {
@@ -21,6 +22,7 @@ function registerUser(inviteCode?: string): number {
   ).run(phone, nickname, inviteSelf, invitedBy, t)
   const userId = Number(r.lastInsertRowid)
   ensureCard(userId)
+  recordCardIssuance(db, { userId, cardId: (db.prepare('SELECT card_id FROM users WHERE id=?').get(userId) as { card_id: string | null } | undefined)?.card_id ?? null, source: 'guest', isGuestCard: true })
   // Diagnostics for "who invited whom": internal ids only (never the invite code, tokens or secrets).
   log.info('guest registered', { user: userId, invitedBy: invitedBy ?? '-', withInvite: invite ? 1 : 0 })
   return userId
