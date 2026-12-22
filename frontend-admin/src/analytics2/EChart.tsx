@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react'
 import * as echarts from 'echarts/core'
-import { BarChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts'
-import { AriaComponent, GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
+import { BarChart, HeatmapChart, LineChart, RadarChart, ScatterChart } from 'echarts/charts'
+import { AriaComponent, GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, RadarComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
 echarts.use([
-  BarChart, LineChart, HeatmapChart, ScatterChart,
+  BarChart, LineChart, HeatmapChart, RadarChart, ScatterChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent,
-  MarkLineComponent, MarkAreaComponent, AriaComponent, CanvasRenderer,
+  MarkLineComponent, MarkAreaComponent, RadarComponent, AriaComponent, CanvasRenderer,
 ])
 
 export function EChart({
