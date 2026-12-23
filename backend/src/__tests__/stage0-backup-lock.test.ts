@@ -19,7 +19,7 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
   it('удаляет stale lock и применяет миграции', () => {
     expect(existsSync(join(dir, 'migration.lock'))).toBe(false)
     const last = db.prepare('SELECT id FROM schema_migrations ORDER BY applied_at DESC, id DESC LIMIT 1').get() as { id: string }
-    expect(last.id).toBe('163_seller_analytics')
+    expect(last.id).toBe('164_external_api_v2')
   })
 
   it('создаёт проверенный backup при pending миграции на существующей БД', () => {

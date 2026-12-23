@@ -14,6 +14,7 @@ import { anyTokenConfigured } from './integrations/evotor/tokenStore'
 import { ensureEvotorDirectoryFresh } from './integrations/evotor/directorySync'
 import { installProcessErrorHooks, log, shortId } from './lib/logBuffer'
 import { startAiBackgroundJobs } from './modules/ai/background'
+import { processPendingWebhookDeliveries } from './modules/external/webhooks'
 
 installProcessErrorHooks()
 
@@ -108,6 +109,7 @@ if (evotorConfig.enabled || anyTokenConfigured(db)) {
   // После обновления парсера автоматически перечитываем старые продажи/кассу.
   void repairStaleSales(db).catch((e) => console.error('[evotor] sales repair failed', String(e)))
 startAiBackgroundJobs(db)
+setInterval(() => void processPendingWebhookDeliveries(db).catch((e) => console.error('[webhooks] worker failed', String(e))), 15_000)
 try { backfillLocalMinute(db) } catch (e) { console.error('[evotor] local_minute backfill failed', String(e)) }
   void tick()
   setInterval(() => void tick(), Math.max(15, evotorConfig.pollIntervalSec) * 1000)

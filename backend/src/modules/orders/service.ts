@@ -6,6 +6,16 @@ import type { CreateOrderBody, ItemOut, ModifierOut, OrderOut, PreorderStatus } 
 import { modifierInputs, resolveItemModifiers } from './pricing'
 import { AvailabilityError, assertProductSellableAtStores, assertStoreSellable } from './availability'
 import { ACTIVE_STATUSES, ALLOWED_TRANSITIONS } from './types'
+import { emitEvent } from '../external/webhooks'
+
+
+function emitOrderEvent(db: Db, id: string, status: string): void {
+  try {
+    const order = db.prepare('SELECT store_id FROM preorders WHERE id=?').get(id) as { store_id?: number } | undefined
+    const store = order?.store_id != null ? db.prepare('SELECT store_uuid FROM evotor_stores WHERE local_store_id=? LIMIT 1').get(Number(order.store_id)) as { store_uuid?: string } | undefined : undefined
+    emitEvent(db as unknown as import('better-sqlite3').Database, { type: `order.${status}`, storeUuid: store?.store_uuid ?? null, data: { orderId: id, status }, actor: { type: 'system' } })
+  } catch { /* event delivery must not break order lifecycle */ }
+}
 
 type Db = {
   prepare: (sql: string) => {
@@ -467,6 +477,7 @@ function createDraftOrderTx(
   rememberIdempotency(db, opts.idempotencyKey, opts.guestUserId ?? null, id)
   const order = loadOrder(db, id)!
   const qrPayload = buildQrPayload(id, storeId, expires, opts.secret)
+  emitOrderEvent(db, id, 'created')
   return { order, qrPayload }
 }
 
@@ -570,6 +581,7 @@ export function transitionStatus(db: Db, id: string, next: PreorderStatus): Orde
   } else {
     applyTransition(db, id, cur, next, `UPDATE preorders SET status=?, updated_at=? WHERE id=? AND status=?`, next, t, id, cur)
   }
+  emitOrderEvent(db, id, next)
   return loadOrder(db, id)!
 }
 
@@ -732,6 +744,7 @@ function markPaidTx(db: Db, id: string, payment: PaymentContext): OrderOut {
     if (String(fresh.status) === 'paid') return loadOrder(db, id)!
     throw Object.assign(new Error('invalid_transition'), { code: 'invalid_transition', from: String(fresh.status) })
   }
+  emitOrderEvent(db, id, 'paid')
   return loadOrder(db, id)!
 }
 

@@ -4,6 +4,7 @@ import { getDayStartHour } from '../../../modules/admin/analyticsV2/settings'
 import { tzForEvotorStore } from '../../../modules/admin/analyticsV2/settings'
 import { moneyScaleForStore, sellInternals } from '../processing/SellHandler'
 import { parseCashDocument, type ParsedCashOperation } from './cashParser'
+import { emitEvent } from '../../../modules/external/webhooks'
 
 type Obj = Record<string, unknown>
 
@@ -133,6 +134,9 @@ export function ingestCashDocument(
       upsertShift(db, storeUuid, parsed, now)
     })()
     if (!parsed.sessionId) return { ok: true, docId: parsed.docId, warning: 'missing_session' }
+    if (parsed.type === 'OPEN_SESSION' || parsed.type === 'CLOSE_SESSION') {
+      try { emitEvent(db, { type: parsed.type === 'OPEN_SESSION' ? 'shift.opened' : 'shift.closed', storeUuid, data: { docId: parsed.docId, sessionId: parsed.sessionId, type: parsed.type, employeeUuid: parsed.employeeUuid }, actor: { type: 'system' } }) } catch { /* ignore */ }
+    }
     return { ok: true, docId: parsed.docId }
   } catch (e) {
     log.error('cash ingest failed', {

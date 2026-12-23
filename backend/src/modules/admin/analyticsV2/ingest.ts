@@ -7,6 +7,7 @@ import { moneyScaleForStore, sellInternals } from '../../../integrations/evotor/
 import { getDayStartHour, tzForEvotorStore } from './settings'
 import { localMinute, localParts } from './time'
 import { effectiveSalesType } from '../../../integrations/evotor/documentTypes'
+import { emitEvent } from '../../external/webhooks'
 
 type Doc = Record<string, unknown>
 
@@ -107,5 +108,6 @@ export function ingestSalesDocument(db: Database.Database, storeUuid: string, do
     }
   })
   run()
+  try { emitEvent(db, { type: type === 'PAYBACK' ? 'receipt.refunded' : 'receipt.paid', storeUuid, data: { docId, type, netKop: sign * amount }, actor: { type: 'system' } }) } catch { /* webhook tables may not exist in old DB */ }
   return { ok: true, docId, netKop: sign * amount }
 }
