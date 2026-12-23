@@ -30,7 +30,7 @@ describe('external API gateway', () => {
 
     const version = await app.request('/api/external/v1/meta/version', { headers: { 'X-API-Key': created.key } })
     expect(version.status).toBe(200)
-    expect((await version.json() as { schemaVersion: string }).schemaVersion).toBe('164_external_api_v2')
+    expect((await version.json() as { schemaVersion: string }).schemaVersion).toBe('165_external_key_approval')
 
     const products = await app.request('/api/external/v1/catalog/products', { headers: { 'X-API-Key': created.key, 'X-Store-UUID': 'store-1' } })
     expect(products.status).toBe(200)
@@ -74,4 +74,55 @@ describe('external API gateway', () => {
     })
     expect(seller.status).toBe(403)
   })
+
+  it('keeps a key without expiresAt valid across multiple requests', async () => {
+    const keyRes = await app.request('/api/admin/external/keys', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ name: 'permanent-agent', scopes: ['*'], storeUuids: ['store-1'] }),
+    })
+    expect(keyRes.status).toBe(201)
+    const created = await keyRes.json() as { key: string; id: number; expiresAt: unknown }
+    expect(created.expiresAt).toBeNull()
+    const row = db.prepare('SELECT active, expires_at AS expiresAt FROM external_api_keys WHERE id=?').get(created.id) as { active: number; expiresAt: number | null }
+    expect(row).toEqual({ active: 1, expiresAt: null })
+    for (let i = 0; i < 2; i++) {
+      const me = await app.request('/api/external/v1/me', { headers: { Authorization: `Bearer ${created.key}` } })
+      expect(me.status).toBe(200)
+    }
+  })
+
+  it('requires owner approval for every write on an approval-gated key', async () => {
+    const keyRes = await app.request('/api/admin/external/keys', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ name: 'approval-agent', scopes: ['catalog:write', 'approvals:write'], storeUuids: ['store-1'], requireApprovalForWrites: true }),
+    })
+    expect(keyRes.status).toBe(201)
+    const created = await keyRes.json() as { key: string; id: number }
+    const path = '/api/external/v1/admin/products?storeUuid=store-1'
+    const denied = await app.request(path, { method: 'POST', headers: { 'X-API-Key': created.key, 'content-type': 'application/json' }, body: '{}' })
+    expect(denied.status).toBe(403)
+    expect((await denied.json() as { error: string }).error).toBe('approval_required')
+    const self = await app.request('/api/external/v1/approvals', {
+      method: 'POST', headers: { 'X-API-Key': created.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'write:POST:admin/products' }),
+    })
+    expect(self.status).toBe(403)
+    expect((await self.json() as { error: string }).error).toBe('approval_forbidden')
+    const approvalRes = await app.request('/api/admin/external/approvals', {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ keyId: created.id, action: 'write:POST:admin/products', ttlSec: 120 }),
+    })
+    expect(approvalRes.status).toBe(201)
+    const approval = await approvalRes.json() as { token: string }
+    const allowed = await app.request(path, {
+      method: 'POST', headers: { 'X-API-Key': created.key, 'X-Approval-Token': approval.token, 'content-type': 'application/json' }, body: '{}',
+    })
+    expect(allowed.status).not.toBe(403)
+    const replay = await app.request(path, {
+      method: 'POST', headers: { 'X-API-Key': created.key, 'X-Approval-Token': approval.token, 'content-type': 'application/json' }, body: '{}',
+    })
+    expect(replay.status).toBe(403)
+    expect((await replay.json() as { error: string }).error).toBe('approval_required')
+  })
+
 })

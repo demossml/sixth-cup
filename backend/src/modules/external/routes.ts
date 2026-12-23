@@ -36,8 +36,8 @@ type InternalApp = { request: (input: RequestInfo | URL, init?: RequestInit) => 
 let internalApp: InternalApp | null = null
 export function setExternalInternalApp(app: InternalApp): void { internalApp = app }
 
-type KeyRow = { id: number; name: string; key_prefix: string; scopes_json: string; store_uuids_json: string | null; active: number; expires_at: number | null; rate_limit_rpm: number }
-type ExternalKey = { id: number; name: string; scopes: string[]; storeUuids: string[]; rateLimitRpm: number }
+type KeyRow = { id: number; name: string; key_prefix: string; scopes_json: string; store_uuids_json: string | null; active: number; expires_at: number | null; rate_limit_rpm: number; require_approval_for_writes: number }
+type ExternalKey = { id: number; name: string; scopes: string[]; storeUuids: string[]; rateLimitRpm: number; requireApprovalForWrites: boolean }
 const now = () => Date.now()
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 const err = (body: unknown, status: number, reason?: string) => {
@@ -51,7 +51,7 @@ const SCOPE_RE = /^(\*|[a-z][a-z0-9_-]*:(read|write|\*)|[a-z][a-z0-9_-]*:[a-z][a
 const ALLOWED_SCOPES = new Set(['*', 'catalog:read', 'catalog:write', 'catalog:*', 'analytics:read', 'analytics:write', 'analytics:*', 'orders:read', 'orders:write', 'orders:*', 'customers:read', 'customers:write', 'customers:*', 'loyalty:read', 'loyalty:write', 'loyalty:*', 'timesheet:read', 'timesheet:write', 'timesheet:*', 'stock:read', 'stock:write', 'stock:*', 'stores:read', 'stores:write', 'stores:*', 'system:read', 'system:write', 'system:*', 'webhooks:manage', 'webhooks:read', 'webhooks:write', 'events:read', 'events:write', 'audit:read', 'approvals:write', 'admin:danger', 'admin:events', 'admin:read', 'admin:write', 'admin:*'])
 
 export function ensureExternalTables(): void {
-  db.exec(`CREATE TABLE IF NOT EXISTS external_api_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key_prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, scopes_json TEXT NOT NULL, store_uuids_json TEXT, active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, rate_limit_rpm INTEGER NOT NULL DEFAULT 120, last_used_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, revoked_at INTEGER);
+  db.exec(`CREATE TABLE IF NOT EXISTS external_api_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key_prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, scopes_json TEXT NOT NULL, store_uuids_json TEXT, active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, rate_limit_rpm INTEGER NOT NULL DEFAULT 120, last_used_at INTEGER, created_by TEXT, created_at INTEGER NOT NULL, revoked_at INTEGER, require_approval_for_writes INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS external_api_log (id INTEGER PRIMARY KEY AUTOINCREMENT, key_id INTEGER, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER, duration_ms INTEGER, ip TEXT, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS external_api_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, key_id INTEGER, key_prefix TEXT, method TEXT NOT NULL, path TEXT NOT NULL, query_json TEXT, status INTEGER NOT NULL, duration_ms INTEGER NOT NULL, ip TEXT, reason TEXT, request_id TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS external_api_approvals (id TEXT PRIMARY KEY, key_id INTEGER NOT NULL, action TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL);
@@ -65,7 +65,7 @@ function parseKeyRow(row: KeyRow): ExternalKey {
   let storeUuids: string[] = []
   try { const a = JSON.parse(row.scopes_json); scopes = Array.isArray(a) ? a.map(String) : [] } catch { /* ignore */ }
   try { const a = row.store_uuids_json ? JSON.parse(row.store_uuids_json) : []; storeUuids = Array.isArray(a) ? a.map((s) => String(s).trim().toLowerCase()).filter(Boolean) : [] } catch { /* ignore */ }
-  return { id: row.id, name: row.name, scopes, storeUuids, rateLimitRpm: Number(row.rate_limit_rpm) || 120 }
+  return { id: row.id, name: row.name, scopes, storeUuids, rateLimitRpm: Number(row.rate_limit_rpm) || 120, requireApprovalForWrites: Boolean(row.require_approval_for_writes) }
 }
 function publicKey(row: Record<string, unknown>) {
   let scopes: unknown[] = []
@@ -97,7 +97,7 @@ export const adminExternalRoutes = new Hono()
   .post('/external/keys', async (c) => {
     if (roleOf(c) !== 'owner') throw bad('Only owner can manage external API keys', 403)
     ensureExternalTables()
-    const body = await c.req.json().catch(() => ({})) as { name?: unknown; scopes?: unknown; storeUuids?: unknown; expiresAt?: unknown; rateLimitRpm?: unknown }
+    const body = await c.req.json().catch(() => ({})) as { name?: unknown; scopes?: unknown; storeUuids?: unknown; expiresAt?: unknown; rateLimitRpm?: unknown; requireApprovalForWrites?: unknown }
     const name = String(body.name ?? '').trim().slice(0, 120)
     if (!name) throw bad('name required', 400)
     const scopes = normalizeScopes(body.scopes)
@@ -105,11 +105,12 @@ export const adminExternalRoutes = new Hono()
     const expiresAt = typeof body.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? Math.trunc(body.expiresAt) : null
     if (expiresAt != null && expiresAt <= now()) throw bad('expires_at must be in the future', 400)
     const rate = Math.max(1, Math.min(6000, Math.trunc(Number(body.rateLimitRpm) || 120)))
+    const requireApprovalForWrites = body.requireApprovalForWrites === true || body.requireApprovalForWrites === 1 || body.requireApprovalForWrites === '1' ? 1 : 0
     const raw = `scx_${randomBytes(24).toString('base64url')}`
     const prefix = raw.slice(0, 12) + '…'
-    const info = db.prepare(`INSERT INTO external_api_keys(name,key_prefix,key_hash,scopes_json,store_uuids_json,active,expires_at,rate_limit_rpm,created_by,created_at) VALUES(?,?,?,?,?,1,?,?,?,?)`)
-      .run(name, prefix, sha(raw), JSON.stringify(scopes), storeUuids.length ? JSON.stringify(storeUuids) : null, expiresAt, rate, roleOf(c) || 'owner', now())
-    return c.json({ ok: true, id: Number(info.lastInsertRowid), key: raw, keyPrefix: prefix, scopes, storeUuids, expiresAt, rateLimitRpm: rate }, 201)
+    const info = db.prepare(`INSERT INTO external_api_keys(name,key_prefix,key_hash,scopes_json,store_uuids_json,active,expires_at,rate_limit_rpm,require_approval_for_writes,created_by,created_at) VALUES(?,?,?,?,?,1,?,?,?,?,?)`)
+      .run(name, prefix, sha(raw), JSON.stringify(scopes), storeUuids.length ? JSON.stringify(storeUuids) : null, expiresAt, rate, requireApprovalForWrites, roleOf(c) || 'owner', now())
+    return c.json({ ok: true, id: Number(info.lastInsertRowid), key: raw, keyPrefix: prefix, scopes, storeUuids, expiresAt, rateLimitRpm: rate, requireApprovalForWrites: Boolean(requireApprovalForWrites) }, 201)
   })
   .patch('/external/keys/:id', async (c) => {
     if (roleOf(c) !== 'owner') throw bad('Only owner can manage external API keys', 403)
@@ -117,14 +118,15 @@ export const adminExternalRoutes = new Hono()
     const id = Number(c.req.param('id'))
     const cur = db.prepare('SELECT * FROM external_api_keys WHERE id=?').get(id) as Record<string, unknown> | undefined
     if (!cur) throw bad('key_not_found', 404)
-    const body = await c.req.json().catch(() => ({})) as { name?: unknown; scopes?: unknown; storeUuids?: unknown; expiresAt?: unknown; rateLimitRpm?: unknown }
+    const body = await c.req.json().catch(() => ({})) as { name?: unknown; scopes?: unknown; storeUuids?: unknown; expiresAt?: unknown; rateLimitRpm?: unknown; requireApprovalForWrites?: unknown }
     const name = body.name === undefined ? String(cur.name) : String(body.name).trim().slice(0, 120)
     const scopes = body.scopes === undefined ? String(cur.scopes_json) : JSON.stringify(normalizeScopes(body.scopes))
     const storeUuids = body.storeUuids === undefined ? cur.store_uuids_json : (() => { const s = normalizeStores(body.storeUuids); return s.length ? JSON.stringify(s) : null })()
     const expiresAt = body.expiresAt === undefined ? cur.expires_at : (typeof body.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? Math.trunc(body.expiresAt) : null)
     if (expiresAt != null && Number(expiresAt) <= now()) throw bad('expires_at must be in the future', 400)
     const rate = body.rateLimitRpm === undefined ? cur.rate_limit_rpm : Math.max(1, Math.min(6000, Math.trunc(Number(body.rateLimitRpm) || 120)))
-    db.prepare('UPDATE external_api_keys SET name=?, scopes_json=?, store_uuids_json=?, expires_at=?, rate_limit_rpm=? WHERE id=?').run(name, scopes, storeUuids, expiresAt, rate, id)
+    const requireApprovalForWrites = body.requireApprovalForWrites === undefined ? Number(cur.require_approval_for_writes || 0) : (body.requireApprovalForWrites === true || body.requireApprovalForWrites === 1 || body.requireApprovalForWrites === '1' ? 1 : 0)
+    db.prepare('UPDATE external_api_keys SET name=?, scopes_json=?, store_uuids_json=?, expires_at=?, rate_limit_rpm=?, require_approval_for_writes=? WHERE id=?').run(name, scopes, storeUuids, expiresAt, rate, requireApprovalForWrites, id)
     return c.json({ ok: true, key: publicKey(db.prepare('SELECT * FROM external_api_keys WHERE id=?').get(id) as Record<string, unknown>) })
   })
   .post('/external/keys/:id/revoke', (c) => {
@@ -134,6 +136,22 @@ export const adminExternalRoutes = new Hono()
     const r = db.prepare('UPDATE external_api_keys SET active=0, revoked_at=? WHERE id=?').run(now(), id)
     if (!Number(r.changes)) throw bad('key_not_found', 404)
     return c.json({ ok: true })
+  })
+  .post('/external/approvals', async (c) => {
+    if (roleOf(c) !== 'owner') throw bad('Only owner can issue external API approvals', 403)
+    ensureExternalTables()
+    const body = await c.req.json().catch(() => ({})) as { keyId?: unknown; action?: unknown; ttlSec?: unknown }
+    const keyId = Number(body.keyId)
+    if (!Number.isInteger(keyId) || keyId <= 0) throw bad('keyId required', 400)
+    const key = db.prepare('SELECT id, active FROM external_api_keys WHERE id=?').get(keyId) as { id: number; active: number } | undefined
+    if (!key || !key.active) throw bad('key_not_found', 404)
+    const action = String(body.action ?? '').trim().slice(0, 300)
+    if (!action) throw bad('action required', 400)
+    const ttl = Math.max(30, Math.min(3600, Number(body.ttlSec) || 300))
+    const token = `apr_${randomBytes(24).toString('base64url')}`
+    const id = `appr_${randomUUID()}`
+    db.prepare('INSERT INTO external_api_approvals(id,key_id,action,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)').run(id, keyId, action, sha(token), now() + ttl * 1000, now())
+    return c.json({ ok: true, approvalId: id, keyId, action, token, expiresAt: now() + ttl * 1000 }, 201)
   })
 
 function scopeAllows(scopes: string[], domain: string, write: boolean): boolean {
@@ -277,6 +295,14 @@ export const externalRoutes = new Hono()
         const stores = requestStores(c, sub, bodyStores)
         if (!stores.length) { status = 403; reason = 'store_required'; return fail(403, 'store_required', 'Explicit storeUuid is required for this key') }
         if (stores.some((s) => !key.storeUuids.includes(s))) { status = 403; reason = 'store_forbidden'; return fail(403, 'store_forbidden', 'Store is not allowed for this key') }
+      }
+      if (key.requireApprovalForWrites && write) {
+        if (/^approvals(\/|$)/i.test(sub)) { status = 403; reason = 'approval_forbidden'; return fail(403, 'approval_forbidden', 'This key cannot issue its own approvals') }
+        if (!isDangerous(sub)) {
+          const action = `write:${method.toUpperCase()}:${sub}`
+          const approval = c.req.header('x-approval-token') || ''
+          if (!approval || !approvalConsume(key.id, action, approval)) { status = 403; reason = 'approval_required'; return fail(403, 'approval_required', `X-Approval-Token required for ${action}`) }
+        }
       }
       db.prepare('UPDATE external_api_keys SET last_used_at=? WHERE id=?').run(now(), key.id)
       await next()
