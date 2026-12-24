@@ -1,9 +1,9 @@
 /*
   Интерфейс набран так же, как печатное меню 6.7: белый лист, синие линейки,
-  заголовки групп капсом в Inter Display, цифры по колонкам. Никаких карточек на сером фоне —
+  заголовки групп капсом в Inter, цифры по колонкам. Никаких карточек на сером фоне —
   структура держится на линейках и отступах.
 */
-@font-face { font-family: "Display"; src: url("/poster/fonts/InterDisplay-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Display"; src: url("/poster/fonts/Inter-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
 
 :root {
   --brand: #0d0dde;

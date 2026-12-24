@@ -106,6 +106,6 @@ export function sceneToSvg(scene: Scene, opts: SvgOptions = {}): string {
 export const FONT_FACE_CSS = (["Light", "Regular", "Medium"] as Weight[])
   .map(
     (w) =>
-      `@font-face{font-family:'${FONT_FAMILY}';src:url('/fonts/InterDisplay-${w}.ttf') format('truetype');font-weight:${WEIGHT_NUM[w]};font-style:normal;font-display:block}`,
+      `@font-face{font-family:'${FONT_FAMILY}';src:url('/poster/fonts/Inter-${w}.ttf') format('truetype');font-weight:${WEIGHT_NUM[w]};font-style:normal;font-display:block}`,
   )
   .join("\n");

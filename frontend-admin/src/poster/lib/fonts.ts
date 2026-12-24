@@ -6,8 +6,8 @@ import type { Weight } from "./layout/scene";
 // поэтому замер = превью = печать.
 
 export const WEIGHTS: Weight[] = ["Light", "Regular", "Medium"];
-export const FONT_FAMILY = "Inter Display";
-export const fontUrl = (w: Weight) => `/poster/fonts/InterDisplay-${w}.ttf`;
+export const FONT_FAMILY = "Inter";
+export const fontUrl = (w: Weight) => `/poster/fonts/Inter-${w}.ttf`;
 
 type FkGlyph = { advanceWidth: number; bbox: { minX: number; maxX: number } };
 type FkFont = {
