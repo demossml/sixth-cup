@@ -267,23 +267,14 @@ export const adminStock = new Hono()
          ORDER BY name COLLATE NOCASE`,
       )
       .all(activeValue, activeValue) as Record<string, unknown>[]
-    let items: Array<Record<string, unknown>> = rows.map((r) => {
-      const id = Number(r.id)
-      const expected = expectedQty(id)
-      const left = batchLeft(id)
-      const minQty = Number(r.minQty) || 0
-      let level: 'ok' | 'low' | 'out' = 'ok'
-      if (expected <= 0) level = 'out'
-      else if (minQty > 0 && expected < minQty) level = 'low'
-      return { ...withGroupFields(r, byId), expectedQty: expected, batchQtyLeft: left, level }
-    })
-    if (kind) items = items.filter((it) => it.kind === kind)
-    if (groupFilter === 'none') items = items.filter((it) => it.groupId == null)
+    let candidates: Array<{ r: Record<string, unknown>; score: number }> = rows.map((r) => ({ r, score: 0 }))
+    if (kind) candidates = candidates.filter(({ r }) => r.kind === kind)
+    if (groupFilter === 'none') candidates = candidates.filter(({ r }) => r.groupId == null)
     else if (groupFilter) {
       const gid = Number(groupFilter)
       if (!Number.isInteger(gid) || !byId.has(gid)) return c.json({ items: [] })
       const allowed = includeChildren ? descendantGroupIds(gid, groups) : new Set<number>([gid])
-      items = items.filter((it) => it.groupId != null && allowed.has(Number(it.groupId)))
+      candidates = candidates.filter(({ r }) => r.groupId != null && allowed.has(Number(r.groupId)))
     }
     if (q) {
       const score = (it: Record<string, unknown>): number => {
@@ -297,12 +288,23 @@ export const adminStock = new Hono()
         if (sku && sku.includes(q)) return 40
         return 0
       }
-      items = items
-        .map((it) => ({ it, score: score(it) }))
+      candidates = candidates
+        .map(({ r }) => ({ r, score: score(r) }))
         .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score || String(a.it.name).localeCompare(String(b.it.name), 'ru'))
-        .map((x) => x.it)
+        .sort((a, b) => b.score - a.score || String(a.r.name).localeCompare(String(b.r.name), 'ru'))
+    } else {
+      candidates = candidates.sort((a, b) => String(a.r.name).localeCompare(String(b.r.name), 'ru'))
     }
+    const items = candidates.map(({ r }) => {
+      const id = Number(r.id)
+      const expected = expectedQty(id)
+      const left = batchLeft(id)
+      const minQty = Number(r.minQty) || 0
+      let level: 'ok' | 'low' | 'out' = 'ok'
+      if (expected <= 0) level = 'out'
+      else if (minQty > 0 && expected < minQty) level = 'low'
+      return { ...withGroupFields(r, byId), expectedQty: expected, batchQtyLeft: left, level }
+    })
     return c.json({ items })
   })
 
