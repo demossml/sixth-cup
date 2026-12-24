@@ -12,6 +12,7 @@ import {
   type WriteOffResult,
 } from '../../../modules/admin/stockWriteOff'
 import { recordSalesForDocument, type RecordSalesResult } from '../../../modules/admin/salesLines'
+import { StockEngine } from '../../../modules/stock/engine'
 import { log } from '../../../lib/logBuffer'
 
 export type StockApplyResult =
@@ -65,6 +66,36 @@ export function applyStockForDocument(
       ?? ((d: Database.Database, st: string, dc: Record<string, unknown>) => recordSalesForDocument(d as never, st, dc))
     recordSalesSafely(db, storeUuid, docId, doc, recordSales)
     const result = writeOffSellByNorms(db, storeUuid, docId, positions)
+    if (result.skippedNoProduct > 0 || result.skippedNoNorms > 0 || result.skippedModeNone > 0) {
+      const engine = new StockEngine(db)
+      if (result.skippedNoProduct > 0) {
+        engine.recordException({
+          code: 'product_not_linked',
+          docType: 'evotor_sell',
+          docId,
+          storeUuid,
+          details: { count: result.skippedNoProduct },
+        })
+      }
+      if (result.skippedNoNorms > 0) {
+        engine.recordException({
+          code: 'no_norms',
+          docType: 'evotor_sell',
+          docId,
+          storeUuid,
+          details: { count: result.skippedNoNorms },
+        })
+      }
+      if (result.skippedModeNone > 0) {
+        engine.recordException({
+          code: 'evotor_stock_doc_external',
+          docType: 'evotor_sell',
+          docId,
+          storeUuid,
+          details: { count: result.skippedModeNone, reason: 'recipe_mode_none' },
+        })
+      }
+    }
     if (result.skippedDirectInvalid > 0) {
       log.warn('evotor direct recipe invalid', { doc: docId.slice(0, 8), products: result.invalidDirectProductIds })
       try {

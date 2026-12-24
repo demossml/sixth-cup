@@ -131,6 +131,7 @@ import { adminAnalyticsV2 } from './analyticsV2/routes'
 import { adminAi } from './ai'
 import { adminAiV2 } from '../ai/routes'
 import { adminStock } from './stock'
+import { adminStockCoreRoutes } from './stockCoreRoutes'
 import { adminCost } from './cost'
 import { adminCostTechCards, createTechCardForProduct, projectCard } from './costTechCards'
 import { resolveProductUnitCost } from './productCost'
@@ -3600,6 +3601,7 @@ adminRoutes.route('/', adminAiV2) // Grisha 2.0: threads/chat/tool traces
 adminRoutes.route('/', adminConsole)
 adminRoutes.route('/', adminStudio) // before adminStock: /inventory/overview must win over /inventory/:id
 adminRoutes.route('/', adminStock)
+adminRoutes.route('/', adminStockCoreRoutes)
 adminRoutes.route('/', adminCost)
 adminRoutes.route('/', adminPoster) // конструктор «Меню и Ценники» (/poster.html)
 adminRoutes.route('/', adminCostTechCards) // F3: техкарты v2 (/cost/tech-cards, /cost/items, /cost/insights)

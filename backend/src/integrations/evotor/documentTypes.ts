@@ -1,15 +1,13 @@
+import { DOCUMENT_TYPES, type DocumentType } from './contracts/documentTypes'
+
 /**
- * Verified Evotor Cloud document types (developer.evotor.ru/docs/rest_api_scheme_documents.html)
- * plus legacy FPRINT from the old inventory schema.
+ * Official Evotor Cloud document types.
+ * Source: https://developer.evotor.ru/docs/rest_api_scheme_documents.html
+ * FPRINT is not part of the current official Cloud document list; keep any legacy
+ * handling outside this canonical enum.
  */
-export const EVOTOR_DOCUMENT_TYPES = [
-  'OPEN_SESSION', 'POS_OPEN_SESSION', 'CLOSE_SESSION',
-  'CASH_INCOME', 'CASH_OUTCOME', 'INVENTORY', 'ACCEPT',
-  'REVALUATION', 'WRITE_OFF', 'RETURN', 'OPEN_TARE',
-  'SELL', 'PAYBACK', 'BUY', 'BUYBACK', 'X_REPORT', 'Z_REPORT',
-  'CORRECTION', 'FPRINT',
-] as const
-export type EvotorDocumentType = typeof EVOTOR_DOCUMENT_TYPES[number]
+export const EVOTOR_DOCUMENT_TYPES = DOCUMENT_TYPES
+export type EvotorDocumentType = DocumentType
 export type SalesDocumentType = 'SELL' | 'PAYBACK'
 type Obj = Record<string, unknown>
 function obj(value: unknown): Obj | null {
