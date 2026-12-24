@@ -13,6 +13,7 @@ export type StockExceptionCode =
   | 'negative_stock'
   | 'unknown_cost'
   | 'invalid_direct_recipe'
+  | 'recipe_mode_none'
   | 'evotor_contract_mismatch'
   | 'evotor_stock_doc_external'
 
@@ -55,6 +56,8 @@ export type StockReconciliation = {
   negativeBalances: Array<{ stockItemId: number; qty: number }>
 }
 
+const initialized = new WeakSet<object>()
+
 const EXCEPTION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS stock_exceptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL,
@@ -78,26 +81,17 @@ export class StockEngine {
   }
 
   private ensureExceptionTable(): void {
+    const key = this.db as unknown as object
+    if (initialized.has(key)) return
     try {
       this.db.exec(EXCEPTION_TABLE_SQL)
+      initialized.add(key)
     } catch { /* minimal test DBs may be read-only */ }
   }
 
-  /** FEFO consume + explicit negative-stock exception instead of silent loss. */
+  /** FEFO consume. Shortage is recorded by the shared FEFO primitive. */
   consumeFefo(input: ConsumeFefoInput): { shortage: number } {
-    const shortage = consumeFefo(this.db, input)
-    if (shortage > 1e-9) {
-      this.recordException({
-        code: 'negative_stock',
-        docType: input.docType,
-        docId: input.docId,
-        storeUuid: input.storeUuid,
-        stockItemId: input.stockItemId,
-        details: { shortage, kind: input.kind },
-        now: input.now,
-      })
-    }
-    return { shortage }
+    return { shortage: consumeFefo(this.db, input) }
   }
 
   recordException(input: StockExceptionInput): number | null {
@@ -161,16 +155,18 @@ export class StockEngine {
     return r.changes > 0
   }
 
-  /** Compare immutable movement ledger with batch projections; never mutates history. */
-  reconcile(storeUuid?: string | null): StockReconciliation {
-    const storeSql = storeUuid == null ? '' : ' WHERE COALESCE(store_uuid, \'\') = ?'
-    const args = storeUuid == null ? [] : [storeUuid]
+  /**
+   * Compare immutable movement ledger with batch projections; never mutates history.
+   * Global scope only: a batch may be shared across stores (`store_uuid IS NULL`),
+   * so filtering one side by store would create false discrepancies.
+   */
+  reconcile(): StockReconciliation {
     const movementRows = this.db.prepare(
-      `SELECT stock_item_id AS stockItemId, COALESCE(SUM(qty), 0) AS qty FROM stock_movements${storeSql} GROUP BY stock_item_id`,
-    ).all(...args) as Array<{ stockItemId: number; qty: number }>
+      `SELECT stock_item_id AS stockItemId, COALESCE(SUM(qty), 0) AS qty FROM stock_movements GROUP BY stock_item_id`,
+    ).all() as Array<{ stockItemId: number; qty: number }>
     const batchRows = this.db.prepare(
-      `SELECT stock_item_id AS stockItemId, COALESCE(SUM(qty_left), 0) AS qty FROM stock_batches${storeSql} GROUP BY stock_item_id`,
-    ).all(...args) as Array<{ stockItemId: number; qty: number }>
+      `SELECT stock_item_id AS stockItemId, COALESCE(SUM(qty_left), 0) AS qty FROM stock_batches GROUP BY stock_item_id`,
+    ).all() as Array<{ stockItemId: number; qty: number }>
     const byItem = new Map<number, { movementQty: number; batchQty: number }>()
     for (const row of movementRows) {
       const current = byItem.get(Number(row.stockItemId)) ?? { movementQty: 0, batchQty: 0 }

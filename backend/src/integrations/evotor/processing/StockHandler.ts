@@ -88,7 +88,7 @@ export function applyStockForDocument(
       }
       if (result.skippedModeNone > 0) {
         engine.recordException({
-          code: 'evotor_stock_doc_external',
+          code: 'recipe_mode_none',
           docType: 'evotor_sell',
           docId,
           storeUuid,

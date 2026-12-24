@@ -25,7 +25,6 @@ export const adminStockCoreRoutes = new Hono()
     return c.json({ ok: true })
   })
   .get('/stock/reconciliation', (c) => {
-    const storeUuid = c.req.query('storeUuid')?.trim() || null
     const engine = new StockEngine(db)
-    return c.json(engine.reconcile(storeUuid))
+    return c.json(engine.reconcile())
   })

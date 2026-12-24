@@ -55,7 +55,7 @@ describe('StockEngine', () => {
     d.prepare(`INSERT INTO stock_movements(stock_item_id, store_uuid, qty, kind, created_at) VALUES(?,?,?,?,?)`)
       .run(1, 'store-1', -2, 'sale_out', Date.now())
     const engine = new StockEngine(d)
-    const rec = engine.reconcile('store-1')
+    const rec = engine.reconcile()
     expect(rec.ok).toBe(true)
     expect(rec.checkedItems).toBe(1)
     expect(rec.discrepancies).toEqual([])

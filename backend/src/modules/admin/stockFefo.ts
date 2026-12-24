@@ -97,6 +97,21 @@ export function consumeFefo(db: Database.Database, o: ConsumeFefoInput): number 
     // Нехватка (D-21): доводим движение без партии, чтобы остаток ушёл в минус и был виден.
     // Цены у такой строки нет — стоимость неизвестна (не выдумываем ноль).
     insert(null, -left, o.noBatchNote, null)
+    // Keep shortage observable for every FEFO consumer (sales, writeoff, inventory).
+    // Minimal unit-test DBs may not have migration 168 yet; exception recording is best-effort.
+    try {
+      db.prepare(
+        `INSERT INTO stock_exceptions(code, doc_type, doc_id, store_uuid, stock_item_id, details_json, status, created_at)
+         VALUES('negative_stock', ?, ?, ?, ?, ?, 'open', ?)`,
+      ).run(
+        o.docType,
+        String(o.docId),
+        o.storeUuid,
+        o.stockItemId,
+        JSON.stringify({ shortage: left, kind: o.kind }),
+        o.now,
+      )
+    } catch { /* stock_exceptions table is optional in old/minimal DBs */ }
   }
   return Math.max(0, left)
 }
