@@ -9,10 +9,10 @@ export type InvoiceLine = {
   qty: number; unitCostKop: number; lineTotalKop?: number
   expiresAt: number | null; lotCode: string | null; batchId: number | null
 }
-export type StockItemOption = { id: number; name: string; unit: string; packageQty?: number | null; groupId?: number | null; groupName?: string | null }
+export type StockItemOption = { id: number; name: string; sku?: string | null; unit: string; packageQty?: number | null; groupId?: number | null; groupName?: string | null }
 export type StoreOption = { uuid: string; name: string }
 export type RowDraft = { key: string; lineId?: number; stockItemId: string; qty: string; costRub: string; expiresDate: string; lotCode: string }
-export type PickerOption = { id: number; label: string; unit: string; inactive?: boolean; groupId?: number | null; groupName?: string | null }
+export type PickerOption = { id: number; label: string; unit: string; sku?: string | null; inactive?: boolean; groupId?: number | null; groupName?: string | null }
 export type RowFieldErrors = { product?: string; qty?: string; price?: string }
 
 export const money = (kop: number) => new Intl.NumberFormat('ru-RU').format(Math.round((Number(kop) || 0) / 100)) + ' ₽'

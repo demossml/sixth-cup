@@ -22,7 +22,7 @@ import StockItemModal from './purchases/StockItemModal'
 import type { PickerOption } from './purchases/invoiceModel'
 import Stage2Tab from './purchases/Stage2Tab'
 
-type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
+type Supplier = { id: number; name: string; inn: string | null; contact: string | null; phone?: string | null; email?: string | null; notes?: string | null; active: number }
 type Invoice = {
   id: number; supplierId: number; supplierName: string; number: string | null; invoiceDate?: string | null
   status: string; totalKop: number; paidKop: number; dueAt: number | null; postedAt: number | null
@@ -64,6 +64,7 @@ export default function Purchases() {
 
   // invoice form (multi-line per audit)
   const [supplierId, setSupplierId] = useState('')
+  const [supplierQuery, setSupplierQuery] = useState('')
   const [number, setNumber] = useState('')
   const todayLocal = () => new Date().toLocaleDateString('sv-SE')
   const [invoiceDate, setInvoiceDate] = useState(todayLocal())
@@ -81,6 +82,16 @@ export default function Purchases() {
 
   const invoices = useApi<{ invoices: Invoice[]; summary: { openDebt: number } }>('/purchases/invoices')
   const suppliers = useApi<{ suppliers: Supplier[] }>('/suppliers')
+  const filteredSuppliers = useMemo(() => {
+    const q = supplierQuery.trim().toLowerCase().replace(/ё/g, 'е')
+    const list = suppliers.data?.suppliers ?? []
+    if (!q) return list
+    const tokens = q.split(/\s+/).filter(Boolean)
+    return list.filter((s) => {
+      const hay = [s.name, s.inn, s.contact, s.phone, s.email, s.notes].filter(Boolean).join(' ').toLowerCase().replace(/ё/g, 'е')
+      return tokens.every((t) => hay.includes(t))
+    })
+  }, [suppliers.data, supplierQuery])
   const debt = useApi<{ debts: Debt[] }>('/purchases/debt')
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
   const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>('/stock/groups')
@@ -349,9 +360,10 @@ export default function Purchases() {
           )}
           <div className="mb-3 grid gap-3 sm:grid-cols-2">
             <Field label="Поставщик">
+              <Input value={supplierQuery} onChange={(e) => setSupplierQuery(e.target.value)} placeholder="Поиск поставщика: название, ИНН, контакт" aria-label="Поиск поставщика" className="mb-1" />
               <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
                 <option value="">—</option>
-                {(suppliers.data?.suppliers ?? []).filter((s) => s.active).map((s) => (
+                {filteredSuppliers.filter((s) => s.active).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </Select>
@@ -502,6 +514,9 @@ export default function Purchases() {
 
       {tab === 'suppliers' && (
         <Card pad={false}>
+          <div className="border-b border-line p-4">
+            <Input value={supplierQuery} onChange={(e) => setSupplierQuery(e.target.value)} placeholder="Поиск поставщика: название, ИНН, контакт, телефон, email, заметка" aria-label="Поиск поставщика" />
+          </div>
           {suppliers.loading && <div className="p-4"><Skeleton className="h-24" /></div>}
           {suppliers.error && <div className="p-4"><ErrorBox message={suppliers.error} /></div>}
           {suppliers.data && !suppliers.data.suppliers.length && (
@@ -513,9 +528,12 @@ export default function Purchases() {
               />
             </div>
           )}
-          {!!suppliers.data?.suppliers.length && (
+          {!!suppliers.data?.suppliers.length && !filteredSuppliers.length && (
+            <div className="p-4"><EmptyState title="Поставщики не найдены" text="Измените поисковый запрос." /></div>
+          )}
+          {!!filteredSuppliers.length && (
             <ul className="divide-y divide-line">
-              {suppliers.data.suppliers.map((s) => (
+              {filteredSuppliers.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div>
                     <div className="font-medium">{s.name}</div>

@@ -25,6 +25,7 @@ type StockItem = {
   groupUuid?: string | null
   parentGroupId?: number | null
   parentGroupUuid?: string | null
+  defaultSupplierName?: string | null
 }
 type BalanceResp = {
   balances: StockItem[]
@@ -61,7 +62,13 @@ export default function Stock() {
   const [itemQuery, setItemQuery] = useState('')
   const [itemQueryInput, setItemQueryInput] = useState('')
   const [itemGroupId, setItemGroupId] = useState('')
+  const [itemKind, setItemKind] = useState('')
+  const [itemUnit, setItemUnit] = useState('')
+  const [itemSupplierId, setItemSupplierId] = useState('')
+  const [itemStatus, setItemStatus] = useState('')
+  const [itemActive, setItemActive] = useState('')
   const [itemIncludeChildren, setItemIncludeChildren] = useState(true)
+  const [groupQueryInput, setGroupQueryInput] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setItemQuery(itemQueryInput), 180)
     return () => window.clearTimeout(timer)
@@ -96,15 +103,30 @@ export default function Stock() {
   // Список номенклатуры показывает и выключенные позиции: после «Удалить» со связями
   // запись остаётся в базе, и владелец должен это видеть, а не искать пропажу.
   const groups = useApi<{ groups: StockGroup[] }>('/stock/groups')
+  const suppliers = useApi<{ suppliers: Array<{ id: number; name: string }> }>('/suppliers')
   const groupOptions = useMemo(() => stockGroupOptions(groups.data?.groups ?? []), [groups.data])
+  const filteredGroups = useMemo(() => {
+    const q = groupQueryInput.trim().toLowerCase().replace(/ё/g, 'е')
+    if (!q) return groups.data?.groups ?? []
+    const tokens = q.split(/\s+/).filter(Boolean)
+    return (groups.data?.groups ?? []).filter((g) => {
+      const hay = `${g.name} ${g.parentName ?? ''}`.toLowerCase().replace(/ё/g, 'е')
+      return tokens.every((t) => hay.includes(t))
+    })
+  }, [groups.data, groupQueryInput])
   const allItemsPath = useMemo(() => {
     const params = new URLSearchParams()
     if (itemQuery.trim()) params.set('q', itemQuery.trim())
     if (itemGroupId) params.set('groupId', itemGroupId)
     if (itemGroupId && !itemIncludeChildren) params.set('includeChildren', '0')
+    if (itemKind) params.set('kind', itemKind)
+    if (itemUnit) params.set('unit', itemUnit)
+    if (itemSupplierId) params.set('supplierId', itemSupplierId)
+    if (itemStatus) params.set('status', itemStatus)
+    if (itemActive) params.set('active', itemActive)
     const qs = params.toString()
     return `/stock/items${qs ? `?${qs}` : ''}`
-  }, [itemQuery, itemGroupId, itemIncludeChildren])
+  }, [itemQuery, itemGroupId, itemIncludeChildren, itemKind, itemUnit, itemSupplierId, itemStatus, itemActive])
   const allItems = useApi<{ items: StockItem[] }>(allItemsPath)
   // D-14: количество нормы задаётся в единице выбранной позиции — показываем её рядом с полем.
   const normUnit = (items.data?.items ?? []).find((it) => String(it.id) === normItemId)?.unit ?? ''
@@ -459,15 +481,50 @@ export default function Stock() {
       {tab === 'items' && (
         <Card pad={false}>
           <div className="border-b border-line p-4">
-            <div className="grid gap-3 sm:grid-cols-[1fr_260px_auto] sm:items-end">
-              <Field label="Поиск по названию">
-                <Input value={itemQueryInput} onChange={(e) => setItemQueryInput(e.target.value)} placeholder="Например: сироп, стакан, зерно" />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
+              <Field label="Поиск: название, SKU, заметка, поставщик">
+                <Input value={itemQueryInput} onChange={(e) => setItemQueryInput(e.target.value)} placeholder="Например: сироп, SKU, поставщик" />
               </Field>
               <Field label="Группа Эвотор">
                 <Select value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)}>
                   <option value="">Все группы</option>
                   <option value="none">Без группы</option>
                   {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+              </Field>
+              <Field label="Тип">
+                <Select value={itemKind} onChange={(e) => setItemKind(e.target.value)}>
+                  <option value="">Все типы</option>
+                  <option value="raw">Сырьё</option>
+                  <option value="unit">Штука</option>
+                </Select>
+              </Field>
+              <Field label="Единица">
+                <Select value={itemUnit} onChange={(e) => setItemUnit(e.target.value)}>
+                  <option value="">Все единицы</option>
+                  {['kg', 'l', 'pcs', 'g', 'ml'].map((u) => <option key={u} value={u}>{u}</option>)}
+                </Select>
+              </Field>
+              <Field label="Поставщик">
+                <Select value={itemSupplierId} onChange={(e) => setItemSupplierId(e.target.value)}>
+                  <option value="">Все поставщики</option>
+                  <option value="none">Без поставщика</option>
+                  {(suppliers.data?.suppliers ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Остаток">
+                <Select value={itemStatus} onChange={(e) => setItemStatus(e.target.value)}>
+                  <option value="">Любой</option>
+                  <option value="out">Нет в наличии</option>
+                  <option value="low">Мало</option>
+                  <option value="ok">Норма</option>
+                </Select>
+              </Field>
+              <Field label="Активность">
+                <Select value={itemActive} onChange={(e) => setItemActive(e.target.value)}>
+                  <option value="">Все</option>
+                  <option value="1">Активные</option>
+                  <option value="0">Выключенные</option>
                 </Select>
               </Field>
               <label className="flex items-center gap-2 pb-2 text-[13px] text-ink-secondary">
@@ -509,7 +566,7 @@ export default function Stock() {
                       {!it.active && <Badge tone={entityStatusLabel(it.active, 'f').tone}>{entityStatusLabel(it.active, 'f').label}</Badge>}
                     </div>
                     <div className="text-[12px] text-ink-secondary">
-                      {it.kind === 'raw' ? 'сырьё' : 'штука'} · {it.unit} · мин. {it.minQty} · {it.groupName ? (it.parentGroupName ? `${it.parentGroupName} / ${it.groupName}` : it.groupName) : 'Без группы'}
+                      {it.kind === 'raw' ? 'сырьё' : 'штука'} · {it.unit} · мин. {it.minQty} · {it.groupName ? (it.parentGroupName ? `${it.parentGroupName} / ${it.groupName}` : it.groupName) : 'Без группы'} · {it.defaultSupplierName ? `поставщик: ${it.defaultSupplierName}` : 'без поставщика'}
                     </div>
                     {!it.active && <div className="text-[12px] text-ink-tertiary">{deactivatedHint('f')}</div>}
                   </div>
@@ -544,15 +601,21 @@ export default function Stock() {
 
       {tab === 'groups' && (
         <Card pad={false}>
-          <div className="border-b border-line p-4 text-[13px] text-ink-secondary">
-            Группы создаются в админке и синхронизируются в Эвотор. Удалить группу можно только после переноса всех товаров, складских позиций и дочерних групп.
+          <div className="border-b border-line p-4">
+            <div className="mb-3 text-[13px] text-ink-secondary">
+              Группы создаются в админке и синхронизируются в Эвотор. Удалить группу можно только после переноса всех товаров, складских позиций и дочерних групп.
+            </div>
+            <Input value={groupQueryInput} onChange={(e) => setGroupQueryInput(e.target.value)} placeholder="Поиск группы по названию или родителю" aria-label="Поиск группы" />
           </div>
           {groups.loading && !groups.data && <div className="p-4"><Skeleton className="h-24" /></div>}
           {groups.error && <div className="p-4"><ErrorBox message={groups.error} onRetry={groups.reload} /></div>}
           {groups.data && !groups.data.groups.length && <EmptyState title="Групп пока нет" text="Создайте группу в админке - она появится здесь после синхронизации." />}
-          {!!groups.data?.groups.length && (
+          {!!groups.data?.groups.length && !filteredGroups.length && (
+            <div className="p-4"><EmptyState title="Группы не найдены" text="Измените поисковый запрос." /></div>
+          )}
+          {!!filteredGroups.length && (
             <ul className="divide-y divide-line">
-              {groups.data.groups.map((g) => (
+              {filteredGroups.map((g) => (
                 <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{g.name}</div>

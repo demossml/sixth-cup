@@ -68,9 +68,15 @@ export default function ProductPicker({
     : groupScope ? options.filter((o) => o.groupId != null && groupScope.has(o.groupId)) : options
   const scoreOption = (o: PickerOption) => {
     const label = norm(o.label)
+    const sku = norm(o.sku ?? '')
+    const group = norm(o.groupName ?? '')
     if (label === q) return 100
-    if (label.startsWith(q)) return 80
-    if (label.includes(q)) return 50
+    if (label.startsWith(q)) return 85
+    if (sku && sku === q) return 90
+    if (sku && sku.startsWith(q)) return 75
+    if (label.includes(q)) return 55
+    if (sku && sku.includes(q)) return 50
+    if (group && group.includes(q)) return 35
     return 0
   }
   const filtered = q && q !== norm(selected?.label ?? '')

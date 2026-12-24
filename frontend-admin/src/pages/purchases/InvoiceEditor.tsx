@@ -86,7 +86,7 @@ export default function InvoiceEditor({
 
   const itemOptions: PickerOption[] = useMemo(() => {
     const map = new Map<number, PickerOption>()
-    for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit, groupId: it.groupId ?? null, groupName: it.groupName ?? null })
+    for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit, sku: it.sku ?? null, groupId: it.groupId ?? null, groupName: it.groupName ?? null })
     for (const l of lines) if (!map.has(l.stockItemId)) map.set(l.stockItemId, { id: l.stockItemId, label: `${l.itemName} (${l.unit})`, unit: l.unit, inactive: true })
     for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
     return [...map.values()]

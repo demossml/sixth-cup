@@ -362,6 +362,9 @@ export const adminStock = new Hono()
     const rawQ = c.req.query('q') || ''
     const q = normalizeStockSearch(rawQ)
     const kind = c.req.query('kind') || ''
+    const unitFilter = c.req.query('unit') || ''
+    const supplierFilter = c.req.query('supplierId') || ''
+    const statusFilter = c.req.query('status') || ''
     const groupFilter = c.req.query('groupId') || ''
     const includeChildren = c.req.query('includeChildren') !== '0'
     const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
@@ -373,7 +376,9 @@ export const adminStock = new Hono()
         `SELECT id, name, sku, kind, unit, group_id AS groupId, package_qty AS packageQty,
                 package_price_kop AS packagePriceKop, price_mode AS priceMode,
                 min_qty AS minQty, multiplicity, shelf_life_days AS shelfLifeDays,
-                default_supplier_id AS defaultSupplierId, notes, active,
+                default_supplier_id AS defaultSupplierId,
+                (SELECT s.name FROM suppliers s WHERE s.id=stock_items.default_supplier_id) AS defaultSupplierName,
+                notes, active,
                 created_at AS createdAt, updated_at AS updatedAt
          FROM stock_items
          WHERE (? IS NULL OR active = ?)
@@ -382,6 +387,13 @@ export const adminStock = new Hono()
       .all(activeValue, activeValue) as Record<string, unknown>[]
     let candidates: Array<{ r: Record<string, unknown>; score: number }> = rows.map((r) => ({ r, score: 0 }))
     if (kind) candidates = candidates.filter(({ r }) => r.kind === kind)
+    if (unitFilter) candidates = candidates.filter(({ r }) => String(r.unit ?? '') === unitFilter)
+    if (supplierFilter === 'none') candidates = candidates.filter(({ r }) => r.defaultSupplierId == null)
+    else if (supplierFilter) {
+      const sid = Number(supplierFilter)
+      if (!Number.isInteger(sid) || sid <= 0) throw bad('Некорректный поставщик', 400)
+      candidates = candidates.filter(({ r }) => Number(r.defaultSupplierId) === sid)
+    }
     if (groupFilter === 'none') candidates = candidates.filter(({ r }) => r.groupId == null)
     else if (groupFilter) {
       const gid = Number(groupFilter)
@@ -393,12 +405,21 @@ export const adminStock = new Hono()
       const score = (it: Record<string, unknown>): number => {
         const name = normalizeStockSearch(it.name)
         const sku = normalizeStockSearch(it.sku)
-        if (name === q) return 100
-        if (name.startsWith(q)) return 80
+        const groupName = normalizeStockSearch(byId.get(Number(it.groupId))?.name ?? '')
+        const supplier = normalizeStockSearch(it.defaultSupplierName)
+        const extra = normalizeStockSearch([
+          it.notes, it.unit, it.kind === 'raw' ? 'сырье' : 'штука', groupName, supplier,
+        ].filter(Boolean).join(' '))
         const tokens = q.split(/\s+/).filter(Boolean)
-        if (tokens.length > 1 && tokens.every((t) => name.includes(t))) return 60
-        if (name.includes(q)) return 50
-        if (sku && sku.includes(q)) return 40
+        if (name === q) return 100
+        if (name.startsWith(q)) return 85
+        if (sku === q) return 90
+        if (sku.startsWith(q)) return 75
+        if (tokens.length > 1 && tokens.every((t) => name.includes(t) || sku.includes(t))) return 65
+        if (name.includes(q)) return 55
+        if (sku.includes(q)) return 50
+        if (tokens.length > 1 && tokens.every((t) => (name + ' ' + extra).includes(t))) return 45
+        if (extra.includes(q)) return 30
         return 0
       }
       candidates = candidates
@@ -430,7 +451,10 @@ export const adminStock = new Hono()
       else if (minQty > 0 && expected < minQty) level = 'low'
       return { ...withGroupFields(r, byId), expectedQty: expected, batchQtyLeft: left, level }
     })
-    return c.json({ items })
+    const filteredItems = statusFilter
+      ? items.filter((it) => it.level === statusFilter)
+      : items
+    return c.json({ items: filteredItems })
   })
 
   .get('/stock/items/:id', (c) => {
@@ -857,6 +881,8 @@ export const adminStock = new Hono()
 
   /* ───── Suppliers ───── */
   .get('/suppliers', (c) => {
+    const q = normalizeStockSearch(c.req.query('q') || '')
+    const activeFilter = c.req.query('active')
     const rows = db
       .prepare(
         `SELECT id, name, inn, contact, phone, email, bank_details AS bankDetails,
@@ -864,8 +890,20 @@ export const adminStock = new Hono()
                 created_at AS createdAt, updated_at AS updatedAt
          FROM suppliers ORDER BY name COLLATE NOCASE`,
       )
-      .all()
-    return c.json({ suppliers: rows })
+      .all() as Array<Record<string, unknown>>
+    let filtered = rows
+    if (activeFilter === '1' || activeFilter === 'true') filtered = filtered.filter((r) => Number(r.active) === 1)
+    if (activeFilter === '0' || activeFilter === 'false') filtered = filtered.filter((r) => Number(r.active) === 0)
+    if (q) {
+      const tokens = q.split(/\s+/).filter(Boolean)
+      filtered = filtered.filter((r) => {
+        const haystack = normalizeStockSearch([
+          r.name, r.inn, r.contact, r.phone, r.email, r.bankDetails, r.notes,
+        ].filter((v) => v != null && v !== '').join(' '))
+        return tokens.every((t) => haystack.includes(t))
+      })
+    }
+    return c.json({ suppliers: filtered })
   })
 
   .post('/suppliers', zValidator('json', supplierBody), (c) => {
