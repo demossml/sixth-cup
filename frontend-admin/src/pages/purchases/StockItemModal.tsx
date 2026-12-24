@@ -82,20 +82,20 @@ export default function StockItemModal({
   }
 
   return (
-    <div className="inv-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
-      <div className="inv-modal" role="dialog" aria-modal="true" aria-label="Новая позиция склада">
-        <div className="inv-modal__head">
+    <div className="inv-stock-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+      <div className="inv-stock-modal" role="dialog" aria-modal="true" aria-label="Новая позиция склада">
+        <div className="inv-stock-modal__head">
           <div>
-            <div className="inv-modal__title">Новая позиция склада</div>
-            <div className="inv-modal__hint">Будет создана в номенклатуре и выбрана в строке накладной</div>
+            <div className="inv-stock-modal__title">Новая позиция склада</div>
+            <div className="inv-stock-modal__hint">Будет создана в номенклатуре и выбрана в строке накладной</div>
           </div>
           <button type="button" className="inv-icon-btn" aria-label="Закрыть" onClick={onClose} disabled={busy}>×</button>
         </div>
-        <div className="inv-modal__body">
+        <div className="inv-stock-modal__body">
           <Field label="Название *">
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="Например: Ванильный сироп" />
           </Field>
-          <div className="inv-modal__grid">
+          <div className="inv-stock-modal__grid">
             <Field label="Тип">
               <Select value={kind} onChange={(e) => setKind(e.target.value as 'raw' | 'unit')}>
                 <option value="raw">Сырьё</option>
@@ -124,7 +124,7 @@ export default function StockItemModal({
             <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />
           </Field>
           {error && (
-            <div className="inv-modal__error" role="alert">
+            <div className="inv-stock-modal__error" role="alert">
               {error}
               {existing && (
                 <button type="button" className="inv-link-btn" onClick={() => onExisting?.(existing)}>
@@ -134,7 +134,7 @@ export default function StockItemModal({
             </div>
           )}
         </div>
-        <div className="inv-modal__foot">
+        <div className="inv-stock-modal__foot">
           <Button variant="ghost" onClick={onClose} disabled={busy}>Отмена</Button>
           <Button loading={busy} disabled={!name.trim()} onClick={() => void submit()}>Создать и выбрать</Button>
         </div>
