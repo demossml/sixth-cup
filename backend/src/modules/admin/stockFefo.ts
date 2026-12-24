@@ -15,6 +15,7 @@ import type Database from 'better-sqlite3'
  * Кэш на соединение, чтобы не читать PRAGMA на каждое движение.
  */
 const costColumns = new WeakMap<object, boolean>()
+const batchMetaColumns = new WeakMap<object, boolean>()
 
 export function hasMovementCostColumns(db: Database.Database): boolean {
   const key = db as unknown as object
@@ -29,6 +30,21 @@ export function hasMovementCostColumns(db: Database.Database): boolean {
     ok = false
   }
   costColumns.set(key, ok)
+  return ok
+}
+
+function hasBatchMetaColumns(db: Database.Database): boolean {
+  const key = db as unknown as object
+  const cached = batchMetaColumns.get(key)
+  if (cached != null) return cached
+  let ok = false
+  try {
+    const cols = new Set((db.prepare('PRAGMA table_info(stock_batches)').all() as { name: string }[]).map((c) => c.name))
+    ok = cols.has('lot_code') && cols.has('expires_at') && cols.has('supplier_id')
+  } catch {
+    ok = false
+  }
+  batchMetaColumns.set(key, ok)
   return ok
 }
 
@@ -47,15 +63,46 @@ export type ConsumeFefoInput = {
   refDocId?: string | null
 }
 
+export type FefoAllocation = {
+  batchId: number
+  qty: number
+  unitCostKop: number | null
+  lotCode: string | null
+  expiresAt: number | null
+  supplierId: number | null
+}
+
+export type ConsumeFefoResult = { shortage: number; allocations: FefoAllocation[] }
+
 /** Возвращает величину нехватки (0 — партий хватило). */
 export function consumeFefo(db: Database.Database, o: ConsumeFefoInput): number {
+  return consumeFefoDetailed(db, o).shortage
+}
+
+/** То же списание, но с перечнем реально затронутых партий (для перемещений). */
+export function consumeFefoDetailed(db: Database.Database, o: ConsumeFefoInput): ConsumeFefoResult {
+  const meta = hasBatchMetaColumns(db)
+  const metaSelect = meta
+    ? `, lot_code AS lotCode, expires_at AS expiresAt, supplier_id AS supplierId`
+    : `, NULL AS lotCode, NULL AS expiresAt, NULL AS supplierId`
+  const expiryOrder = meta
+    ? `CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at ASC, id ASC`
+    : `id ASC`
   const batches = db
     .prepare(
-      `SELECT id, qty_left AS qtyLeft, unit_cost_kop AS unitCostKop FROM stock_batches
+      `SELECT id, qty_left AS qtyLeft, unit_cost_kop AS unitCostKop${metaSelect}
+       FROM stock_batches
        WHERE stock_item_id=? AND qty_left>0 AND (? IS NULL OR store_uuid=? OR store_uuid IS NULL)
-       ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at ASC, id ASC`,
+       ORDER BY ${expiryOrder}`,
     )
-    .all(o.stockItemId, o.storeUuid, o.storeUuid) as { id: number; qtyLeft: number; unitCostKop: number | null }[]
+    .all(o.stockItemId, o.storeUuid, o.storeUuid) as Array<{
+      id: number
+      qtyLeft: number
+      unitCostKop: number | null
+      lotCode: string | null
+      expiresAt: number | null
+      supplierId: number | null
+    }>
 
   const take = db.prepare(`UPDATE stock_batches SET qty_left = qty_left - ? WHERE id=?`)
   // P08: цена и стоимость пишутся, только если колонки есть (миграция 081).
@@ -85,12 +132,21 @@ export function consumeFefo(db: Database.Database, o: ConsumeFefoInput): number 
   }
 
   let left = o.need
+  const allocations: FefoAllocation[] = []
   for (const b of batches) {
     if (left <= 1e-9) break
     const part = Math.min(b.qtyLeft, left)
     if (!(part > 0)) continue
     take.run(part, b.id)
     insert(b.id, -part, o.note, b.unitCostKop)
+    allocations.push({
+      batchId: b.id,
+      qty: part,
+      unitCostKop: b.unitCostKop,
+      lotCode: b.lotCode,
+      expiresAt: b.expiresAt,
+      supplierId: b.supplierId,
+    })
     left -= part
   }
   if (left > 1e-9) {
@@ -113,5 +169,5 @@ export function consumeFefo(db: Database.Database, o: ConsumeFefoInput): number 
       )
     } catch { /* stock_exceptions table is optional in old/minimal DBs */ }
   }
-  return Math.max(0, left)
+  return { shortage: Math.max(0, left), allocations }
 }

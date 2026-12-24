@@ -434,10 +434,12 @@ export const adminStock = new Hono()
     const leftMap = new Map<number, number>()
     if (itemIds.length) {
       const placeholders = itemIds.map(() => '?').join(',')
-      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty),0) AS q FROM stock_movements WHERE stock_item_id IN (${placeholders}) GROUP BY stock_item_id`).all(...itemIds) as Array<{ id: number; q: number }>) {
+      const storeSql = storeUuid ? ' AND store_uuid=?' : ''
+      const storeParams = storeUuid ? [storeUuid] : []
+      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty),0) AS q FROM stock_movements WHERE stock_item_id IN (${placeholders})${storeSql} GROUP BY stock_item_id`).all(...itemIds, ...storeParams) as Array<{ id: number; q: number }>) {
         expectedMap.set(Number(row.id), Number(row.q) || 0)
       }
-      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id IN (${placeholders}) GROUP BY stock_item_id`).all(...itemIds) as Array<{ id: number; q: number }>) {
+      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id IN (${placeholders})${storeSql} GROUP BY stock_item_id`).all(...itemIds, ...storeParams) as Array<{ id: number; q: number }>) {
         leftMap.set(Number(row.id), Number(row.q) || 0)
       }
     }
@@ -700,7 +702,9 @@ export const adminStock = new Hono()
             | undefined
           if (!item) throw bad(`Позиция ${itemId} не найдена`, 404)
           if (!item.active) throw bad(`Позиция «${item.name}» выключена`, 400)
-          const have = expectedQty(itemId, storeUuid)
+          const have = Number((db
+            .prepare(`SELECT COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id=? AND (? IS NULL OR store_uuid=? OR store_uuid IS NULL)`)
+            .get(itemId, storeUuid, storeUuid) as { q: number }).q) || 0
           if (qty > have + 1e-9) {
             throw bad(`Недостаточно остатка: «${item.name}» есть ${have} ${item.unit}, списываете ${qty}`, 400)
           }

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { featureFlagEnabled } from '../../lib/featureFlags'
-import { consumeFefo, hasMovementCostColumns } from './stockFefo'
+import { consumeFefo, consumeFefoDetailed, hasMovementCostColumns } from './stockFefo'
 import { extractDocumentText } from '../ai/documents'
 import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
@@ -210,14 +210,18 @@ export const adminStage2Routes = new Hono()
     const t = now()
     db.transaction(() => {
       for (const l of lines) {
-        const src = db.prepare(`SELECT COALESCE(SUM(qty_left),0) AS q, COALESCE(SUM(qty_left*unit_cost_kop),0) AS v FROM stock_batches WHERE stock_item_id=? AND (store_uuid=? OR store_uuid IS NULL)`).get(l.stockItemId, tr.from_store_uuid) as { q: number; v: number }
+        const src = db.prepare(`SELECT COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id=? AND (store_uuid=? OR store_uuid IS NULL)`).get(l.stockItemId, tr.from_store_uuid) as { q: number }
         if (src.q + 1e-9 < l.qty) throw bad(`Недостаточно остатка для перемещения позиции ${l.stockItemId}`, 400)
-        const unit = src.q > 0 ? Math.round(src.v / src.q) : 0
-        consumeFefo(db, { stockItemId: l.stockItemId, need: l.qty, storeUuid: tr.from_store_uuid, kind: 'transfer_out', docType: 'stock_transfer', docId: id, note: 'Перемещение со склада', noBatchNote: 'Перемещение со склада (без партии)', now: t })
-        const b = db.prepare(`INSERT INTO stock_batches(stock_item_id,store_uuid,lot_code,qty_in,qty_left,unit_cost_kop,source_type,source_id,created_at) VALUES(?,?,NULL,?,?,?,'stock_transfer',?,?)`).run(l.stockItemId, tr.to_store_uuid, l.qty, l.qty, unit, id, t)
-        const bid = Number(b.lastInsertRowid)
-        if (movementCost) db.prepare(`INSERT INTO stock_movements(stock_item_id,batch_id,store_uuid,qty,kind,doc_type,doc_id,note,created_at,unit_cost_kop,cogs_kop) VALUES(?,?,?,?,'transfer_in','stock_transfer',?,?,?,?,?)`).run(l.stockItemId, bid, tr.to_store_uuid, l.qty, id, 'Перемещение на склад', t, unit, Math.round(unit * l.qty))
-        else db.prepare(`INSERT INTO stock_movements(stock_item_id,batch_id,store_uuid,qty,kind,doc_type,doc_id,note,created_at) VALUES(?,?,?,?,'transfer_in','stock_transfer',?,?,?)`).run(l.stockItemId, bid, tr.to_store_uuid, l.qty, id, 'Перемещение на склад', t)
+        const consumed = consumeFefoDetailed(db, { stockItemId: l.stockItemId, need: l.qty, storeUuid: tr.from_store_uuid, kind: 'transfer_out', docType: 'stock_transfer', docId: id, note: 'Перемещение со склада', noBatchNote: 'Перемещение со склада (без партии)', now: t })
+        if (consumed.shortage > 1e-9) throw bad(`Недостаточно остатка для перемещения позиции ${l.stockItemId}`, 400)
+        for (const a of consumed.allocations) {
+          const unit = a.unitCostKop != null && Number.isFinite(Number(a.unitCostKop)) ? Math.round(Number(a.unitCostKop)) : 0
+          const b = db.prepare(`INSERT INTO stock_batches(stock_item_id,store_uuid,lot_code,qty_in,qty_left,unit_cost_kop,expires_at,supplier_id,source_type,source_id,created_at) VALUES(?,?,?,?,?,?,?,?,'stock_transfer',?,?)`)
+            .run(l.stockItemId, tr.to_store_uuid, a.lotCode, a.qty, a.qty, unit, a.expiresAt, a.supplierId, id, t)
+          const bid = Number(b.lastInsertRowid)
+          if (movementCost) db.prepare(`INSERT INTO stock_movements(stock_item_id,batch_id,store_uuid,qty,kind,doc_type,doc_id,note,created_at,unit_cost_kop,cogs_kop) VALUES(?,?,?,?,'transfer_in','stock_transfer',?,?,?,?,?)`).run(l.stockItemId, bid, tr.to_store_uuid, a.qty, id, 'Перемещение на склад', t, unit, Math.round(unit * a.qty))
+          else db.prepare(`INSERT INTO stock_movements(stock_item_id,batch_id,store_uuid,qty,kind,doc_type,doc_id,note,created_at) VALUES(?,?,?,?,'transfer_in','stock_transfer',?,?,?)`).run(l.stockItemId, bid, tr.to_store_uuid, a.qty, id, 'Перемещение на склад', t)
+        }
       }
       db.prepare(`UPDATE stock_transfers SET status='posted', posted_at=? WHERE id=?`).run(t, id)
     })()
@@ -251,8 +255,15 @@ export const adminStage2Routes = new Hono()
     const lines = db.prepare(`SELECT stock_item_id AS stockItemId, qty FROM stock_writeoff_lines WHERE writeoff_id=?`).all(id) as { stockItemId: number; qty: number }[]
     const t = now()
     db.transaction(() => {
-      for (const l of lines) {
-        consumeFefo(db, { stockItemId: l.stockItemId, need: l.qty, storeUuid: d.store_uuid, kind: 'write_off', docType: 'stock_writeoff', docId: id, note: `Списание: ${d.reason}`, noBatchNote: `Списание: ${d.reason} (без партии)`, now: t })
+      const byItem = new Map<number, number>()
+      for (const l of lines) byItem.set(l.stockItemId, (byItem.get(l.stockItemId) ?? 0) + l.qty)
+      const availableStmt = db.prepare(`SELECT COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id=? AND (? IS NULL OR store_uuid=? OR store_uuid IS NULL)`)
+      for (const [itemId, qty] of byItem) {
+        const have = Number((availableStmt.get(itemId, d.store_uuid, d.store_uuid) as { q: number }).q) || 0
+        if (qty > have + 1e-9) throw bad(`Недостаточно остатка для списания позиции ${itemId}: есть ${have}, нужно ${qty}`, 400)
+      }
+      for (const [itemId, qty] of byItem) {
+        consumeFefo(db, { stockItemId: itemId, need: qty, storeUuid: d.store_uuid, kind: 'write_off', docType: 'stock_writeoff', docId: id, note: `Списание: ${d.reason}`, noBatchNote: `Списание: ${d.reason} (без партии)`, now: t })
       }
       db.prepare(`UPDATE stock_writeoffs SET status='posted', posted_at=? WHERE id=?`).run(t, id)
     })()

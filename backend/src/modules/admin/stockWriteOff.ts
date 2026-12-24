@@ -10,7 +10,7 @@
 import type Database from 'better-sqlite3'
 import { milkCategoryIds } from './techcardCoverage'
 import { milkNettingMode, planMilkNetting } from './milkNetting'
-import { consumeFefo } from './stockFefo'
+import { consumeFefo, hasMovementCostColumns } from './stockFefo'
 
 export type WriteOffResult = {
   /** Движения по этому чеку уже есть — повторная обработка ничего не пишет. */
@@ -256,12 +256,25 @@ export function restoreByPayback(
     }
 
     const now = Date.now()
-    const batchState = db.prepare(`SELECT qty_in AS qtyIn, qty_left AS qtyLeft FROM stock_batches WHERE id=?`)
+    const withCost = hasMovementCostColumns(db)
+    const batchState = db.prepare(`SELECT qty_in AS qtyIn, qty_left AS qtyLeft, unit_cost_kop AS unitCostKop FROM stock_batches WHERE id=?`)
     const addToBatch = db.prepare(`UPDATE stock_batches SET qty_left = qty_left + ? WHERE id=?`)
-    const insMovement = db.prepare(
+    const insPlain = db.prepare(
       `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, ref_doc_id, note, created_at)
        VALUES(?,?,?,?,'sale_back','evotor_payback',?,?,?,?)`,
     )
+    const insWith = db.prepare(
+      `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, ref_doc_id, note, created_at, unit_cost_kop, cogs_kop)
+       VALUES(?,?,?,?,'sale_back','evotor_payback',?,?,?,?,?,?)`,
+    )
+    const insertBack = (itemId: number, batchId: number | null, storeUuidValue: string, qty: number, docId: string, refId: string, note: string, unitCostKop: number | null) => {
+      if (!withCost) {
+        insPlain.run(itemId, batchId, storeUuidValue, qty, docId, refId, note, now)
+        return
+      }
+      const unit = unitCostKop != null && Number.isFinite(Number(unitCostKop)) ? Math.round(Number(unitCostKop)) : null
+      insWith.run(itemId, batchId, storeUuidValue, qty, docId, refId, note, now, unit, unit == null ? null : Math.round(unit * qty))
+    }
 
     for (const [itemId, want] of target) {
       const sold = soldByItem.get(itemId) ?? 0
@@ -275,19 +288,21 @@ export function restoreByPayback(
         if (!(take > 0)) continue
         // D-09: партия не наполняется выше qty_in. Возвращаем ровно столько, сколько влезает,
         // остаток переносим на следующую строку — иначе движение и qty_left разойдутся.
+        let unitCostKop: number | null = null
         if (row.batch_id != null) {
-          const b = batchState.get(row.batch_id) as { qtyIn: number; qtyLeft: number } | undefined
+          const b = batchState.get(row.batch_id) as { qtyIn: number; qtyLeft: number; unitCostKop: number | null } | undefined
           const room = b ? Math.max(0, Number(b.qtyIn) - Number(b.qtyLeft)) : 0
           take = Math.min(take, room)
           if (!(take > 1e-9)) continue
           addToBatch.run(take, row.batch_id)
+          unitCostKop = b?.unitCostKop ?? null
         }
-        insMovement.run(itemId, row.batch_id, storeUuid, take, paybackId, baseId, 'Возврат чека (сырьё)', now)
+        insertBack(itemId, row.batch_id, storeUuid, take, paybackId, baseId, 'Возврат чека (сырьё)', unitCostKop)
         left -= take
       }
       if (left > 1e-9) {
         // Возвращать некуда (партии заполнены) — пишем движение без партии, чтобы учёт остался честным.
-        insMovement.run(itemId, null, storeUuid, left, paybackId, baseId, 'Возврат чека без партии', now)
+        insertBack(itemId, null, storeUuid, left, paybackId, baseId, 'Возврат чека без партии', null)
       }
       res.restoredItems++
     }
