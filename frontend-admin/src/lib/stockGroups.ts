@@ -6,15 +6,17 @@ export type StockGroup = {
   parentId: number | null
   parentUuid: string | null
   parentName?: string | null
+  uuidsByStore?: Array<{ storeUuid: string; uuid: string }>
 }
 
 export type StockGroupOption = { id: number; label: string; path: string }
 
 /** Flatten the Evotor parent tree into indented select options. */
 export function stockGroupOptions(groups: StockGroup[]): StockGroupOption[] {
+  const ids = new Set(groups.map((g) => g.id))
   const byParent = new Map<number | null, StockGroup[]>()
   for (const g of groups) {
-    const key = g.parentId != null && groups.some((p) => p.id === g.parentId) ? g.parentId : null
+    const key = g.parentId != null && ids.has(g.parentId) ? g.parentId : null
     const list = byParent.get(key) ?? []
     list.push(g)
     byParent.set(key, list)
@@ -40,15 +42,18 @@ export function stockGroupOptions(groups: StockGroup[]): StockGroupOption[] {
 }
 
 export function stockGroupDescendantIds(groups: StockGroup[], rootId: number): Set<number> {
+  const children = new Map<number, number[]>()
+  for (const g of groups) {
+    if (g.parentId == null) continue
+    const list = children.get(g.parentId) ?? []
+    list.push(g.id)
+    children.set(g.parentId, list)
+  }
   const out = new Set<number>([rootId])
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const g of groups) {
-      if (g.parentId != null && out.has(g.parentId) && !out.has(g.id)) {
-        out.add(g.id)
-        changed = true
-      }
+  const queue = [rootId]
+  for (let i = 0; i < queue.length; i++) {
+    for (const id of children.get(queue[i]) ?? []) {
+      if (!out.has(id)) { out.add(id); queue.push(id) }
     }
   }
   return out

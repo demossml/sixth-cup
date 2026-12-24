@@ -55,9 +55,9 @@ function urgencyBadge(u: string) {
 export default function Stock() {
   const toast = useToast()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<'balances' | 'expiry' | 'items' | 'norms' | 'recipes' | 'writeoffs' | 'risk'>('balances')
+  const [tab, setTab] = useState<'balances' | 'expiry' | 'items' | 'groups' | 'norms' | 'recipes' | 'writeoffs' | 'risk'>('balances')
   // P07: read-only карточка позиции (остатки/партии · движения · где используется).
-  const [cardItem, setCardItem] = useState<{ id: number; name: string } | null>(null)
+  const [cardItem, setCardItem] = useState<{ id: number; name: string; groupName?: string | null } | null>(null)
   const [itemQuery, setItemQuery] = useState('')
   const [itemQueryInput, setItemQueryInput] = useState('')
   const [itemGroupId, setItemGroupId] = useState('')
@@ -70,6 +70,10 @@ export default function Stock() {
   const [selectedItemIds, setSelectedItemIds] = useState<number[]>([])
   const [bulkGroupId, setBulkGroupId] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [groupBusyId, setGroupBusyId] = useState<number | null>(null)
+  const [moveGroup, setMoveGroup] = useState<StockGroup | null>(null)
+  const [moveTargetId, setMoveTargetId] = useState('')
+  const [groupNote, setGroupNote] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<'raw' | 'unit'>('raw')
@@ -149,11 +153,12 @@ export default function Stock() {
     { key: 'balances' as const, label: 'Остатки', count: balances.data?.summary.total },
     { key: 'expiry' as const, label: 'Сроки', count: (expSum?.expired ?? 0) + (expSum?.urgent ?? 0) || null },
     { key: 'items' as const, label: 'Номенклатура', count: items.data?.items.length },
+    { key: 'groups' as const, label: 'Группы', count: groups.data?.groups.length },
     { key: 'norms' as const, label: 'Нормы', count: norms.data?.norms.length },
     { key: 'recipes' as const, label: 'Рецептуры' },
     { key: 'writeoffs' as const, label: 'Списания' },
     { key: 'risk' as const, label: 'Без нормы', count: risk.data?.products.length },
-  ], [balances.data, expSum, items.data, norms.data, risk.data])
+  ], [balances.data, expSum, items.data, norms.data, risk.data, groups.data])
 
   const saveItem = async () => {
     if (!itemForm || !itemForm.name.trim()) return
@@ -224,6 +229,29 @@ export default function Stock() {
     } finally { setBusy(false) }
   }
 
+  const removeGroup = async (g: StockGroup) => {
+    setGroupBusyId(g.id); setGroupNote(null)
+    try {
+      await api(`/stock/groups/${g.id}`, { method: 'DELETE' })
+      toast.push('Группа удалена')
+      setMoveGroup(null); groups.reload(); allItems.reload(); items.reload()
+    } catch (e) {
+      setGroupNote(e instanceof Error ? e.message : 'Не удалось удалить группу')
+    } finally { setGroupBusyId(null) }
+  }
+
+  const moveGroupItems = async () => {
+    if (!moveGroup) return
+    setGroupBusyId(moveGroup.id); setGroupNote(null)
+    try {
+      await api(`/stock/groups/${moveGroup.id}/move`, { method: 'POST', body: { toGroupId: moveTargetId ? Number(moveTargetId) : null } })
+      toast.push('Товары переназначены')
+      setMoveGroup(null); setMoveTargetId(''); groups.reload(); allItems.reload(); items.reload()
+    } catch (e) {
+      setGroupNote(e instanceof Error ? e.message : 'Не удалось переназначить товары')
+    } finally { setGroupBusyId(null) }
+  }
+
   return (
     <section className="view is-active" data-view="stock">
       <div className="page-head">
@@ -248,7 +276,7 @@ export default function Stock() {
           >
             CSV
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>Позиция</button>
+          <button type="button" className="btn btn-primary" onClick={() => { setNewGroupId(itemGroupId && itemGroupId !== 'none' ? itemGroupId : ''); setShowForm((v) => !v) }}>Позиция</button>
         </div>
       </div>
 
@@ -457,8 +485,8 @@ export default function Stock() {
                 <Button size="sm" loading={bulkBusy} onClick={async () => {
                   setBulkBusy(true)
                   try {
-                    await api('/stock/items/bulk-group', { method: 'POST', body: { ids: selectedItemIds, groupId: bulkGroupId ? Number(bulkGroupId) : null } })
-                    toast.push('Группа назначена')
+                    const res = await api<{ updated: number; missingIds?: number[] }>('/stock/items/bulk-group', { method: 'POST', body: { ids: selectedItemIds, groupId: bulkGroupId ? Number(bulkGroupId) : null } })
+                    toast.push(res.missingIds?.length ? `Обновлено ${res.updated}, не найдено ${res.missingIds.length}` : `Группа назначена: ${res.updated}`)
                     setSelectedItemIds([]); setBulkGroupId(''); reloadAll()
                   } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBulkBusy(false) }
                 }}>Назначить группу</Button>
@@ -491,7 +519,7 @@ export default function Stock() {
                       size="sm"
                       variant="ghost"
                       aria-label={`Открыть карточку позиции ${it.name}`}
-                      onClick={() => setCardItem({ id: Number(it.id), name: it.name })}
+                      onClick={() => setCardItem({ id: Number(it.id), name: it.name, groupName: it.groupName ?? null })}
                     >
                       Карточка
                     </Button>
@@ -510,6 +538,49 @@ export default function Stock() {
                 </li>
               ))}
             </ul>
+          )}
+        </Card>
+      )}
+
+      {tab === 'groups' && (
+        <Card pad={false}>
+          <div className="border-b border-line p-4 text-[13px] text-ink-secondary">
+            Группы создаются в админке и синхронизируются в Эвотор. Удалить группу можно только после переноса всех товаров, складских позиций и дочерних групп.
+          </div>
+          {groups.loading && !groups.data && <div className="p-4"><Skeleton className="h-24" /></div>}
+          {groups.error && <div className="p-4"><ErrorBox message={groups.error} onRetry={groups.reload} /></div>}
+          {groups.data && !groups.data.groups.length && <EmptyState title="Групп пока нет" text="Создайте группу в админке - она появится здесь после синхронизации." />}
+          {!!groups.data?.groups.length && (
+            <ul className="divide-y divide-line">
+              {groups.data.groups.map((g) => (
+                <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{g.name}</div>
+                    <div className="text-[12px] text-ink-secondary">
+                      {g.parentName ? `Родитель: ${g.parentName} · ` : ''}UUID точек: {g.uuidsByStore?.length ?? 0}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => { setMoveGroup(g); setMoveTargetId(''); setGroupNote(null) }}>Переназначить</Button>
+                    <Button size="sm" variant="ghost" loading={groupBusyId === g.id} onClick={() => void removeGroup(g)}>Удалить</Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {groupNote && <div className="border-t border-line p-4"><Banner tone="warn">{groupNote}</Banner></div>}
+          {moveGroup && (
+            <div className="border-t border-line p-4">
+              <div className="mb-2 text-[13px] font-medium">Перенести товары из «{moveGroup.name}» в группу:</div>
+              <div className="flex flex-wrap items-end gap-2">
+                <Select value={moveTargetId} onChange={(e) => setMoveTargetId(e.target.value)} aria-label="Целевая группа">
+                  <option value="">Без группы</option>
+                  {groupOptions.filter((g) => g.id !== moveGroup.id).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+                <Button loading={groupBusyId === moveGroup.id} onClick={() => void moveGroupItems()}>Перенести</Button>
+                <Button variant="ghost" onClick={() => { setMoveGroup(null); setMoveTargetId(''); setGroupNote(null) }}>Отмена</Button>
+              </div>
+            </div>
           )}
         </Card>
       )}

@@ -60,17 +60,27 @@ export default function ProductPicker({
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
-  const q = query.trim().toLowerCase()
+  const norm = (v: string) => v.trim().toLowerCase().replace(/ё/g, 'е')
+  const q = norm(query)
   const groupScope = groupFilter && groupFilter !== 'none' ? stockGroupDescendantIds(groups, Number(groupFilter)) : null
   const scoped = groupFilter === 'none'
     ? options.filter((o) => o.groupId == null)
     : groupScope ? options.filter((o) => o.groupId != null && groupScope.has(o.groupId)) : options
-  const filtered = q && q !== selected?.label.toLowerCase()
-    ? scoped.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 80)
+  const scoreOption = (o: PickerOption) => {
+    const label = norm(o.label)
+    if (label === q) return 100
+    if (label.startsWith(q)) return 80
+    if (label.includes(q)) return 50
+    return 0
+  }
+  const filtered = q && q !== norm(selected?.label ?? '')
+    ? scoped.map((o) => ({ o, score: scoreOption(o) })).filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || a.o.label.localeCompare(b.o.label, 'ru'))
+      .slice(0, 80).map((x) => x.o)
     : scoped.slice(0, 80)
   const exactQuery = scoped.some((o) => {
-    const base = o.label.replace(/\s*\([^)]*\)$/, '').toLowerCase()
-    return base === q || o.label.toLowerCase() === q
+    const base = norm(o.label.replace(/\s*\([^)]*\)$/, ''))
+    return base === q || norm(o.label) === q
   })
   const choose = (o: PickerOption) => {
     onChange(String(o.id))

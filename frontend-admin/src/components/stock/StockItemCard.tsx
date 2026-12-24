@@ -34,7 +34,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'usage', label: 'Где используется' },
 ]
 
-export function StockItemCard({ item, onClose }: { item: { id: number; name: string } | null; onClose: () => void }) {
+export function StockItemCard({ item, onClose }: { item: { id: number; name: string; groupName?: string | null } | null; onClose: () => void }) {
   const [tab, setTab] = useState<TabKey>('balances')
   const id = item?.id ?? null
   // `/stock/snapshot` уже используется вкладкой «Остатки» — переиспользуем тот же ответ.
@@ -49,6 +49,7 @@ export function StockItemCard({ item, onClose }: { item: { id: number; name: str
   return (
     <Drawer open={!!item} onClose={onClose} title={item ? `Позиция: ${item.name}` : 'Позиция'} wide>
       <div className="space-y-3">
+        {item?.groupName && <div className="text-[13px] text-ink-secondary">Группа: <span className="font-medium text-ink">{item.groupName}</span></div>}
         <Tabs items={TABS.map((t) => ({ key: t.key, label: t.label }))} value={tab} onChange={(k) => setTab(k as TabKey)} />
 
         {tab === 'balances' && (

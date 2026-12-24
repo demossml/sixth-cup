@@ -75,10 +75,10 @@ export default function StockItemModal({
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         try {
-          const list = await api<{ items: Array<{ id: number; name: string; unit: string }> }>('/stock/items')
+          const list = await api<{ items: Array<{ id: number; name: string; unit: string; groupId?: number | null; groupName?: string | null }> }>('/stock/items')
           const found = list.items.find((x) => x.name.trim().toLocaleLowerCase('ru-RU') === n.toLocaleLowerCase('ru-RU'))
           if (found) {
-            setExisting({ id: found.id, label: `${found.name} (${found.unit})`, unit: found.unit, groupId: null })
+            setExisting({ id: found.id, label: `${found.name} (${found.unit})`, unit: found.unit, groupId: found.groupId ?? null, groupName: found.groupName ?? null })
             setError('Позиция с таким названием уже есть')
             return
           }

@@ -1884,6 +1884,14 @@ export const adminRoutes = new Hono()
       if (e && typeof e === 'object' && 'status' in e) throw e
       /* schema not ready */
     }
+    const productRow = db.prepare('SELECT id, name, is_group FROM products WHERE id=?').get(id) as { id: number; name: string; is_group?: number } | undefined
+    if (Number(productRow?.is_group ?? 0) === 1) {
+      const childProducts = db.prepare('SELECT id, name FROM products WHERE parent_product_id=?').all(id) as Array<{ id: number; name: string }>
+      const stockItems = db.prepare('SELECT id, name FROM stock_items WHERE group_id=?').all(id) as Array<{ id: number; name: string }>
+      if (childProducts.length || stockItems.length) {
+        throw bad(`Группа «${productRow?.name ?? id}» не пуста: сначала переназначьте товары и складские позиции`, 409)
+      }
+    }
     db.prepare("UPDATE products SET available=0, updated_at=?, catalog_source='SIXTH_CUP' WHERE id=?").run(Date.now(), id)
     enqueueProductSync([id])
     return c.json({ ok: true, disabled: true })

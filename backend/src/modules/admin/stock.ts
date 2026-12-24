@@ -13,6 +13,7 @@ import { log } from '../../lib/logBuffer'
 import { featureFlagEnabled } from '../../lib/featureFlags'
 import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
+import { enqueueProductSync } from './enqueue'
 
 const now = () => Date.now()
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -146,30 +147,37 @@ function normalizeStockSearch(value: unknown): string {
   return String(value ?? '').trim().normalize('NFC').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
 }
 
-type EvotorGroup = { id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null; parentName: string | null }
+type EvotorGroup = {
+  id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null; parentName: string | null
+  uuidsByStore: Array<{ storeUuid: string; uuid: string }>
+}
 
 function evotorGroups(storeUuid?: string | null): EvotorGroup[] {
   const rows = db.prepare(
     `SELECT g.id AS id, g.name AS name, g.parent_product_id AS parentId, pg.name AS parentName
      FROM products g LEFT JOIN products pg ON pg.id=g.parent_product_id
-     WHERE g.is_group=1 ORDER BY g.name COLLATE NOCASE, g.id`,
+     WHERE g.is_group=1 AND COALESCE(g.available,1)=1 ORDER BY g.name COLLATE NOCASE, g.id`,
   ).all() as Array<{ id: number; name: string; parentId: number | null; parentName: string | null }>
   const links = db.prepare(
     `SELECT product_id AS productId, store_uuid AS storeUuid, evotor_uuid AS evotorUuid
-     FROM product_store_links WHERE evotor_uuid IS NOT NULL`,
+     FROM product_store_links WHERE evotor_uuid IS NOT NULL ORDER BY store_uuid, product_id`,
   ).all() as Array<{ productId: number; storeUuid: string; evotorUuid: string }>
+  const byProduct = new Map<number, Array<{ storeUuid: string; uuid: string }>>()
+  for (const l of links) {
+    const list = byProduct.get(Number(l.productId)) ?? []
+    list.push({ storeUuid: String(l.storeUuid), uuid: String(l.evotorUuid) })
+    byProduct.set(Number(l.productId), list)
+  }
   const pick = (id: number | null): string | null => {
-    if (id == null) return null
-    const match = storeUuid
-      ? links.find((l) => l.productId === id && l.storeUuid === storeUuid)
-      : links.find((l) => l.productId === id)
-    return match?.evotorUuid ?? null
+    if (id == null || !storeUuid) return null
+    return (byProduct.get(id) ?? []).find((l) => l.storeUuid === storeUuid)?.uuid ?? null
   }
   return rows.map((g) => ({
     id: Number(g.id), uuid: pick(Number(g.id)), name: String(g.name),
     parentId: g.parentId == null ? null : Number(g.parentId),
     parentUuid: pick(g.parentId == null ? null : Number(g.parentId)),
     parentName: g.parentName ?? null,
+    uuidsByStore: byProduct.get(Number(g.id)) ?? [],
   }))
 }
 
@@ -193,9 +201,35 @@ function withGroupFields(row: Record<string, unknown>, byId: Map<number, EvotorG
 
 function validateStockGroupId(groupId: number | null | undefined): number | null {
   if (groupId == null) return null
-  const row = db.prepare('SELECT id FROM products WHERE id=? AND is_group=1').get(groupId)
+  const row = db.prepare('SELECT id FROM products WHERE id=? AND is_group=1 AND COALESCE(available,1)=1').get(groupId)
   if (!row) throw bad('Группа Эвотор не найдена', 400)
   return groupId
+}
+
+function resolveStockGroupInput(input: {
+  groupId?: number | null
+  groupUuid?: string | null
+  storeUuid?: string | null
+}): number | null | undefined {
+  if (input.groupId !== undefined) {
+    const id = validateStockGroupId(input.groupId)
+    if (input.groupUuid != null) {
+      if (id == null || !input.storeUuid) throw bad('group_mismatch', 409)
+      const link = db.prepare(`SELECT 1 FROM product_store_links WHERE product_id=? AND store_uuid=? AND evotor_uuid=?`)
+        .get(id, input.storeUuid, input.groupUuid)
+      if (!link) throw bad('group_mismatch', 409)
+    }
+    return id
+  }
+  if (input.groupUuid !== undefined) {
+    if (input.groupUuid == null) return null
+    if (!input.storeUuid) throw bad('store_uuid_required', 400)
+    const link = db.prepare(`SELECT product_id AS productId FROM product_store_links WHERE store_uuid=? AND evotor_uuid=?`)
+      .get(input.storeUuid, input.groupUuid) as { productId: number } | undefined
+    if (!link) throw bad('Группа Эвотор не найдена', 400)
+    return validateStockGroupId(Number(link.productId))
+  }
+  return undefined
 }
 
 function descendantGroupIds(rootId: number, groups: EvotorGroup[]): Set<number> {
@@ -210,11 +244,24 @@ function descendantGroupIds(rootId: number, groups: EvotorGroup[]): Set<number> 
   return out
 }
 
+function auditStock(c: { set: (k: string, v: unknown) => void }, payload: Record<string, unknown>) {
+  try { c.set('audit', payload) } catch { /* audit middleware may not run in tests */ }
+}
+
+function stockGroupRelationCounts(groupId: number) {
+  const products = db.prepare(`SELECT id, name FROM products WHERE parent_product_id=? AND COALESCE(is_group,0)=0 ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
+  const childGroups = db.prepare(`SELECT id, name FROM products WHERE parent_product_id=? AND COALESCE(is_group,0)=1 ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
+  const stockItems = db.prepare(`SELECT id, name FROM stock_items WHERE group_id=? ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
+  return { products, childGroups, stockItems }
+}
+
 const itemBody = z.object({
   name: z.string().min(1).max(200),
   sku: z.string().max(64).optional().nullable(),
   kind: z.enum(['raw', 'unit']).optional(),
   groupId: z.number().int().positive().nullable().optional(),
+  groupUuid: z.string().max(80).nullable().optional(),
+  storeUuid: z.string().max(80).nullable().optional(),
   unit: z.enum(['kg', 'l', 'pcs', 'g', 'ml']).optional(),
   minQty: z.number().min(0).optional(),
   multiplicity: z.number().positive().optional(),
@@ -242,6 +289,72 @@ export const adminStock = new Hono()
   .get('/stock/groups', (c) => {
     const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
     return c.json({ groups: evotorGroups(storeUuid) })
+  })
+
+  .delete('/stock/groups/:id', (c) => {
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) throw bad('Invalid group id', 400)
+    const group = db.prepare(`SELECT id, name FROM products WHERE id=? AND is_group=1 AND COALESCE(available,1)=1`).get(id) as { id: number; name: string } | undefined
+    if (!group) throw bad('Группа Эвотор не найдена', 404)
+    const rel = stockGroupRelationCounts(id)
+    if (rel.products.length || rel.childGroups.length || rel.stockItems.length) {
+      return c.json({
+        ok: false, error: 'stock_group_in_use',
+        message: 'Сначала переназначьте товары и складские позиции на другую группу',
+        group: { id, name: group.name },
+        productsCount: rel.products.length,
+        stockItemsCount: rel.stockItems.length,
+        childGroupsCount: rel.childGroups.length,
+        products: rel.products.slice(0, 20),
+        stockItems: rel.stockItems.slice(0, 20),
+        childGroups: rel.childGroups.slice(0, 20),
+      }, 409)
+    }
+    db.prepare(`UPDATE products SET available=0, updated_at=? WHERE id=?`).run(now(), id)
+    enqueueProductSync([id])
+    auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Удалена пустая группа «${group.name}»` })
+    return c.json({ ok: true, deleted: true, id })
+  })
+
+  .post('/stock/groups/:id/move', zValidator('json', z.object({
+    toGroupId: z.number().int().positive().nullable(),
+    productIds: z.array(z.number().int().positive()).max(500).optional(),
+    stockItemIds: z.array(z.number().int().positive()).max(500).optional(),
+  })), (c) => {
+    const id = Number(c.req.param('id'))
+    if (!Number.isInteger(id) || id <= 0) throw bad('Invalid group id', 400)
+    const p = c.req.valid('json')
+    const group = db.prepare(`SELECT id, name FROM products WHERE id=? AND is_group=1 AND COALESCE(available,1)=1`).get(id) as { id: number; name: string } | undefined
+    if (!group) throw bad('Группа Эвотор не найдена', 404)
+    const allGroups = evotorGroups(null)
+    if (p.toGroupId != null) {
+      validateStockGroupId(p.toGroupId)
+      if (p.toGroupId === id || descendantGroupIds(id, allGroups).has(p.toGroupId)) throw bad('Нельзя перенести группу в саму себя или потомка', 400)
+    }
+    const productIds = p.productIds?.length ? [...new Set(p.productIds)] : null
+    const stockItemIds = p.stockItemIds?.length ? [...new Set(p.stockItemIds)] : null
+    let movedProducts = 0
+    let movedStockItems = 0
+    const movedProductIds = productIds
+      ? [...productIds]
+      : (db.prepare(`SELECT id FROM products WHERE parent_product_id=?`).all(id) as Array<{ id: number }>).map((r) => Number(r.id))
+    db.transaction(() => {
+      if (productIds) {
+        const upd = db.prepare(`UPDATE products SET parent_product_id=?, updated_at=? WHERE parent_product_id=? AND id=?`)
+        for (const pid of productIds) movedProducts += upd.run(p.toGroupId, now(), id, pid).changes
+      } else {
+        movedProducts = Number(db.prepare(`UPDATE products SET parent_product_id=?, updated_at=? WHERE parent_product_id=?`).run(p.toGroupId, now(), id).changes)
+      }
+      if (stockItemIds) {
+        const upd = db.prepare(`UPDATE stock_items SET group_id=?, updated_at=? WHERE group_id=? AND id=?`)
+        for (const sid of stockItemIds) movedStockItems += upd.run(p.toGroupId, now(), id, sid).changes
+      } else {
+        movedStockItems = Number(db.prepare(`UPDATE stock_items SET group_id=?, updated_at=? WHERE group_id=?`).run(p.toGroupId, now(), id).changes)
+      }
+    })()
+    enqueueProductSync([...new Set([id, ...movedProductIds, ...(p.toGroupId ? [p.toGroupId] : [])])])
+    auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Перенос из группы «${group.name}»`, after: { toGroupId: p.toGroupId, movedProducts, movedStockItems } })
+    return c.json({ ok: true, movedProducts, movedStockItems, toGroupId: p.toGroupId })
   })
 
   .get('/stock/items', (c) => {
@@ -272,7 +385,7 @@ export const adminStock = new Hono()
     if (groupFilter === 'none') candidates = candidates.filter(({ r }) => r.groupId == null)
     else if (groupFilter) {
       const gid = Number(groupFilter)
-      if (!Number.isInteger(gid) || !byId.has(gid)) return c.json({ items: [] })
+      if (!Number.isInteger(gid) || !byId.has(gid)) throw bad('Группа Эвотор не найдена', 400)
       const allowed = includeChildren ? descendantGroupIds(gid, groups) : new Set<number>([gid])
       candidates = candidates.filter(({ r }) => r.groupId != null && allowed.has(Number(r.groupId)))
     }
@@ -295,10 +408,22 @@ export const adminStock = new Hono()
     } else {
       candidates = candidates.sort((a, b) => String(a.r.name).localeCompare(String(b.r.name), 'ru'))
     }
+    const itemIds = candidates.map(({ r }) => Number(r.id))
+    const expectedMap = new Map<number, number>()
+    const leftMap = new Map<number, number>()
+    if (itemIds.length) {
+      const placeholders = itemIds.map(() => '?').join(',')
+      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty),0) AS q FROM stock_movements WHERE stock_item_id IN (${placeholders}) GROUP BY stock_item_id`).all(...itemIds) as Array<{ id: number; q: number }>) {
+        expectedMap.set(Number(row.id), Number(row.q) || 0)
+      }
+      for (const row of db.prepare(`SELECT stock_item_id AS id, COALESCE(SUM(qty_left),0) AS q FROM stock_batches WHERE stock_item_id IN (${placeholders}) GROUP BY stock_item_id`).all(...itemIds) as Array<{ id: number; q: number }>) {
+        leftMap.set(Number(row.id), Number(row.q) || 0)
+      }
+    }
     const items = candidates.map(({ r }) => {
       const id = Number(r.id)
-      const expected = expectedQty(id)
-      const left = batchLeft(id)
+      const expected = expectedMap.get(id) ?? 0
+      const left = leftMap.get(id) ?? 0
       const minQty = Number(r.minQty) || 0
       let level: 'ok' | 'low' | 'out' = 'ok'
       if (expected <= 0) level = 'out'
@@ -354,12 +479,26 @@ export const adminStock = new Hono()
     const p = c.req.valid('json')
     const groupId = validateStockGroupId(p.groupId)
     const ids = [...new Set(p.ids)]
+    const existing = new Set((db.prepare(`SELECT id FROM stock_items WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number }>).map((r) => Number(r.id)))
+    const updatedIds = ids.filter((id) => existing.has(id))
+    const missingIds = ids.filter((id) => !existing.has(id))
     const upd = db.prepare('UPDATE stock_items SET group_id=?, updated_at=? WHERE id=?')
-    let updated = 0
     db.transaction(() => {
-      for (const id of ids) updated += upd.run(groupId, now(), id).changes
+      for (const id of updatedIds) upd.run(groupId, now(), id)
     })()
-    return c.json({ ok: true, updated, groupId })
+    auditStock(c, { entity: 'stock-items', summary: `Группа назначена ${updatedIds.length} позициям`, after: { groupId, updatedIds, missingIds } })
+    return c.json({ ok: true, updated: updatedIds.length, updatedIds, missingIds, groupId })
+  })
+
+  .get('/stock/integrity', (c) => {
+    const invalidStockGroups = db.prepare(
+      `SELECT si.id, si.name, si.group_id AS groupId FROM stock_items si LEFT JOIN products g ON g.id=si.group_id WHERE si.group_id IS NOT NULL AND (g.id IS NULL OR COALESCE(g.is_group,0)<>1)`,
+    ).all()
+    const invalidParents = db.prepare(
+      `SELECT g.id, g.name, g.parent_product_id AS parentId FROM products g LEFT JOIN products p ON p.id=g.parent_product_id WHERE g.is_group=1 AND g.parent_product_id IS NOT NULL AND (p.id IS NULL OR COALESCE(p.is_group,0)<>1)`,
+    ).all()
+    const ungrouped = db.prepare(`SELECT COUNT(*) AS n FROM stock_items WHERE group_id IS NULL`).get() as { n: number }
+    return c.json({ ok: true, invalidStockGroups, invalidParents, ungroupedCount: Number(ungrouped.n) })
   })
 
   .post('/stock/items', zValidator('json', itemBody), (c) => {
@@ -374,7 +513,7 @@ export const adminStock = new Hono()
     if (p.defaultSupplierId != null && !supplierExists(p.defaultSupplierId)) {
       return c.json({ ok: false, error: 'supplier_not_found', message: 'Поставщик не найден' }, 400)
     }
-    const groupId = validateStockGroupId(p.groupId ?? null)
+    const groupId = resolveStockGroupInput({ groupId: p.groupId, groupUuid: p.groupUuid, storeUuid: p.storeUuid ?? c.req.header('X-Evotor-Store-Uuid') ?? null }) ?? null
     const t = now()
     const info = db
       .prepare(
@@ -420,7 +559,8 @@ export const adminStock = new Hono()
     if (p.defaultSupplierId != null && !supplierExists(p.defaultSupplierId)) {
       return c.json({ ok: false, error: 'supplier_not_found', message: 'Поставщик не найден' }, 400)
     }
-    const nextGroupId = p.groupId !== undefined ? validateStockGroupId(p.groupId) : (row.group_id as number | null)
+    const resolvedGroupId = resolveStockGroupInput({ groupId: p.groupId, groupUuid: p.groupUuid, storeUuid: p.storeUuid ?? c.req.header('X-Evotor-Store-Uuid') ?? null })
+    const nextGroupId = resolvedGroupId !== undefined ? resolvedGroupId : (row.group_id as number | null)
     // D-14: единица — часть контракта количеств. После первого документа её менять нельзя,
     // иначе старые движения прочитаются в других единицах.
     if (p.unit !== undefined && p.unit !== row.unit) {

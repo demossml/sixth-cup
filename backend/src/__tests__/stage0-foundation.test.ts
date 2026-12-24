@@ -22,9 +22,9 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
   it('миграции применены, checksum записан, повторный запуск идемпотентен', () => {
     const st = getMigrationStatus()
     expect(st.migrationsOk).toBe(true)
-    expect(st.schemaVersion).toBe('166_stock_item_evotor_group')
+    expect(st.schemaVersion).toBe('167_stock_group_guards')
     expect(st.pendingMigrations).toBe(0)
-    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('166_stock_item_evotor_group') as { checksum: string } | undefined
+    const row = db.prepare('SELECT checksum FROM schema_migrations WHERE id=?').get('167_stock_group_guards') as { checksum: string } | undefined
     expect(row?.checksum).toMatch(/^[a-f0-9]{64}$/)
     const again = runMigrations(db)
     expect(again.pendingMigrations).toBe(0)
@@ -36,7 +36,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     expect(r.status).toBe(200)
     const body = await r.json() as Record<string, unknown>
     expect(body.ok).toBe(true)
-    expect(body.schemaVersion).toBe('166_stock_item_evotor_group')
+    expect(body.schemaVersion).toBe('167_stock_group_guards')
     expect(body.migrationsOk).toBe(true)
     expect(body.pendingMigrations).toBe(0)
   })
@@ -51,7 +51,7 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     const r = await app.request('/api/admin/system/migrations', { headers: H })
     expect(r.status).toBe(200)
     const body = await r.json() as { status: { schemaVersion: string }; events: unknown[] }
-    expect(body.status.schemaVersion).toBe('166_stock_item_evotor_group')
+    expect(body.status.schemaVersion).toBe('167_stock_group_guards')
     expect(Array.isArray(body.events)).toBe(true)
     const saved = await app.request('/api/admin/system/feature-flags/FEATURE_NEW_READ_MODELS', {
       method: 'PUT', headers: H, body: JSON.stringify({ enabled: false }),
