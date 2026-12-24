@@ -130,6 +130,32 @@ describe('Evotor Cloud canonical contracts', () => {
     }).device_model).toBe('POWER')
   })
 
+  it('validates every official document type with its canonical body shape', () => {
+    const bodies: Record<string, unknown> = {
+      OPEN_SESSION: {},
+      POS_OPEN_SESSION: {},
+      CLOSE_SESSION: {},
+      CASH_INCOME: {},
+      CASH_OUTCOME: {},
+      INVENTORY: { positions: [position] },
+      ACCEPT: { positions: [position], supplier_id: 'supplier-1', sum: 150.5 },
+      REVALUATION: {},
+      WRITE_OFF: { positions: [position] },
+      RETURN: { positions: [position], result_sum: 150.5 },
+      OPEN_TARE: { positions: [position] },
+      SELL: { positions: [position], payments: [{ payment_type: 'CASH', sum: 150.5 }] },
+      PAYBACK: { positions: [position], payments: [{ payment_type: 'CASH', sum: 150.5 }] },
+      BUY: { positions: [position] },
+      BUYBACK: { positions: [position], payments: [{ payment_type: 'CASH', sum: 150.5 }] },
+      X_REPORT: {},
+      Z_REPORT: { cash_out_quantity: 0, cash_in_quantity: 0, quantity_sales: {}, quantity_purchases: {} },
+      CORRECTION: {},
+    }
+    for (const type of DOCUMENT_TYPES) {
+      expect(() => documentSchema.parse({ ...baseDocument, type, body: bodies[type] })).not.toThrow()
+    }
+  })
+
   it('parses a documents list response with paging.next_cursor', () => {
     const parsed = documentsResponseSchema.parse({
       items: [{ ...baseDocument, body: { positions: [position], supplier_id: 'supplier-1' } }],
