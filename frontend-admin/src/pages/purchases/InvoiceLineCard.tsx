@@ -1,20 +1,22 @@
 import { Trash2 } from 'lucide-react'
 import ProductPicker from './ProductPicker'
+import type { StockGroup } from '../../lib/stockGroups'
 import { money, rowSumKop, type PickerOption, type RowDraft, type RowFieldErrors } from './invoiceModel'
 
 export default function InvoiceLineCard({
-  row, index, options, editable, fieldErrors, autoFocus, onChange, onRemove, onEnterLast, onCreate,
+  row, index, options, groups, editable, fieldErrors, autoFocus, onChange, onRemove, onEnterLast, onCreate,
 }: {
   row: RowDraft
   index: number
   options: PickerOption[]
+  groups?: StockGroup[]
   editable: boolean
   fieldErrors?: RowFieldErrors
   autoFocus?: boolean
   onChange: (patch: Partial<RowDraft>) => void
   onRemove: () => void
   onEnterLast?: () => void
-  onCreate?: (query: string) => void
+  onCreate?: (query: string, groupId?: number | null) => void
 }) {
   const unit = options.find((o) => String(o.id) === row.stockItemId)?.unit ?? ''
   if (!editable) {
@@ -46,6 +48,7 @@ export default function InvoiceLineCard({
         autoFocus={autoFocus}
         onEnter={onEnterLast}
         onCreate={onCreate}
+        groups={groups}
         onChange={(stockItemId) => onChange({ stockItemId, lineId: stockItemId === row.stockItemId ? row.lineId : undefined })}
       />
       <div className="inv-line-card__grid">

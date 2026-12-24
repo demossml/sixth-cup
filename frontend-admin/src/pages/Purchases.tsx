@@ -27,7 +27,7 @@ type Invoice = {
   id: number; supplierId: number; supplierName: string; number: string | null; invoiceDate?: string | null
   status: string; totalKop: number; paidKop: number; dueAt: number | null; postedAt: number | null
 }
-type StockItem = { id: number; name: string; unit: string; packageQty: number | null }
+type StockItem = { id: number; name: string; unit: string; packageQty: number | null; groupId?: number | null; groupName?: string | null }
 type Debt = { supplierId: number; supplierName: string; debtKop: number; openInvoices: number }
 
 const money = (kop: number) =>
@@ -77,12 +77,13 @@ export default function Purchases() {
   })
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
   const [createdItems, setCreatedItems] = useState<StockItem[]>([])
-  const [createItem, setCreateItem] = useState<{ key: string; query: string } | null>(null)
+  const [createItem, setCreateItem] = useState<{ key: string; query: string; groupId?: number | null } | null>(null)
 
   const invoices = useApi<{ invoices: Invoice[]; summary: { openDebt: number } }>('/purchases/invoices')
   const suppliers = useApi<{ suppliers: Supplier[] }>('/suppliers')
   const debt = useApi<{ debts: Debt[] }>('/purchases/debt')
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
+  const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>('/stock/groups')
   // D-19: точка прихода. Пусто — «общий склад».
   const stores = useApi<{ stores: StoreOption[] }>('/stock/stores')
   const [storeUuid, setStoreUuid] = useState('')
@@ -103,6 +104,8 @@ export default function Purchases() {
     id: it.id,
     label: `${it.name} (${it.packageQty && it.packageQty > 1 ? `${it.packageQty} ${it.unit} / упак.` : it.unit})`,
     unit: it.unit,
+    groupId: it.groupId ?? null,
+    groupName: it.groupName ?? null,
   })), [allItems])
   const selectedItem = (stockItemId: string) =>
     allItems.find((it) => String(it.id) === stockItemId)
@@ -120,7 +123,7 @@ export default function Purchases() {
     if (!createItem) return
     const end = item.label.lastIndexOf(' (')
     const name = end > 0 ? item.label.slice(0, end) : item.label
-    setCreatedItems((all) => all.some((x) => x.id === item.id) ? all : [...all, { id: item.id, name, unit: item.unit, packageQty: null }])
+    setCreatedItems((all) => all.some((x) => x.id === item.id) ? all : [...all, { id: item.id, name, unit: item.unit, packageQty: null, groupId: item.groupId ?? null }])
     selectLineItem(createItem.key, item)
     setCreateItem(null)
     items.reload()
@@ -375,7 +378,8 @@ export default function Purchases() {
                     value={line.stockItemId}
                     options={itemOptions}
                     onChange={(id) => setLines((all) => all.map((x) => x.key === line.key ? { ...x, stockItemId: id } : x))}
-                    onCreate={(query) => setCreateItem({ key: line.key, query })}
+                    onCreate={(query, groupId) => setCreateItem({ key: line.key, query, groupId })}
+                    groups={groups.data?.groups ?? []}
                   />
                 </Field>
                 <Field
@@ -434,6 +438,8 @@ export default function Purchases() {
         open={!!createItem}
         initialName={createItem?.query ?? ''}
         defaultSupplierId={Number(supplierId) || null}
+        groups={groups.data?.groups ?? []}
+        initialGroupId={createItem?.groupId ?? null}
         onClose={() => setCreateItem(null)}
         onCreated={handleCreated}
         onExisting={(item) => {

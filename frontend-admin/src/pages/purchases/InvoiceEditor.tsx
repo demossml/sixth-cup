@@ -23,6 +23,7 @@ export default function InvoiceEditor({
   const detail = useApi<{ invoice: InvoiceDetail; lines: InvoiceLine[] }>(invoiceId ? `/purchases/invoices/${invoiceId}` : null)
   const items = useApi<{ items: StockItemOption[] }>(invoiceId ? '/stock/items?active=1' : null)
   const stores = useApi<{ stores: StoreOption[] }>(invoiceId ? '/stock/stores' : null)
+  const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>(invoiceId ? '/stock/groups' : null)
   const [dateValue, setDateValue] = useState('')
   const [number, setNumber] = useState('')
   const [storeUuid, setStoreUuid] = useState('')
@@ -34,7 +35,7 @@ export default function InvoiceEditor({
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const [touched, setTouched] = useState<Set<string>>(() => new Set())
   const [createdItems, setCreatedItems] = useState<PickerOption[]>([])
-  const [createItem, setCreateItem] = useState<{ key: string; query: string } | null>(null)
+  const [createItem, setCreateItem] = useState<{ key: string; query: string; groupId?: number | null } | null>(null)
   const modalOpenRef = useRef(false)
   modalOpenRef.current = !!createItem
   const ref = useRef<HTMLDivElement>(null)
@@ -43,7 +44,7 @@ export default function InvoiceEditor({
 
   useEffect(() => {
     if (!invoiceId) return
-    detail.reload(); items.reload(); stores.reload()
+    detail.reload(); items.reload(); stores.reload(); groups.reload()
     setBusy(''); setShowErrors(false); setConfirmClose(false); setFocusKey(null); setTouched(new Set())
   }, [invoiceId])
 
@@ -85,7 +86,7 @@ export default function InvoiceEditor({
 
   const itemOptions: PickerOption[] = useMemo(() => {
     const map = new Map<number, PickerOption>()
-    for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit })
+    for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit, groupId: it.groupId ?? null, groupName: it.groupName ?? null })
     for (const l of lines) if (!map.has(l.stockItemId)) map.set(l.stockItemId, { id: l.stockItemId, label: `${l.itemName} (${l.unit})`, unit: l.unit, inactive: true })
     for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
     return [...map.values()]
@@ -265,6 +266,7 @@ export default function InvoiceEditor({
                   <InvoiceLinesTable
                     rows={rows}
                     options={itemOptions}
+                    groups={groups.data?.groups ?? []}
                     editable={editable}
                     errors={visibleFieldErrors}
                     dirty={dirty}
@@ -272,7 +274,7 @@ export default function InvoiceEditor({
                     onChange={updateRow}
                     onRemove={removeRow}
                     onAdd={addRow}
-                    onCreate={(key, query) => setCreateItem({ key, query })}
+                    onCreate={(key, query, groupId) => setCreateItem({ key, query, groupId })}
                   />
                 )}
             </div>
@@ -301,6 +303,8 @@ export default function InvoiceEditor({
         open={!!createItem}
         initialName={createItem?.query ?? ''}
         defaultSupplierId={inv?.supplierId ?? null}
+        groups={groups.data?.groups ?? []}
+        initialGroupId={createItem?.groupId ?? null}
         onClose={() => setCreateItem(null)}
         onCreated={handleCreated}
         onExisting={(item) => { if (createItem) selectCreatedItem(createItem.key, item); toast.push('Выбрана существующая позиция') }}

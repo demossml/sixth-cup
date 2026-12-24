@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../ui/kit'
 import ProductPicker from './ProductPicker'
+import type { StockGroup } from '../../lib/stockGroups'
 import InvoiceLineCard from './InvoiceLineCard'
 import { money, rowSumKop, type PickerOption, type RowDraft, type RowFieldErrors } from './invoiceModel'
 
@@ -27,10 +28,11 @@ function useMobile() {
 }
 
 export default function InvoiceLinesTable({
-  rows, options, editable, errors, dirty, focusKey, onChange, onRemove, onAdd, onCreate,
+  rows, options, groups, editable, errors, dirty, focusKey, onChange, onRemove, onAdd, onCreate,
 }: {
   rows: RowDraft[]
   options: PickerOption[]
+  groups?: StockGroup[]
   editable: boolean
   errors: Record<string, RowFieldErrors>
   dirty?: boolean
@@ -38,7 +40,7 @@ export default function InvoiceLinesTable({
   onChange: (key: string, patch: Partial<RowDraft>) => void
   onRemove: (key: string) => void
   onAdd: () => void
-  onCreate?: (key: string, query: string) => void
+  onCreate?: (key: string, query: string, groupId?: number | null) => void
 }) {
   const mobile = useMobile()
   const body = mobile ? (
@@ -54,7 +56,8 @@ export default function InvoiceLinesTable({
           autoFocus={r.key === focusKey}
           onChange={(patch) => onChange(r.key, patch)}
           onRemove={() => onRemove(r.key)}
-          onCreate={onCreate ? (q) => onCreate(r.key, q) : undefined}
+          onCreate={onCreate ? (q, gid) => onCreate(r.key, q, gid) : undefined}
+          groups={groups}
           onEnterLast={editable && i === rows.length - 1 ? onAdd : undefined}
         />
       ))}
@@ -95,7 +98,8 @@ export default function InvoiceLinesTable({
                     error={err?.product}
                     autoFocus={r.key === focusKey}
                     onEnter={onEnter}
-                    onCreate={onCreate ? (q) => onCreate(r.key, q) : undefined}
+                    onCreate={onCreate ? (q, gid) => onCreate(r.key, q, gid) : undefined}
+                    groups={groups}
                     onChange={(stockItemId) => onChange(r.key, { stockItemId, lineId: stockItemId === r.stockItemId ? r.lineId : undefined })}
                   />
                 </td>

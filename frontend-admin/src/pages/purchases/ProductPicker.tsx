@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PickerOption } from './invoiceModel'
+import { stockGroupDescendantIds, stockGroupOptions, type StockGroup } from '../../lib/stockGroups'
 
 type Rect = { top: number; left: number; width: number }
 
 export default function ProductPicker({
-  value, options, onChange, disabled, error, autoFocus, onEnter, onCreate,
+  value, options, onChange, disabled, error, autoFocus, onEnter, onCreate, groups = [],
 }: {
   value: string
   options: PickerOption[]
@@ -14,7 +15,8 @@ export default function ProductPicker({
   error?: string
   autoFocus?: boolean
   onEnter?: () => void
-  onCreate?: (query: string) => void
+  onCreate?: (query: string, groupId?: number | null) => void
+  groups?: StockGroup[]
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -23,6 +25,7 @@ export default function ProductPicker({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(selected?.label ?? '')
   const [rect, setRect] = useState<Rect | null>(null)
+  const [groupFilter, setGroupFilter] = useState('')
 
   useEffect(() => {
     if (!open) setQuery(selected?.label ?? '')
@@ -58,10 +61,14 @@ export default function ProductPicker({
   }, [open])
 
   const q = query.trim().toLowerCase()
+  const groupScope = groupFilter && groupFilter !== 'none' ? stockGroupDescendantIds(groups, Number(groupFilter)) : null
+  const scoped = groupFilter === 'none'
+    ? options.filter((o) => o.groupId == null)
+    : groupScope ? options.filter((o) => o.groupId != null && groupScope.has(o.groupId)) : options
   const filtered = q && q !== selected?.label.toLowerCase()
-    ? options.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 80)
-    : options.slice(0, 80)
-  const exactQuery = options.some((o) => {
+    ? scoped.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 80)
+    : scoped.slice(0, 80)
+  const exactQuery = scoped.some((o) => {
     const base = o.label.replace(/\s*\([^)]*\)$/, '').toLowerCase()
     return base === q || o.label.toLowerCase() === q
   })
@@ -81,6 +88,20 @@ export default function ProductPicker({
       aria-label="Товары"
       style={{ position: 'fixed', top: rect.top, left: rect.left, width: rect.width, zIndex: 90 }}
     >
+      {groups.length > 0 && (
+        <div className="inv-picker__group">
+          <select
+            aria-label="Фильтр по группе товара"
+            value={groupFilter}
+            onChange={(e) => setGroupFilter(e.target.value)}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <option value="">Все группы</option>
+            <option value="none">Без группы</option>
+            {stockGroupOptions(groups).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+          </select>
+        </div>
+      )}
       {filtered.length === 0 && <div className="inv-picker__empty">Ничего не найдено</div>}
       {filtered.map((o) => (
         <button
@@ -101,7 +122,7 @@ export default function ProductPicker({
           type="button"
           className="inv-picker__create"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => { const text = query.trim(); setOpen(false); onCreate(text) }}
+          onClick={() => { const text = query.trim(); setOpen(false); if (groupFilter === 'none') onCreate(text, null); else if (groupFilter) onCreate(text, Number(groupFilter)); else onCreate(text) }}
         >
           + Создать позицию «{query.trim()}»
         </button>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { Button, Field, Input, Select } from '../../ui/kit'
 import type { PickerOption } from './invoiceModel'
+import { stockGroupOptions, type StockGroup } from '../../lib/stockGroups'
 
 type StockItemResponse = {
   id: number
@@ -9,11 +10,14 @@ type StockItemResponse = {
 }
 
 export default function StockItemModal({
-  open, initialName, defaultSupplierId, onClose, onCreated, onExisting,
+  open, initialName, defaultSupplierId, groups = [], initialGroupId,
+  onClose, onCreated, onExisting,
 }: {
   open: boolean
   initialName: string
   defaultSupplierId?: number | null
+  groups?: StockGroup[]
+  initialGroupId?: number | null
   onClose: () => void
   onCreated: (item: PickerOption) => void
   onExisting?: (item: PickerOption) => void
@@ -22,6 +26,7 @@ export default function StockItemModal({
   const [sku, setSku] = useState('')
   const [kind, setKind] = useState<'raw' | 'unit'>('raw')
   const [unit, setUnit] = useState<'kg' | 'l' | 'pcs' | 'g' | 'ml'>('kg')
+  const [groupId, setGroupId] = useState('')
   const [minQty, setMinQty] = useState('0')
   const [shelfLifeDays, setShelfLifeDays] = useState('')
   const [notes, setNotes] = useState('')
@@ -33,8 +38,9 @@ export default function StockItemModal({
     if (!open) return
     setName(initialName)
     setSku(''); setKind('raw'); setUnit('kg'); setMinQty('0'); setShelfLifeDays(''); setNotes('')
+    setGroupId(initialGroupId != null ? String(initialGroupId) : '')
     setError(''); setExisting(null); setBusy(false)
-  }, [open, initialName])
+  }, [open, initialName, initialGroupId])
 
   useEffect(() => {
     if (!open) return
@@ -56,6 +62,7 @@ export default function StockItemModal({
         sku: sku.trim() || null,
         kind,
         unit,
+        groupId: groupId ? Number(groupId) : null,
         minQty: Number(minQty.replace(',', '.')) || 0,
         shelfLifeDays: shelfLifeDays.trim() ? Number(shelfLifeDays) : null,
         defaultSupplierId: defaultSupplierId ?? null,
@@ -64,14 +71,14 @@ export default function StockItemModal({
       }
       const r = await api<StockItemResponse>('/stock/items', { method: 'POST', body })
       const item = r.item ?? { id: r.id, name: n, unit }
-      onCreated({ id: item.id, label: `${item.name} (${item.unit})`, unit: item.unit })
+      onCreated({ id: item.id, label: `${item.name} (${item.unit})`, unit: item.unit, groupId: groupId ? Number(groupId) : null })
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         try {
           const list = await api<{ items: Array<{ id: number; name: string; unit: string }> }>('/stock/items')
           const found = list.items.find((x) => x.name.trim().toLocaleLowerCase('ru-RU') === n.toLocaleLowerCase('ru-RU'))
           if (found) {
-            setExisting({ id: found.id, label: `${found.name} (${found.unit})`, unit: found.unit })
+            setExisting({ id: found.id, label: `${found.name} (${found.unit})`, unit: found.unit, groupId: null })
             setError('Позиция с таким названием уже есть')
             return
           }
@@ -94,6 +101,12 @@ export default function StockItemModal({
         <div className="inv-stock-modal__body">
           <Field label="Название *">
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="Например: Ванильный сироп" />
+          </Field>
+          <Field label="Группа Эвотор" hint="необязательно">
+            <Select value={groupId} onChange={(e) => setGroupId(e.target.value)} aria-label="Группа Эвотор">
+              <option value="">Без группы</option>
+              {stockGroupOptions(groups).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            </Select>
           </Field>
           <div className="inv-stock-modal__grid">
             <Field label="Тип">

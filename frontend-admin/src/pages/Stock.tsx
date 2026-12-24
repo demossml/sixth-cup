@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApi } from '../api/useApi'
 import { api } from '../api/client'
@@ -12,12 +12,19 @@ import { HelpLink } from '../components/HelpLink'
 import { csvName, downloadCsv } from '../lib/csv'
 import { deactivatedHint, entityStatusLabel } from '../lib/format'
 import RecipesTab from './stock/RecipesTab'
+import { stockGroupOptions, type StockGroup } from '../lib/stockGroups'
 import WriteoffsTab from './stock/WriteoffsTab'
 
 type StockItem = {
   id: number; name: string; sku: string | null; kind: string; unit: string
   minQty: number; expectedQty: number; batchQtyLeft: number; level: 'ok' | 'low' | 'out'
   active: number
+  groupId?: number | null
+  groupName?: string | null
+  parentGroupName?: string | null
+  groupUuid?: string | null
+  parentGroupId?: number | null
+  parentGroupUuid?: string | null
 }
 type BalanceResp = {
   balances: StockItem[]
@@ -51,6 +58,18 @@ export default function Stock() {
   const [tab, setTab] = useState<'balances' | 'expiry' | 'items' | 'norms' | 'recipes' | 'writeoffs' | 'risk'>('balances')
   // P07: read-only карточка позиции (остатки/партии · движения · где используется).
   const [cardItem, setCardItem] = useState<{ id: number; name: string } | null>(null)
+  const [itemQuery, setItemQuery] = useState('')
+  const [itemQueryInput, setItemQueryInput] = useState('')
+  const [itemGroupId, setItemGroupId] = useState('')
+  const [itemIncludeChildren, setItemIncludeChildren] = useState(true)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setItemQuery(itemQueryInput), 180)
+    return () => window.clearTimeout(timer)
+  }, [itemQueryInput])
+  const [newGroupId, setNewGroupId] = useState('')
+  const [selectedItemIds, setSelectedItemIds] = useState<number[]>([])
+  const [bulkGroupId, setBulkGroupId] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<'raw' | 'unit'>('raw')
@@ -62,7 +81,7 @@ export default function Stock() {
   const [normQty, setNormQty] = useState('18')
 
   // R-08: правка и удаление позиции номенклатуры.
-  type ItemForm = { id?: number; name: string; kind: 'raw' | 'unit'; unit: string; minQty: string; sku: string }
+  type ItemForm = { id?: number; name: string; kind: 'raw' | 'unit'; unit: string; groupId: number | null; minQty: string; sku: string }
   const [itemForm, setItemForm] = useState<ItemForm | null>(null)
   const [itemDel, setItemDel] = useState<{ id: number; name: string } | null>(null)
   const [itemBusy, setItemBusy] = useState(false)
@@ -72,7 +91,17 @@ export default function Stock() {
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
   // Список номенклатуры показывает и выключенные позиции: после «Удалить» со связями
   // запись остаётся в базе, и владелец должен это видеть, а не искать пропажу.
-  const allItems = useApi<{ items: StockItem[] }>('/stock/items')
+  const groups = useApi<{ groups: StockGroup[] }>('/stock/groups')
+  const groupOptions = useMemo(() => stockGroupOptions(groups.data?.groups ?? []), [groups.data])
+  const allItemsPath = useMemo(() => {
+    const params = new URLSearchParams()
+    if (itemQuery.trim()) params.set('q', itemQuery.trim())
+    if (itemGroupId) params.set('groupId', itemGroupId)
+    if (itemGroupId && !itemIncludeChildren) params.set('includeChildren', '0')
+    const qs = params.toString()
+    return `/stock/items${qs ? `?${qs}` : ''}`
+  }, [itemQuery, itemGroupId, itemIncludeChildren])
+  const allItems = useApi<{ items: StockItem[] }>(allItemsPath)
   // D-14: количество нормы задаётся в единице выбранной позиции — показываем её рядом с полем.
   const normUnit = (items.data?.items ?? []).find((it) => String(it.id) === normItemId)?.unit ?? ''
   const risk = useApi<{ products: NoNorm[] }>('/stock/products-without-norms')
@@ -93,7 +122,7 @@ export default function Stock() {
   const productsList = useApi<{ products: { id: number; name: string }[] }>('/products')
 
   const reloadAll = () => {
-    balances.reload(); expiry.reload(); items.reload(); risk.reload(); norms.reload(); allItems.reload()
+    balances.reload(); expiry.reload(); items.reload(); risk.reload(); norms.reload(); allItems.reload(); groups.reload()
   }
 
   const createItem = async () => {
@@ -102,10 +131,10 @@ export default function Stock() {
     try {
       await api('/stock/items', {
         method: 'POST',
-        body: { name: name.trim(), kind, unit, minQty: Number(minQty) || 0 },
+        body: { name: name.trim(), kind, unit, minQty: Number(minQty) || 0, groupId: newGroupId ? Number(newGroupId) : null },
       })
       toast.push('Позиция добавлена')
-      setName(''); setShowForm(false); reloadAll()
+      setName(''); setNewGroupId(''); setShowForm(false); reloadAll()
     } catch (e) {
       toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad')
     } finally {
@@ -134,6 +163,7 @@ export default function Stock() {
         name: itemForm.name.trim(),
         kind: itemForm.kind,
         unit: itemForm.unit,
+        groupId: itemForm.groupId,
         minQty: Number(itemForm.minQty) || 0,
         sku: itemForm.sku.trim() || null,
       }
@@ -261,6 +291,12 @@ export default function Stock() {
                 {['kg', 'l', 'pcs', 'g', 'ml'].map((u) => <option key={u} value={u}>{u}</option>)}
               </Select>
             </Field>
+            <Field label="Группа Эвотор" hint="необязательно">
+              <Select value={newGroupId} onChange={(e) => setNewGroupId(e.target.value)}>
+                <option value="">Без группы</option>
+                {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+              </Select>
+            </Field>
             <Field label="Минимум">
               <Input type="number" min={0} step="any" value={minQty} onChange={(e) => setMinQty(e.target.value)} />
             </Field>
@@ -291,6 +327,12 @@ export default function Stock() {
             <Field label="Единица">
               <Select value={itemForm.unit} onChange={(e) => setItemForm({ ...itemForm, unit: e.target.value })}>
                 {['kg', 'l', 'pcs', 'g', 'ml'].map((u) => <option key={u} value={u}>{u}</option>)}
+              </Select>
+            </Field>
+            <Field label="Группа Эвотор" hint="необязательно">
+              <Select value={itemForm.groupId == null ? '' : String(itemForm.groupId)} onChange={(e) => setItemForm({ ...itemForm, groupId: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">Без группы</option>
+                {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
               </Select>
             </Field>
             <Field label="Минимум">
@@ -388,6 +430,41 @@ export default function Stock() {
 
       {tab === 'items' && (
         <Card pad={false}>
+          <div className="border-b border-line p-4">
+            <div className="grid gap-3 sm:grid-cols-[1fr_260px_auto] sm:items-end">
+              <Field label="Поиск по названию">
+                <Input value={itemQueryInput} onChange={(e) => setItemQueryInput(e.target.value)} placeholder="Например: сироп, стакан, зерно" />
+              </Field>
+              <Field label="Группа Эвотор">
+                <Select value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)}>
+                  <option value="">Все группы</option>
+                  <option value="none">Без группы</option>
+                  {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+              </Field>
+              <label className="flex items-center gap-2 pb-2 text-[13px] text-ink-secondary">
+                <input type="checkbox" checked={itemIncludeChildren} onChange={(e) => setItemIncludeChildren(e.target.checked)} />
+                включая подгруппы
+              </label>
+            </div>
+            {selectedItemIds.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-surface-2 p-3">
+                <span className="text-[13px] text-ink-secondary">Выбрано: {selectedItemIds.length}</span>
+                <Select value={bulkGroupId} onChange={(e) => setBulkGroupId(e.target.value)} aria-label="Назначить группу">
+                  <option value="">Без группы</option>
+                  {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+                <Button size="sm" loading={bulkBusy} onClick={async () => {
+                  setBulkBusy(true)
+                  try {
+                    await api('/stock/items/bulk-group', { method: 'POST', body: { ids: selectedItemIds, groupId: bulkGroupId ? Number(bulkGroupId) : null } })
+                    toast.push('Группа назначена')
+                    setSelectedItemIds([]); setBulkGroupId(''); reloadAll()
+                  } catch (e) { toast.push(e instanceof Error ? e.message : 'Ошибка', 'bad') } finally { setBulkBusy(false) }
+                }}>Назначить группу</Button>
+              </div>
+            )}
+          </div>
           {allItems.loading && !allItems.data && <div className="p-4"><Skeleton className="h-24" /></div>}
           {allItems.error && <div className="p-4"><ErrorBox message={allItems.error} onRetry={allItems.reload} /></div>}
           {allItems.data && !allItems.data.items.length && (
@@ -397,13 +474,14 @@ export default function Stock() {
             <ul className="divide-y divide-line">
               {allItems.data.items.map((it) => (
                 <li key={it.id} className={it.active ? 'flex items-center justify-between gap-3 px-4 py-3' : 'flex items-center justify-between gap-3 px-4 py-3 opacity-60'}>
+                  <input type="checkbox" aria-label={`Выбрать ${it.name}`} checked={selectedItemIds.includes(it.id)} onChange={(e) => setSelectedItemIds((ids) => e.target.checked ? [...ids, it.id] : ids.filter((x) => x !== it.id))} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium">{it.name}</span>
                       {!it.active && <Badge tone={entityStatusLabel(it.active, 'f').tone}>{entityStatusLabel(it.active, 'f').label}</Badge>}
                     </div>
                     <div className="text-[12px] text-ink-secondary">
-                      {it.kind === 'raw' ? 'сырьё' : 'штука'} · {it.unit} · мин. {it.minQty}
+                      {it.kind === 'raw' ? 'сырьё' : 'штука'} · {it.unit} · мин. {it.minQty} · {it.groupName ? (it.parentGroupName ? `${it.parentGroupName} / ${it.groupName}` : it.groupName) : 'Без группы'}
                     </div>
                     {!it.active && <div className="text-[12px] text-ink-tertiary">{deactivatedHint('f')}</div>}
                   </div>
@@ -421,7 +499,7 @@ export default function Stock() {
                       size="sm"
                       variant="secondary"
                       aria-label={`Изменить позицию ${it.name}`}
-                      onClick={() => setItemForm({ id: it.id, name: it.name, kind: it.kind === 'raw' ? 'raw' : 'unit', unit: it.unit, minQty: String(it.minQty), sku: '' })}
+                      onClick={() => setItemForm({ id: it.id, name: it.name, kind: it.kind === 'raw' ? 'raw' : 'unit', unit: it.unit, groupId: it.groupId ?? null, minQty: String(it.minQty), sku: '' })}
                     >
                       Изменить
                     </Button>
