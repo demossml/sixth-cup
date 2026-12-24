@@ -61,6 +61,10 @@ export default function ProductPicker({
   const filtered = q && q !== selected?.label.toLowerCase()
     ? options.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 80)
     : options.slice(0, 80)
+  const exactQuery = options.some((o) => {
+    const base = o.label.replace(/\s*\([^)]*\)$/, '').toLowerCase()
+    return base === q || o.label.toLowerCase() === q
+  })
   const choose = (o: PickerOption) => {
     onChange(String(o.id))
     setQuery(o.label)
@@ -92,7 +96,7 @@ export default function ProductPicker({
           {o.inactive && <span className="inv-picker__note">неактивен</span>}
         </button>
       ))}
-      {onCreate && q && (
+      {onCreate && q && !exactQuery && (
         <button
           type="button"
           className="inv-picker__create"

@@ -28,6 +28,14 @@ describe('ProductPicker', () => {
     expect(onParentEnter).not.toHaveBeenCalled()
   })
 
+  it('does not offer create when an exact item already exists', () => {
+    render(<ProductPicker value="" options={[{ id: 1, label: 'Мука (kg)', unit: 'kg' }]} onChange={() => {}} onCreate={() => {}} />)
+    const input = screen.getByRole('combobox', { name: 'Товар' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'мука' } })
+    expect(screen.queryByText(/Создать позицию/)).toBeNull()
+  })
+
   it('shows create action for a missing query and passes the query text', () => {
     const onCreate = vi.fn()
     render(<ProductPicker value="" options={[{ id: 1, label: 'Мука (kg)', unit: 'kg' }]} onChange={() => {}} onCreate={onCreate} />)

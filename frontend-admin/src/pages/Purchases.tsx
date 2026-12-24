@@ -17,6 +17,9 @@ import { StorePicker, defaultStoreUuid, type StoreOption } from './shared'
 import { setParams } from '../lib/query'
 import ReturnsTab from './purchases/ReturnsTab'
 import InvoiceEditor from './purchases/InvoiceEditor'
+import ProductPicker from './purchases/ProductPicker'
+import StockItemModal from './purchases/StockItemModal'
+import type { PickerOption } from './purchases/invoiceModel'
 import Stage2Tab from './purchases/Stage2Tab'
 
 type Supplier = { id: number; name: string; inn: string | null; contact: string | null; active: number }
@@ -73,6 +76,8 @@ export default function Purchases() {
     expiresDate: '',
   })
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
+  const [createdItems, setCreatedItems] = useState<StockItem[]>([])
+  const [createItem, setCreateItem] = useState<{ key: string; query: string } | null>(null)
 
   const invoices = useApi<{ invoices: Invoice[]; summary: { openDebt: number } }>('/purchases/invoices')
   const suppliers = useApi<{ suppliers: Supplier[] }>('/suppliers')
@@ -88,14 +93,39 @@ export default function Purchases() {
     const def = defaultStoreUuid(stores.data?.stores ?? [])
     if (def) setStoreUuid(def)
   }, [stores.data, storeUuid])
+  const allItems = useMemo<StockItem[]>(() => {
+    const map = new Map<number, StockItem>()
+    for (const it of items.data?.items ?? []) map.set(it.id, it)
+    for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
+    return [...map.values()]
+  }, [items.data, createdItems])
+  const itemOptions = useMemo<PickerOption[]>(() => allItems.map((it) => ({
+    id: it.id,
+    label: `${it.name} (${it.packageQty && it.packageQty > 1 ? `${it.packageQty} ${it.unit} / упак.` : it.unit})`,
+    unit: it.unit,
+  })), [allItems])
   const selectedItem = (stockItemId: string) =>
-    (items.data?.items ?? []).find((it) => String(it.id) === stockItemId)
+    allItems.find((it) => String(it.id) === stockItemId)
   const packQty = (stockItemId: string) => {
     const item = selectedItem(stockItemId)
     return item?.packageQty && item.packageQty > 0 ? item.packageQty : 1
   }
 
   const reloadAll = () => { invoices.reload(); suppliers.reload(); debt.reload() }
+
+  const selectLineItem = (rowKey: string, item: PickerOption) => {
+    setLines((all) => all.map((x) => x.key === rowKey ? { ...x, stockItemId: String(item.id) } : x))
+  }
+  const handleCreated = (item: PickerOption) => {
+    if (!createItem) return
+    const end = item.label.lastIndexOf(' (')
+    const name = end > 0 ? item.label.slice(0, end) : item.label
+    setCreatedItems((all) => all.some((x) => x.id === item.id) ? all : [...all, { id: item.id, name, unit: item.unit, packageQty: null }])
+    selectLineItem(createItem.key, item)
+    setCreateItem(null)
+    items.reload()
+    toast.push(`Позиция «${name}» создана и выбрана`)
+  }
 
   const createInvoice = async () => {
     const parsed = lines
@@ -125,6 +155,7 @@ export default function Purchases() {
       toast.push(`Накладная №${res.id} · ${parsed.length} поз. (черновик)`)
       setShowInvoice(false)
       setLines([emptyLine()])
+      setCreatedItems([])
       setStoreUuid('')
       setInvoiceDate(todayLocal())
       invoices.reload()
@@ -311,7 +342,7 @@ export default function Purchases() {
             </div>
           )}
           {!items.data?.items.length && (
-            <p className="mb-2 text-sm text-warn">Сначала добавьте позиции на складе.</p>
+            <p className="mb-2 text-sm text-warn">Позиций на складе пока нет — их можно создать прямо в строке накладной.</p>
           )}
           <div className="mb-3 grid gap-3 sm:grid-cols-2">
             <Field label="Поставщик">
@@ -340,17 +371,12 @@ export default function Purchases() {
             {lines.map((line, idx) => (
               <div key={line.key} className="grid gap-2 rounded-xl border border-line bg-surface-2/50 p-3 sm:grid-cols-5">
                 <Field label={idx === 0 ? 'Позиция' : '\u00a0'}>
-                  <Select
+                  <ProductPicker
                     value={line.stockItemId}
-                    onChange={(e) => setLines((all) => all.map((x) => x.key === line.key ? { ...x, stockItemId: e.target.value } : x))}
-                  >
-                    <option value="">—</option>
-                    {(items.data?.items ?? []).map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({it.packageQty && it.packageQty > 1 ? `${it.packageQty} ${it.unit} / упаковка` : it.unit})
-                      </option>
-                    ))}
-                  </Select>
+                    options={itemOptions}
+                    onChange={(id) => setLines((all) => all.map((x) => x.key === line.key ? { ...x, stockItemId: id } : x))}
+                    onCreate={(query) => setCreateItem({ key: line.key, query })}
+                  />
                 </Field>
                 <Field
                   label={
@@ -403,6 +429,20 @@ export default function Purchases() {
       )}
 
       <Tabs items={tabs} value={tab} onChange={setTab} />
+
+      <StockItemModal
+        open={!!createItem}
+        initialName={createItem?.query ?? ''}
+        defaultSupplierId={Number(supplierId) || null}
+        onClose={() => setCreateItem(null)}
+        onCreated={handleCreated}
+        onExisting={(item) => {
+          if (!createItem) return
+          selectLineItem(createItem.key, item)
+          setCreateItem(null)
+          toast.push('Выбрана существующая позиция')
+        }}
+      />
 
       {tab === 'invoices' && (
         <Card pad={false}>
