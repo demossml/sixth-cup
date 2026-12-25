@@ -22,7 +22,7 @@ export default function InvoiceEditor({
   const [busy, setBusy] = useState('')
   const detail = useApi<{ invoice: InvoiceDetail; lines: InvoiceLine[] }>(invoiceId ? `/purchases/invoices/${invoiceId}` : null)
   const items = useApi<{ items: StockItemOption[] }>(invoiceId ? '/stock/items?active=1' : null)
-  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null }> }>(invoiceId ? '/stock/catalog-products' : null)
+  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null; stockItemActive?: boolean | null }> }>(invoiceId ? '/stock/catalog-products' : null)
   const stores = useApi<{ stores: StoreOption[] }>(invoiceId ? '/stock/stores' : null)
   const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>(invoiceId ? '/stock/groups' : null)
   const [dateValue, setDateValue] = useState('')
@@ -92,7 +92,7 @@ export default function InvoiceEditor({
     for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
     for (const p of catalog.data?.products ?? []) {
       if (p.stockItemId != null) {
-        if (!map.has(p.stockItemId)) map.set(p.stockItemId, { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id })
+        if (!map.has(p.stockItemId)) map.set(p.stockItemId, { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id, inactive: p.stockItemActive === false })
       } else if (!map.has(-p.id)) {
         map.set(-p.id, { id: -p.id, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id, unlinked: true })
       }

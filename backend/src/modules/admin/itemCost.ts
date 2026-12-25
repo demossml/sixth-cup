@@ -43,19 +43,38 @@ export function itemCostKop(
 
   let purchases: PurchasePoint[] = []
   try {
+    // Фактические поступления: частичные приёмки и полные накладные попадают сюда
+    // через stock_movements purchase_in, поэтому средняя не зависит от статуса шапки.
     purchases = (
       db
         .prepare(
-          `SELECT i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
-             FROM purchase_invoice_lines l
-             JOIN purchase_invoices i ON i.id = l.invoice_id
-            WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ? AND l.stock_item_id = ?
-              ${opts.storeUuid ? `AND (i.store_uuid=? OR i.store_uuid IS NULL OR i.store_uuid='')` : ''}`,
+          `SELECT created_at AS at, qty, unit_cost_kop AS unitCostKop
+             FROM stock_movements
+            WHERE kind='purchase_in' AND qty > 0 AND unit_cost_kop IS NOT NULL
+              AND created_at >= ? AND created_at <= ? AND stock_item_id = ?
+              ${opts.storeUuid ? `AND (store_uuid=? OR store_uuid IS NULL OR store_uuid='')` : ''}`,
         )
         .all(since, at, stockItemId, ...(opts.storeUuid ? [opts.storeUuid] : [])) as PurchasePoint[]
     ).map((p) => ({ at: Number(p.at), qty: Number(p.qty), unitCostKop: Number(p.unitCostKop) }))
   } catch {
     purchases = []
+  }
+  if (!purchases.length) {
+    try {
+      purchases = (
+        db
+          .prepare(
+            `SELECT i.posted_at AS at, l.qty, l.unit_cost_kop AS unitCostKop
+               FROM purchase_invoice_lines l
+               JOIN purchase_invoices i ON i.id = l.invoice_id
+              WHERE i.status = 'posted' AND i.posted_at >= ? AND i.posted_at <= ? AND l.stock_item_id = ?
+                ${opts.storeUuid ? `AND (i.store_uuid=? OR i.store_uuid IS NULL OR i.store_uuid='')` : ''}`,
+          )
+          .all(since, at, stockItemId, ...(opts.storeUuid ? [opts.storeUuid] : [])) as PurchasePoint[]
+      ).map((p) => ({ at: Number(p.at), qty: Number(p.qty), unitCostKop: Number(p.unitCostKop) }))
+    } catch {
+      purchases = []
+    }
   }
 
   let history: PricePoint[] = []

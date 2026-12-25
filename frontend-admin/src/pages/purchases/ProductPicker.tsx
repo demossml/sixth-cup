@@ -132,6 +132,7 @@ export default function ProductPicker({
           role="option"
           aria-selected={String(o.id) === value}
           className={`inv-picker__option${String(o.id) === value ? ' is-selected' : ''}`}
+          disabled={o.inactive}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => choose(o)}
         >

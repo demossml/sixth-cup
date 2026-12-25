@@ -94,7 +94,7 @@ export default function Purchases() {
   }, [suppliers.data, supplierQuery])
   const debt = useApi<{ debts: Debt[] }>('/purchases/debt')
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
-  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null }> }>('/stock/catalog-products')
+  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null; stockItemActive?: boolean | null }> }>('/stock/catalog-products')
   const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>('/stock/groups')
   // D-19: точка прихода. Пусто — «общий склад».
   const stores = useApi<{ stores: StoreOption[] }>('/stock/stores')
@@ -124,7 +124,7 @@ export default function Purchases() {
     for (const p of catalog.data?.products ?? []) {
       if (p.stockItemId != null) {
         if (!byId.has(p.stockItemId)) {
-          const opt: PickerOption = { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id }
+          const opt: PickerOption = { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id, inactive: p.stockItemActive === false }
           options.push(opt); byId.set(opt.id, opt)
         }
       } else if (!byId.has(-p.id)) {

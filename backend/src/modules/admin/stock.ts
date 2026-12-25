@@ -17,6 +17,7 @@ import { productArticleNumber } from '../catalog/productIdentity'
 import { enqueueProductSync } from './enqueue'
 import {
   createUnifiedGroup,
+  effectiveParentGroupId,
   ensureUnifiedGroups,
   groupCategoryId,
   syncGroupToCategory,
@@ -256,6 +257,23 @@ function stockUnitFromProductMeasure(measure: string | null | undefined): { unit
   return { unit: 'pcs', kind: 'unit' }
 }
 
+function ensureDirectProductSettings(productId: number, stockItemId: number): void {
+  try {
+    const hasNorms = Number((db.prepare('SELECT COUNT(*) AS n FROM product_stock_norms WHERE product_id=?').get(productId) as { n: number }).n) > 0
+    const hasMode = Boolean(db.prepare('SELECT 1 AS ok FROM product_recipe_modes WHERE product_id=?').get(productId))
+    if (!hasNorms && !hasMode) {
+      const t = now()
+      db.prepare(`INSERT INTO product_cost_settings(product_id, cost_mode, updated_at) VALUES(?, 'purchase', ?)
+        ON CONFLICT(product_id) DO UPDATE SET cost_mode='purchase', updated_at=excluded.updated_at`).run(productId, t)
+      db.prepare(`INSERT INTO product_recipe_modes(product_id, mode, source, card_id, updated_at) VALUES(?, 'direct', 'manual', NULL, ?)
+        ON CONFLICT(product_id) DO UPDATE SET mode='direct', source='manual', card_id=NULL, updated_at=excluded.updated_at`).run(productId, t)
+      db.prepare(`INSERT INTO product_stock_norms(product_id, stock_item_id, qty, source) VALUES(?, ?, 1, 'manual')`).run(productId, stockItemId)
+    }
+  } catch (e) {
+    if (!(e instanceof Error) || !/no such table/i.test(e.message)) throw e
+  }
+}
+
 function ensureStockItemForProduct(productId: number, requestedGroupId?: number | null): { id: number; item: Record<string, unknown> } {
   const product = db.prepare(
     `SELECT id, name, measure AS measureName,
@@ -270,14 +288,26 @@ function ensureStockItemForProduct(productId: number, requestedGroupId?: number 
   if (!product) throw bad('Товар каталога не найден', 404)
   if (Number(product.isGroup) === 1) throw bad('Группа не является товаром', 400)
   if (product.stockItemId != null) {
-    const linked = db.prepare('SELECT id FROM stock_items WHERE id=?').get(product.stockItemId)
-    if (linked) {
-      const item = stockItemById(product.stockItemId)
-      if (item) return { id: product.stockItemId, item }
+    const item = stockItemById(product.stockItemId)
+    if (item) {
+      if (Number(item.active) !== 1) {
+        throw bad('Привязанная складская позиция деактивирована - реактивируйте её или создайте новую', 409)
+      }
+      ensureDirectProductSettings(productId, product.stockItemId)
+      return { id: product.stockItemId, item }
     }
   }
+  const { unit: targetUnit, kind: targetKind } = stockUnitFromProductMeasure(product.measureName)
   const exact = findStockItemByName(product.name)
   let stockItemId = exact ? Number(exact.id) : null
+  if (exact) {
+    if (String(exact.unit ?? '') !== targetUnit || String(exact.kind ?? '') !== targetKind) {
+      throw bad(`Найдена позиция «${product.name}» с другой единицей или типом: ${String(exact.unit)}/${String(exact.kind)}. Создайте новую позицию или выберите подходящую`, 409)
+    }
+    if (Number(exact.active) !== 1) {
+      throw bad('Складская позиция с таким названием деактивирована - реактивируйте её или создайте новую', 409)
+    }
+  }
   if (stockItemId == null) {
     const { unit, kind } = stockUnitFromProductMeasure(product.measureName)
     const categoryGroupId = product.categoryId != null
@@ -308,6 +338,9 @@ function ensureStockItemForProduct(productId: number, requestedGroupId?: number 
     stockItemId = Number(info.lastInsertRowid)
   }
   db.prepare('UPDATE products SET stock_item_id=?, updated_at=? WHERE id=?').run(stockItemId, now(), productId)
+  // Полноценный товар каталога получает direct-норму и purchase-себестоимость,
+  // если для него ещё не настроена техкарта/норма. Существующие рецепты не перезаписываем.
+  ensureDirectProductSettings(productId, stockItemId)
   return { id: stockItemId, item: stockItemById(stockItemId) ?? { id: stockItemId, name: product.name } }
 }
 
@@ -492,15 +525,16 @@ export const adminStock = new Hono()
     const stockItemIds = p.stockItemIds?.length ? [...new Set(p.stockItemIds)] : null
     let movedProducts = 0
     let movedStockItems = 0
+    const categoryId = groupCategoryId(id)
     const movedProductIds = productIds
       ? [...productIds]
-      : (db.prepare(`SELECT id FROM products WHERE parent_product_id=?`).all(id) as Array<{ id: number }>).map((r) => Number(r.id))
+      : (db.prepare(`SELECT id FROM products WHERE parent_product_id=? OR (? IS NOT NULL AND parent_product_id IS NULL AND category_id=?)`).all(id, categoryId, categoryId) as Array<{ id: number }>).map((r) => Number(r.id))
     db.transaction(() => {
       if (productIds) {
         const upd = db.prepare(`UPDATE products SET parent_product_id=?, updated_at=? WHERE parent_product_id=? AND id=?`)
         for (const pid of productIds) movedProducts += upd.run(p.toGroupId, now(), id, pid).changes
       } else {
-        movedProducts = Number(db.prepare(`UPDATE products SET parent_product_id=?, updated_at=? WHERE parent_product_id=?`).run(p.toGroupId, now(), id).changes)
+        movedProducts = Number(db.prepare(`UPDATE products SET parent_product_id=?, updated_at=? WHERE parent_product_id=? OR (? IS NOT NULL AND parent_product_id IS NULL AND category_id=?)`).run(p.toGroupId, now(), id, categoryId, categoryId).changes)
       }
       if (stockItemIds) {
         const upd = db.prepare(`UPDATE stock_items SET group_id=?, updated_at=? WHERE group_id=? AND id=?`)
@@ -522,7 +556,7 @@ export const adminStock = new Hono()
       `SELECT p.id, p.name, p.measure AS measureName,
               p.parent_product_id AS groupId, p.category_id AS categoryId,
               g.name AS groupName, p.stock_item_id AS stockItemId,
-              si.name AS stockItemName, si.unit AS stockItemUnit
+              si.name AS stockItemName, si.unit AS stockItemUnit, si.active AS stockItemActive
          FROM products p
          LEFT JOIN products g ON g.id = p.parent_product_id AND COALESCE(g.is_group,0)=1
          LEFT JOIN stock_items si ON si.id = p.stock_item_id
@@ -531,9 +565,15 @@ export const adminStock = new Hono()
     ).all() as Array<{
       id: number; name: string; measureName: string | null
       groupId: number | null; categoryId: number | null; groupName: string | null
-      stockItemId: number | null; stockItemName: string | null; stockItemUnit: string | null
+      stockItemId: number | null; stockItemName: string | null; stockItemUnit: string | null; stockItemActive: number | null
     }>
-    const filtered = rows.filter((p) => {
+    const groupRows = db.prepare(`SELECT id, name FROM products WHERE COALESCE(is_group,0)=1`).all() as Array<{ id: number; name: string }>
+    const groupNames = new Map(groupRows.map((g) => [Number(g.id), g.name]))
+    const withEffectiveGroup = rows.map((p) => {
+      const effectiveId = effectiveParentGroupId({ id: Number(p.id), parent_product_id: p.groupId, category_id: p.categoryId })
+      return { ...p, groupId: effectiveId, groupName: effectiveId != null ? (groupNames.get(effectiveId) ?? p.groupName) : p.groupName }
+    })
+    const filtered = withEffectiveGroup.filter((p) => {
       if (groupId != null && groupId > 0 && p.groupId !== groupId) return false
       if (!q) return true
       const unit = stockUnitFromProductMeasure(p.measureName)
@@ -553,6 +593,7 @@ export const adminStock = new Hono()
           groupName: p.groupName,
           stockItemId: p.stockItemId,
           stockItemName: p.stockItemName,
+          stockItemActive: p.stockItemActive == null ? null : Number(p.stockItemActive) === 1,
         }
       }),
     })

@@ -131,16 +131,28 @@ export function writeOffSellByNorms(
         continue
       }
       const norms = normsFor.all(prod.id) as { stockItemId: number; qty: number }[]
+      let directItemId: number | null = null
       if (!norms.length) {
+        try {
+          const direct = db.prepare(
+            `SELECT p.stock_item_id AS id FROM products p
+               JOIN product_cost_settings s ON s.product_id=p.id AND s.cost_mode='purchase'
+              WHERE p.id=? AND p.stock_item_id IS NOT NULL`,
+          ).get(prod.id) as { id: number } | undefined
+          directItemId = direct?.id != null ? Number(direct.id) : null
+        } catch { /* legacy/minimal DB */ }
+      }
+      if (!norms.length && directItemId == null) {
         res.skippedNoNorms++
         continue
       }
-      if (mode === 'direct' && norms.length !== 1) {
+      const effectiveNorms = norms.length ? norms : [{ stockItemId: directItemId!, qty: 1 }]
+      if (mode === 'direct' && effectiveNorms.length !== 1) {
         res.skippedDirectInvalid++
         res.invalidDirectProductIds.push(prod.id)
         continue
       }
-      for (const n of norms) {
+      for (const n of effectiveNorms) {
         let need = n.qty * pos.qty
         // Уменьшаем ровно на посчитанное базовое молоко этого документа.
         const cut = reduce.get(Number(n.stockItemId)) ?? 0
@@ -243,10 +255,22 @@ export function restoreByPayback(
         let prod = findProduct.get(pos.productUuid, storeUuid) as { id: number } | undefined
         if (!prod) prod = findProductByAny.get(pos.productUuid, storeUuid) as { id: number } | undefined
         if (!prod) continue
-        for (const n of normsFor.all(prod.id) as { stockItemId: number; qty: number }[]) {
-          const need = n.qty * pos.qty
-          if (!(need > 0)) continue
-          target.set(n.stockItemId, (target.get(n.stockItemId) ?? 0) + need)
+        const norms = normsFor.all(prod.id) as { stockItemId: number; qty: number }[]
+        if (norms.length) {
+          for (const n of norms) {
+            const need = n.qty * pos.qty
+            if (!(need > 0)) continue
+            target.set(n.stockItemId, (target.get(n.stockItemId) ?? 0) + need)
+          }
+        } else {
+          try {
+            const direct = db.prepare(
+              `SELECT p.stock_item_id AS id FROM products p
+                 JOIN product_cost_settings s ON s.product_id=p.id AND s.cost_mode='purchase'
+                WHERE p.id=? AND p.stock_item_id IS NOT NULL`,
+            ).get(prod.id) as { id: number } | undefined
+            if (direct?.id != null) target.set(Number(direct.id), (target.get(Number(direct.id)) ?? 0) + pos.qty)
+          } catch { /* legacy/minimal DB */ }
         }
       }
     }

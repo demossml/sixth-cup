@@ -1882,6 +1882,19 @@ export const adminRoutes = new Hono()
       )
     }
     const productId = p.id ?? (db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id
+    // Держим группу товара и складскую группу согласованными с категорией,
+    // не перезаписывая явный parent_product_id.
+    const groupRef = db.prepare('SELECT parent_product_id AS parentProductId, category_id AS categoryId, stock_item_id AS stockItemId FROM products WHERE id=?').get(productId) as
+      | { parentProductId: number | null; categoryId: number | null; stockItemId: number | null }
+      | undefined
+    const effectiveGroupId = effectiveParentGroupId({ id: productId, parent_product_id: groupRef?.parentProductId ?? null, category_id: groupRef?.categoryId ?? null })
+    if (effectiveGroupId != null) {
+      if (groupRef?.parentProductId == null) db.prepare('UPDATE products SET parent_product_id=? WHERE id=?').run(effectiveGroupId, productId)
+      if (groupRef?.stockItemId != null) {
+        db.prepare('UPDATE stock_items SET group_id=COALESCE(group_id, ?), updated_at=? WHERE id=?')
+          .run(effectiveGroupId, t, groupRef.stockItemId)
+      }
+    }
     // Эффективная схема объёмов: undefined в теле = «не трогать» (цены всё равно применяем).
     const volumeSchemeId =
       p.volumeSchemeId !== undefined
