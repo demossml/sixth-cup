@@ -186,6 +186,53 @@ export function syncGroupToCategory(groupProductId: number): number | null {
   return Number(info.lastInsertRowid)
 }
 
+/** Import product-groups pulled from Evotor into the same Product/ProductUuid projection. */
+export function importEvotorGroups(storeUuid: string, remoteGroups: Array<Record<string, unknown>>): void {
+  ensureUnifiedGroups()
+  if (!remoteGroups.length) return
+  const remoteId = (g: Record<string, unknown>) => {
+    const v = g.id ?? g.uuid ?? g.productUuid
+    return typeof v === 'string' && v.trim() ? v.trim() : null
+  }
+  const rows = remoteGroups.map((g) => ({
+    evotorId: remoteId(g),
+    name: String(g.name ?? '').trim(),
+    parentEvotorId: typeof g.parent_id === 'string' ? g.parent_id : (typeof g.parentId === 'string' ? g.parentId : null),
+  })).filter((g) => g.evotorId && g.name)
+  if (!rows.length) return
+  const t = Date.now()
+  const mapped = new Map<string, number>()
+  db.transaction(() => {
+    for (const row of rows) {
+      const evotorId = row.evotorId
+      if (!evotorId) continue
+      const linked = db.prepare(
+        `SELECT product_id AS productId FROM product_store_links WHERE store_uuid=? AND evotor_uuid=? LIMIT 1`,
+      ).get(storeUuid, evotorId) as { productId: number } | undefined
+      let groupId: number | null = linked?.productId != null ? Number(linked.productId) : null
+      if (groupId == null) {
+        const local = db.prepare('SELECT id, name FROM products WHERE COALESCE(is_group,0)=1').all() as Array<{ id: number; name: string }>
+        groupId = local.find((g) => normalize(g.name) === normalize(row.name))?.id ?? null
+      }
+      if (groupId == null) groupId = createUnifiedGroup({ name: row.name, available: true })
+      db.prepare(
+        `INSERT INTO product_store_links(product_id, store_uuid, evotor_uuid, last_pulled_at, last_error)
+         VALUES(?, ?, ?, ?, NULL)
+         ON CONFLICT(product_id, store_uuid) DO UPDATE SET evotor_uuid=excluded.evotor_uuid, last_pulled_at=excluded.last_pulled_at, last_error=NULL`,
+      ).run(groupId, storeUuid, evotorId, t)
+      mapped.set(evotorId, groupId)
+    }
+    for (const row of rows) {
+      const groupId = mapped.get(row.evotorId)
+      if (!groupId) continue
+      const parentGroupId = row.parentEvotorId ? (mapped.get(row.parentEvotorId) ?? null) : null
+      db.prepare('UPDATE products SET parent_product_id=?, is_group=1, available=1, updated_at=? WHERE id=?')
+        .run(parentGroupId, t, groupId)
+      syncGroupToCategory(groupId)
+    }
+  })()
+}
+
 /** Effective Evotor parent for a product: explicit parent or its menu category group. */
 export function effectiveParentGroupId(product: { id: number; parent_product_id?: number | null; category_id?: number | null }): number | null {
   if (product.parent_product_id != null) return Number(product.parent_product_id)

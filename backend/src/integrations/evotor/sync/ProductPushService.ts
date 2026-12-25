@@ -6,6 +6,7 @@ import { evotorConfig } from '../../../config'
 import { log, shortId } from '../../../lib/logBuffer'
 import { buildCatalogToppings, ensureAddonSchemeSchema } from '../../../modules/catalog/addonScheme'
 import { groupArticleNumber, productArticleNumber } from '../../../modules/catalog/productIdentity'
+import { importEvotorGroups } from '../../../modules/groups/unified'
 
 const UUID_NS = '151071e8-88a4-44f6-b71a-b17c559f9b7d'
 
@@ -583,6 +584,10 @@ export class ProductPushService {
     this.ensureSchema()
     if (!this.api(storeUuid).isConfigured) return { imported: 0, updated: 0, links: 0 }
     const remote = await this.remoteProducts(storeUuid)
+    try {
+      const remoteGroups = await this.remoteGroups(storeUuid)
+      importEvotorGroups(storeUuid, remoteGroups)
+    } catch { /* product-groups endpoint may be unavailable */ }
     const now = Date.now()
     let imported = 0
     let updated = 0
