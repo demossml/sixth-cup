@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { db } from '../../db'
 import { bad } from '../../lib/errors'
 import { stockItemLinks } from './stock'
-import { deleteProductManualCost, saveProductManualCost } from './productCost'
+import { deleteProductManualCost, getProductCostSettings, saveProductCostSettings, saveProductManualCost } from './productCost'
 import {
   parseTechcardBuffer,
   parseTechcardText,
@@ -3239,3 +3239,51 @@ adminCostTechCards
     const removed = deleteProductManualCost(db, { productId, storeUuid: c.req.query('storeUuid') ?? '', by: roleOf(c) })
     return c.json({ ok: true, removed })
   })
+  .get('/cost/products/:productId/cost-settings', (c) => {
+    const productId = Number(c.req.param('productId'))
+    if (!Number.isInteger(productId) || productId <= 0) throw bad('invalid productId', 400)
+    const storeUuid = c.req.query('storeUuid') ?? ''
+    try {
+      return c.json({ ok: true, ...getProductCostSettings(db, { productId, storeUuid, at: Date.now() }) })
+    } catch (e) {
+      throw bad(e instanceof Error ? e.message : 'cost_settings_error', 400)
+    }
+  })
+  .put(
+    '/cost/products/:productId/cost-settings',
+    zValidator(
+      'json',
+      z.object({
+        costMode: z.enum(['auto', 'tech_card', 'purchase']),
+        stockItemId: z.number().int().positive().nullable().optional(),
+        normQty: z.number().finite().positive().max(1_000_000).nullable().optional(),
+        storeUuid: z.string().max(80).optional(),
+      }),
+    ),
+    (c) => {
+      requireWrite(c)
+      const productId = Number(c.req.param('productId'))
+      if (!Number.isInteger(productId) || productId <= 0) throw bad('invalid productId', 400)
+      const p = c.req.valid('json')
+      try {
+        const settings = saveProductCostSettings(db, {
+          productId,
+          costMode: p.costMode,
+          stockItemId: p.stockItemId ?? null,
+          normQty: p.normQty ?? null,
+          storeUuid: p.storeUuid ?? '',
+          by: roleOf(c),
+        })
+        if (settings.resolved.unitCostKop != null) {
+          db.prepare(`UPDATE products SET cost_price_kopecks=?, updated_at=? WHERE id=?`).run(
+            Math.round(settings.resolved.unitCostKop),
+            Date.now(),
+            productId,
+          )
+        }
+        return c.json({ ok: true, ...settings })
+      } catch (e) {
+        throw bad(e instanceof Error ? e.message : 'cost_settings_error', 400)
+      }
+    },
+  )

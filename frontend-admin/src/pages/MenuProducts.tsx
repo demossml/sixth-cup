@@ -14,6 +14,7 @@ import { CategoryPicker, MilkEditor, RolesEditor, SizeTechcardsBlock } from '../
 import { parseVisibleGroups, type VisibleGroupsState } from '../lib/visibleGroups'
 import { techCardBadge, techCardConflictProducts, techCardsByProduct } from '../lib/techCardSummary'
 import { manualNormWarning, normSourceBadge } from '../lib/stockItemCard'
+import ProductCostSourcePanel from '../components/ProductCostSourcePanel'
 import type { TechCardLike } from '../lib/techCardSummary'
 import { setParams } from '../lib/query'
 import { Badge, Banner, Button, Card, Check, ConfirmDialog, DataTable, Drawer, ErrorBox, Field, Input, Select, Spinner, Tabs, Toggle, useToast } from '../ui/kit'
@@ -818,6 +819,7 @@ if (!d) return <Drawer open={false} onClose={onClose} title="" children={null} /
       ) : (
         <p className="text-[12px] text-ink-secondary">Сохраните товар, чтобы задать нормы списания.</p>
       ))}
+      {d.id && <ProductCostSourcePanel productId={d.id} />}
     </Drawer>
   )
 }

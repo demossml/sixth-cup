@@ -1557,11 +1557,13 @@ export const adminRoutes = new Hono()
              g.visible_addon_groups AS groupVisibleAddonGroups,
              p.is_mono AS isMono, c.default_is_mono AS groupIsMono,
              p.is_combo AS isCombo, COALESCE(p.combo_auto_apply,1) AS comboAutoApply, p.is_dessert AS isDessert,
-             p.stock_item_id AS stockItemId, si.name AS stockItemName
+             p.stock_item_id AS stockItemId, si.name AS stockItemName,
+             COALESCE(pcm.cost_mode, 'auto') AS costMode
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
       LEFT JOIN product_groups g ON g.id = p.group_id
       LEFT JOIN stock_items si ON si.id = p.stock_item_id
+      LEFT JOIN product_cost_settings pcm ON pcm.product_id = p.id
       ORDER BY p.sort_order, p.id
     `).all() as Record<string, unknown>[]
     const links = db.prepare(`

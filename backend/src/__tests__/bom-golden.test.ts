@@ -61,7 +61,8 @@ function keyPaths(value: unknown, prefix = ''): string[] {
   if (value && typeof value === 'object') {
     return Object.entries(value as Record<string, unknown>)
       .flatMap(([k, v]) => {
-        const path = prefix ? `${prefix}.${k}` : k
+        const key = /^\d+$/.test(k) ? '*' : k
+        const path = prefix ? `${prefix}.${key}` : key
         return [path, ...keyPaths(v, path)]
       })
       .sort()
