@@ -643,6 +643,7 @@ export default function Stock() {
                           setGroupBusyId(g.id)
                           void api(`/stock/groups/${g.id}`, { method: 'PATCH', body: { showInClient: checked } })
                             .then(() => groups.reload())
+                            .catch(() => toast.push('Не удалось изменить видимость группы', 'bad'))
                             .finally(() => setGroupBusyId(null))
                         }}
                       />

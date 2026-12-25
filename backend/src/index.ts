@@ -15,6 +15,7 @@ import { ensureEvotorDirectoryFresh } from './integrations/evotor/directorySync'
 import { installProcessErrorHooks, log, shortId } from './lib/logBuffer'
 import { startAiBackgroundJobs } from './modules/ai/background'
 import { processPendingWebhookDeliveries } from './modules/external/webhooks'
+import { ensureUnifiedGroups } from './modules/groups/unified'
 
 installProcessErrorHooks()
 
@@ -34,6 +35,7 @@ try {
 }
 
 seedIfEmpty()
+try { ensureUnifiedGroups() } catch (e) { console.warn('[groups] unified mapping skipped', e) }
 
 try { const bf = backfillVoucherExpiry(); if (bf.updated) console.log('[vouchers] expiry backfill', bf) } catch (e) { console.warn('[vouchers] expiry backfill skipped', e) }
 serve({ fetch: app.fetch, port: config.port }, (info) => {
