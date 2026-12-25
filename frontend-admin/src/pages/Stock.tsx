@@ -633,6 +633,21 @@ export default function Stock() {
                     <div className="text-[12px] text-ink-secondary">
                       {g.parentName ? `Родитель: ${g.parentName} · ` : ''}UUID точек: {g.uuidsByStore?.length ?? 0}
                     </div>
+                    <label className="mt-1 flex items-center gap-2 text-[12px] text-ink-secondary">
+                      <input
+                        type="checkbox"
+                        checked={g.showInClient !== false}
+                        aria-label={`Показывать ${g.name} в клиентском приложении`}
+                        onChange={(e) => {
+                          const checked = e.target.checked
+                          setGroupBusyId(g.id)
+                          void api(`/stock/groups/${g.id}`, { method: 'PATCH', body: { showInClient: checked } })
+                            .then(() => groups.reload())
+                            .finally(() => setGroupBusyId(null))
+                        }}
+                      />
+                      Показывать в клиентском приложении
+                    </label>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <Button size="sm" variant="secondary" onClick={() => { setMoveGroup(g); setMoveTargetId(''); setGroupNote(null) }}>Переназначить</Button>

@@ -9,6 +9,7 @@ import { appUsersAdmin } from '../staff/appUsersAdmin'
 import { adminExternalRoutes } from '../external/routes'
 import { auditMiddleware } from './audit'
 import { enqueueProductSync } from './enqueue'
+import { ensureUnifiedGroups, syncCategoryToGroup } from '../groups/unified'
 import { timingSafeEqual } from 'node:crypto'
 import { looksLikeDrink } from '../loyalty/rules'
 import {
@@ -909,6 +910,7 @@ export const adminRoutes = new Hono()
   })
 
   .get('/categories', (c) => {
+    ensureUnifiedGroups()
     const categories = db.prepare(`
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
              decaf_filter AS decafFilter, selection_mode AS selectionMode,
@@ -960,7 +962,10 @@ export const adminRoutes = new Hono()
     ).run(p.name, p.sortOrder, p.available ? 1 : 0, p.parentId ?? null, p.decafFilter ? 1 : 0,
       rules.selectionMode, rules.minSelect, rules.maxSelect, rules.zeroLabel,
       p.defaultIsMono == null ? null : (p.defaultIsMono ? 1 : 0), t, t)
-    return c.json({ id: Number(r.lastInsertRowid) })
+    const id = Number(r.lastInsertRowid)
+    const groupId = syncCategoryToGroup(id)
+    if (groupId) enqueueProductSync([groupId])
+    return c.json({ id, groupId })
   })
 
   .patch('/categories/:id', zValidator('json', z.object({
@@ -1012,14 +1017,22 @@ export const adminRoutes = new Hono()
       Date.now(),
       id
     )
-    return c.json({ ok: true })
+    const groupId = syncCategoryToGroup(id)
+    if (groupId) enqueueProductSync([groupId])
+    return c.json({ ok: true, groupId })
   })
 
   .delete('/categories/:id', (c) => {
     const id = Number(c.req.param('id'))
     const used = db.prepare('SELECT COUNT(*) AS n FROM products WHERE category_id=?').get(id) as { n: number }
     if (used.n > 0) throw bad('Category has products', 409)
+    const linked = db.prepare('SELECT group_product_id AS groupProductId FROM categories WHERE id=?').get(id) as { groupProductId: number | null } | undefined
     db.prepare('DELETE FROM categories WHERE id=?').run(id)
+    if (linked?.groupProductId != null) {
+      const groupId = Number(linked.groupProductId)
+      db.prepare('UPDATE products SET available=0, updated_at=? WHERE id=? AND is_group=1').run(Date.now(), groupId)
+      enqueueProductSync([groupId])
+    }
     return c.json({ ok: true })
   })
 

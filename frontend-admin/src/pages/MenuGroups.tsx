@@ -105,7 +105,7 @@ function Groups({ products }: { products: Product[] }) {
           Для «молока», упаковки и прочих монопродуктов. У отдельного товара можно переопределить.
         </p>
         <Check checked={!!edit?.decafFilter} onChange={(v) => setEdit({ ...edit, decafFilter: v ? 1 : 0 })} label="Показывать фильтр «без кофеина»" />
-        <Check checked={!!edit?.available} onChange={(v) => setEdit({ ...edit, available: v ? 1 : 0 })} label="Показывать в приложении" />
+        <Check checked={!!edit?.available} onChange={(v) => setEdit({ ...edit, available: v ? 1 : 0 })} label="Показывать в клиентском приложении" />
       </Drawer>
       <ConfirmDialog open={!!del} title="Удалить группу?" danger confirmLabel="Удалить" onCancel={() => setDel(null)}
         onConfirm={async () => { if (del) await save(() => api(`/categories/${del.id}`, { method: 'DELETE' }), 'Группа удалена'); setDel(null) }}>«{del?.name}» будет удалена. В ней нет товаров.</ConfirmDialog>

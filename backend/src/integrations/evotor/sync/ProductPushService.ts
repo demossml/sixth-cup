@@ -111,10 +111,20 @@ export function toEvotorGroup(p: LocalProduct, parentGroupUuid: string | null = 
 
 /** Resolve Evotor parentUuid for a local product in a given store. */
 export function parentUuidFor(db: import('better-sqlite3').Database, product: LocalProduct, storeUuid: string): string | null {
-  if (product.parent_product_id == null) return null
+  let parentGroupId = product.parent_product_id == null ? null : Number(product.parent_product_id)
+  if (parentGroupId == null) {
+    try {
+      const cat = db.prepare('SELECT category_id AS categoryId FROM products WHERE id=?').get(product.id) as { categoryId: number | null } | undefined
+      if (cat?.categoryId != null) {
+        const mapped = db.prepare('SELECT group_product_id AS groupProductId FROM categories WHERE id=?').get(cat.categoryId) as { groupProductId: number | null } | undefined
+        if (mapped?.groupProductId != null) parentGroupId = Number(mapped.groupProductId)
+      }
+    } catch { /* legacy DB without categories.group_product_id */ }
+  }
+  if (parentGroupId == null) return null
   const row = db
     .prepare(`SELECT evotor_uuid FROM product_store_links WHERE product_id=? AND store_uuid=? AND evotor_uuid IS NOT NULL`)
-    .get(product.parent_product_id, storeUuid) as { evotor_uuid: string } | undefined
+    .get(parentGroupId, storeUuid) as { evotor_uuid: string } | undefined
   return row?.evotor_uuid ?? null
 }
 

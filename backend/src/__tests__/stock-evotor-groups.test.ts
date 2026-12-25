@@ -82,6 +82,28 @@ describe('stock items grouped by existing Evotor product groups', () => {
     expect(deleted.status).toBe(200)
   })
 
+  it('shares category group and warehouse group visibility both ways', async () => {
+    const name = 'Unified group ' + t
+    const created = await admin('POST', '/categories', { name, sortOrder: 0, available: true })
+    expect(created.status).toBe(200)
+    const groupId = Number(created.json.groupId)
+    expect(groupId).toBeGreaterThan(0)
+    const stock = await admin('GET', '/stock/groups')
+    expect(stock.json.groups.find((g: { id: number }) => g.id === groupId)).toMatchObject({ name, showInClient: true })
+    const hidden = await admin('PATCH', `/stock/groups/${groupId}`, { showInClient: false })
+    expect(hidden.status).toBe(200)
+    const cats = await admin('GET', '/categories')
+    expect(cats.json.categories.find((c: { id: number }) => c.id === created.json.id).available).toBe(0)
+    const shown = await admin('PATCH', `/categories/${created.json.id}`, { available: true })
+    expect(shown.status).toBe(200)
+    const stock2 = await admin('GET', '/stock/groups')
+    expect(stock2.json.groups.find((g: { id: number }) => g.id === groupId).showInClient).toBe(true)
+    const fromStock = await admin('POST', '/stock/groups', { name: 'Stock created ' + t })
+    expect(fromStock.status).toBe(201)
+    const cats2 = await admin('GET', '/categories')
+    expect(cats2.json.categories.some((c: { name: string }) => c.name === 'Stock created ' + t)).toBe(true)
+  })
+
   it('bulk assigns and clears group for selected items', async () => {
     const a = await admin('POST', '/stock/items', { name: 'Bulk A ' + t, unit: 'kg' })
     const b = await admin('POST', '/stock/items', { name: 'Bulk B ' + t, unit: 'kg' })

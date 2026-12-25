@@ -8,6 +8,7 @@ import { guestMenuConfig } from '../catalog/guestMenuConfig'
 import { getCashierMenu } from '../../lib/cashierMenu'
 import { yookassaConfigured } from '../payments/yookassa'
 import { guestUpsell, listCoffeePassOffers, listHomeSections, paymentMethods } from '../catalog/drinkitShowcase'
+import { ensureUnifiedGroups } from '../groups/unified'
 
 /** Часы по дням из `stores.hours_json` (7 элементов, null — выходной). Битый json → null. */
 function parseHours(raw: string | null): ({ open: string; close: string } | null)[] | null {
@@ -63,7 +64,20 @@ export function publicDirectory(storeUuid?: string | null) {
     id: number; name: string; legalName: string; taxRegime: string; vatRate: number; active: number
   }[]
 
+  ensureUnifiedGroups()
   const addonCats = new Set(resolveAddonsCategoryIds(db))
+  const allCategoryRows = db.prepare('SELECT id, parent_id AS parentId, available FROM categories').all() as Array<{ id: number; parentId: number | null; available: number }>
+  const hiddenCategoryIds = new Set(allCategoryRows.filter((c) => Number(c.available) === 0).map((c) => c.id))
+  let hiddenChanged = true
+  while (hiddenChanged) {
+    hiddenChanged = false
+    for (const c of allCategoryRows) {
+      if (c.parentId != null && hiddenCategoryIds.has(c.parentId) && !hiddenCategoryIds.has(c.id)) {
+        hiddenCategoryIds.add(c.id)
+        hiddenChanged = true
+      }
+    }
+  }
   let categories = (db.prepare(`
     SELECT id, name, sort_order AS sortOrder,
            parent_id AS parentId, decaf_filter AS decafFilter
@@ -113,6 +127,9 @@ export function publicDirectory(storeUuid?: string | null) {
 
   // P0: товары категории «Добавки» не показываем в PWA-меню (и при наличии storeUuid, и без).
   products = products.filter((p) => !(p.categoryId != null && addonCats.has(Number(p.categoryId))))
+  // showInClient=false скрывает группу и всё её поддерево только в PWA; в Эвотор остаётся всё.
+  categories = categories.filter((c) => !hiddenCategoryIds.has(c.id))
+  products = products.filter((p) => !(p.categoryId != null && hiddenCategoryIds.has(Number(p.categoryId))))
 
   // Папки-группы добавок (is_group=1) — контейнеры каталога, а не позиции меню.
   // У них category_id = NULL, поэтому фильтр по категории их не ловит.

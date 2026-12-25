@@ -14,6 +14,12 @@ import { featureFlagEnabled } from '../../lib/featureFlags'
 import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
 import { enqueueProductSync } from './enqueue'
+import {
+  createUnifiedGroup,
+  ensureUnifiedGroups,
+  groupCategoryId,
+  syncGroupToCategory,
+} from '../groups/unified'
 
 const now = () => Date.now()
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -149,15 +155,20 @@ function normalizeStockSearch(value: unknown): string {
 
 type EvotorGroup = {
   id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null; parentName: string | null
+  showInClient: boolean
   uuidsByStore: Array<{ storeUuid: string; uuid: string }>
 }
 
 function evotorGroups(storeUuid?: string | null): EvotorGroup[] {
+  ensureUnifiedGroups()
   const rows = db.prepare(
-    `SELECT g.id AS id, g.name AS name, g.parent_product_id AS parentId, pg.name AS parentName
-     FROM products g LEFT JOIN products pg ON pg.id=g.parent_product_id
+    `SELECT g.id AS id, g.name AS name, g.parent_product_id AS parentId, pg.name AS parentName,
+            COALESCE(c.available, 1) AS showInClient
+     FROM products g
+     LEFT JOIN products pg ON pg.id=g.parent_product_id
+     LEFT JOIN categories c ON c.group_product_id=g.id
      WHERE g.is_group=1 AND COALESCE(g.available,1)=1 ORDER BY g.name COLLATE NOCASE, g.id`,
-  ).all() as Array<{ id: number; name: string; parentId: number | null; parentName: string | null }>
+  ).all() as Array<{ id: number; name: string; parentId: number | null; parentName: string | null; showInClient: number }>
   const links = db.prepare(
     `SELECT product_id AS productId, store_uuid AS storeUuid, evotor_uuid AS evotorUuid
      FROM product_store_links WHERE evotor_uuid IS NOT NULL ORDER BY store_uuid, product_id`,
@@ -177,6 +188,7 @@ function evotorGroups(storeUuid?: string | null): EvotorGroup[] {
     parentId: g.parentId == null ? null : Number(g.parentId),
     parentUuid: pick(g.parentId == null ? null : Number(g.parentId)),
     parentName: g.parentName ?? null,
+    showInClient: Number(g.showInClient ?? 1) !== 0,
     uuidsByStore: byProduct.get(Number(g.id)) ?? [],
   }))
 }
@@ -249,7 +261,12 @@ function auditStock(c: { set: (k: string, v: unknown) => void }, payload: Record
 }
 
 function stockGroupRelationCounts(groupId: number) {
-  const products = db.prepare(`SELECT id, name FROM products WHERE parent_product_id=? AND COALESCE(is_group,0)=0 ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
+  const categoryId = groupCategoryId(groupId)
+  const products = db.prepare(
+    `SELECT id, name FROM products
+     WHERE COALESCE(is_group,0)=0 AND (parent_product_id=? OR (? IS NOT NULL AND category_id=?))
+     ORDER BY id`,
+  ).all(groupId, categoryId, categoryId) as Array<{ id: number; name: string }>
   const childGroups = db.prepare(`SELECT id, name FROM products WHERE parent_product_id=? AND COALESCE(is_group,0)=1 ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
   const stockItems = db.prepare(`SELECT id, name FROM stock_items WHERE group_id=? ORDER BY id`).all(groupId) as Array<{ id: number; name: string }>
   return { products, childGroups, stockItems }
@@ -314,17 +331,50 @@ export const adminStock = new Hono()
       if (parent.parentId === parentId) throw bad('Цикл в иерархии групп', 400)
       next = Number(parent.parentId)
     }
-    const t = now()
-    const info = db.prepare(
-      `INSERT INTO products(name, price, available, is_group, parent_product_id, sort_order, catalog_source, created_at, updated_at)
-       VALUES(?, 0, 1, 1, ?, 0, 'SIXTH_CUP', ?, ?)`,
-    ).run(name, parentId, t, t)
-    const id = Number(info.lastInsertRowid)
+    const id = createUnifiedGroup({ name, parentProductId: parentId, available: true })
     enqueueProductSync([id])
     const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
-    const group = evotorGroups(storeUuid).find((g) => g.id === id) ?? { id, uuid: null, name, parentId, parentUuid: null, parentName: null, uuidsByStore: [] }
+    const group = evotorGroups(storeUuid).find((g) => g.id === id) ?? { id, uuid: null, name, parentId, parentUuid: null, parentName: null, showInClient: true, uuidsByStore: [] }
     auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Создана группа «${name}»`, after: { id, name, parentId } })
     return c.json({ ok: true, group }, 201)
+  })
+
+  .patch('/stock/groups/:id', zValidator('json', z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    parentId: z.number().int().positive().nullable().optional(),
+    showInClient: z.boolean().optional(),
+  })), (c) => {
+    const id = Number(c.req.param('id'))
+    const p = c.req.valid('json')
+    if (!Number.isInteger(id) || id <= 0) throw bad('Invalid group id', 400)
+    const group = db.prepare(`SELECT id, name, parent_product_id AS parentId FROM products WHERE id=? AND is_group=1 AND COALESCE(available,1)=1`).get(id) as { id: number; name: string; parentId: number | null } | undefined
+    if (!group) throw bad('Группа Эвотор не найдена', 404)
+    const name = p.name !== undefined ? p.name.trim() : group.name
+    if (p.name !== undefined) {
+      const dup = db.prepare(`SELECT id, name FROM products WHERE is_group=1 AND id<>? AND COALESCE(available,1)=1`).all(id) as Array<{ id: number; name: string }>
+      if (dup.some((g) => normalizeStockSearch(g.name) === normalizeStockSearch(name))) throw bad('Группа с таким названием уже существует', 409)
+    }
+    const nextParentId = p.parentId !== undefined ? p.parentId : group.parentId
+    if (nextParentId != null) {
+      validateStockGroupId(nextParentId)
+      if (nextParentId === id || descendantGroupIds(id, evotorGroups(null)).has(nextParentId)) throw bad('Нельзя перенести группу в саму себя или потомка', 400)
+    }
+    db.prepare(`UPDATE products SET name=?, parent_product_id=?, updated_at=? WHERE id=? AND is_group=1`).run(name, nextParentId, now(), id)
+    const categoryId = groupCategoryId(id) ?? syncGroupToCategory(id)
+    if (categoryId != null && p.showInClient !== undefined) {
+      db.prepare('UPDATE categories SET available=?, updated_at=? WHERE id=?').run(p.showInClient ? 1 : 0, now(), categoryId)
+    }
+    if (categoryId != null) {
+      const cat = db.prepare('SELECT available FROM categories WHERE id=?').get(categoryId) as { available: number } | undefined
+      if (cat && p.showInClient === undefined) {
+        // keep existing client visibility unchanged
+      }
+    }
+    enqueueProductSync([id])
+    const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
+    const updated = evotorGroups(storeUuid).find((g) => g.id === id)
+    auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Изменена группа «${name}»`, after: { name, parentId: nextParentId, showInClient: p.showInClient } })
+    return c.json({ ok: true, group: updated ?? null })
   })
 
   .delete('/stock/groups/:id', (c) => {
@@ -347,6 +397,10 @@ export const adminStock = new Hono()
       }, 409)
     }
     db.prepare(`UPDATE products SET available=0, updated_at=? WHERE id=?`).run(now(), id)
+    const linkedCategoryId = groupCategoryId(id)
+    if (linkedCategoryId != null) {
+      db.prepare('UPDATE categories SET available=0, updated_at=? WHERE id=?').run(now(), linkedCategoryId)
+    }
     enqueueProductSync([id])
     auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Удалена пустая группа «${group.name}»` })
     return c.json({ ok: true, deleted: true, id })

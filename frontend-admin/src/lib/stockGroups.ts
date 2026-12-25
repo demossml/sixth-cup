@@ -6,6 +6,7 @@ export type StockGroup = {
   parentId: number | null
   parentUuid: string | null
   parentName?: string | null
+  showInClient?: boolean
   uuidsByStore?: Array<{ storeUuid: string; uuid: string }>
 }
 
