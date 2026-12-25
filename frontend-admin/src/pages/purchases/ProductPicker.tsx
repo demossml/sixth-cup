@@ -6,7 +6,7 @@ import { stockGroupDescendantIds, stockGroupOptions, type StockGroup } from '../
 type Rect = { top: number; left: number; width: number }
 
 export default function ProductPicker({
-  value, options, onChange, disabled, error, autoFocus, onEnter, onCreate, groups = [],
+  value, options, onChange, disabled, error, autoFocus, onEnter, onCreate, onCreateFromCatalog, groups = [],
 }: {
   value: string
   options: PickerOption[]
@@ -16,6 +16,7 @@ export default function ProductPicker({
   autoFocus?: boolean
   onEnter?: () => void
   onCreate?: (query: string, groupId?: number | null) => void
+  onCreateFromCatalog?: (productId: number) => void
   groups?: StockGroup[]
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -89,6 +90,11 @@ export default function ProductPicker({
     return base === q || norm(o.label) === q
   })
   const choose = (o: PickerOption) => {
+    if (o.unlinked && o.catalogProductId) {
+      setOpen(false)
+      onCreateFromCatalog?.(o.catalogProductId)
+      return
+    }
     onChange(String(o.id))
     setQuery(o.label)
     setOpen(false)
@@ -131,6 +137,7 @@ export default function ProductPicker({
         >
           <span>{o.label}</span>
           {o.inactive && <span className="inv-picker__note">неактивен</span>}
+          {o.unlinked && <span className="inv-picker__note">создать на складе</span>}
         </button>
       ))}
       {onCreate && q && !exactQuery && (

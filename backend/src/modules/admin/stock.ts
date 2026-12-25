@@ -13,6 +13,7 @@ import { log } from '../../lib/logBuffer'
 import { featureFlagEnabled } from '../../lib/featureFlags'
 import { assertPeriodOpen } from './periodLocks'
 import { localDayString } from '../../lib/businessDay'
+import { productArticleNumber } from '../catalog/productIdentity'
 import { enqueueProductSync } from './enqueue'
 import {
   createUnifiedGroup,
@@ -246,6 +247,70 @@ function resolveStockGroupInput(input: {
   return undefined
 }
 
+function stockUnitFromProductMeasure(measure: string | null | undefined): { unit: string; kind: 'raw' | 'unit' } {
+  const m = String(measure ?? '').trim().toLowerCase()
+  if (['кг', 'kg', 'килограмм'].includes(m)) return { unit: 'kg', kind: 'raw' }
+  if (['л', 'l', 'литр'].includes(m)) return { unit: 'l', kind: 'raw' }
+  if (['г', 'g', 'грамм'].includes(m)) return { unit: 'g', kind: 'raw' }
+  if (['мл', 'ml', 'миллилитр'].includes(m)) return { unit: 'ml', kind: 'raw' }
+  return { unit: 'pcs', kind: 'unit' }
+}
+
+function ensureStockItemForProduct(productId: number, requestedGroupId?: number | null): { id: number; item: Record<string, unknown> } {
+  const product = db.prepare(
+    `SELECT id, name, measure AS measureName,
+            COALESCE(is_group,0) AS isGroup, parent_product_id AS parentGroupId,
+            category_id AS categoryId, stock_item_id AS stockItemId
+       FROM products WHERE id=?`,
+  ).get(productId) as {
+    id: number; name: string; measureName: string | null; isGroup: number
+    parentGroupId: number | null
+    categoryId: number | null; stockItemId: number | null
+  } | undefined
+  if (!product) throw bad('Товар каталога не найден', 404)
+  if (Number(product.isGroup) === 1) throw bad('Группа не является товаром', 400)
+  if (product.stockItemId != null) {
+    const linked = db.prepare('SELECT id FROM stock_items WHERE id=?').get(product.stockItemId)
+    if (linked) {
+      const item = stockItemById(product.stockItemId)
+      if (item) return { id: product.stockItemId, item }
+    }
+  }
+  const exact = findStockItemByName(product.name)
+  let stockItemId = exact ? Number(exact.id) : null
+  if (stockItemId == null) {
+    const { unit, kind } = stockUnitFromProductMeasure(product.measureName)
+    const categoryGroupId = product.categoryId != null
+      ? Number((db.prepare('SELECT group_product_id AS id FROM categories WHERE id=?').get(product.categoryId) as { id: number | null } | undefined)?.id ?? 0) || null
+      : null
+    const nextGroupId = requestedGroupId !== undefined
+      ? validateStockGroupId(requestedGroupId)
+      : (product.parentGroupId ?? categoryGroupId)
+    const t = now()
+    const info = db.prepare(
+      `INSERT INTO stock_items(name, sku, kind, unit, min_qty, multiplicity, shelf_life_days, default_supplier_id, notes, active, group_id, created_at, updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      product.name,
+      productArticleNumber(productId),
+      kind,
+      unit,
+      0,
+      1,
+      null,
+      null,
+      null,
+      1,
+      nextGroupId,
+      t,
+      t,
+    )
+    stockItemId = Number(info.lastInsertRowid)
+  }
+  db.prepare('UPDATE products SET stock_item_id=?, updated_at=? WHERE id=?').run(stockItemId, now(), productId)
+  return { id: stockItemId, item: stockItemById(stockItemId) ?? { id: stockItemId, name: product.name } }
+}
+
 function descendantGroupIds(rootId: number, groups: EvotorGroup[]): Set<number> {
   const out = new Set<number>([rootId])
   let changed = true
@@ -447,6 +512,60 @@ export const adminStock = new Hono()
     enqueueProductSync([...new Set([id, ...movedProductIds, ...(p.toGroupId ? [p.toGroupId] : [])])])
     auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Перенос из группы «${group.name}»`, after: { toGroupId: p.toGroupId, movedProducts, movedStockItems } })
     return c.json({ ok: true, movedProducts, movedStockItems, toGroupId: p.toGroupId })
+  })
+
+  .get('/stock/catalog-products', (c) => {
+    const rawQ = c.req.query('q') || ''
+    const q = normalizeStockSearch(rawQ)
+    const groupId = c.req.query('groupId') ? Number(c.req.query('groupId')) : null
+    const rows = db.prepare(
+      `SELECT p.id, p.name, p.measure AS measureName,
+              p.parent_product_id AS groupId, p.category_id AS categoryId,
+              g.name AS groupName, p.stock_item_id AS stockItemId,
+              si.name AS stockItemName, si.unit AS stockItemUnit
+         FROM products p
+         LEFT JOIN products g ON g.id = p.parent_product_id AND COALESCE(g.is_group,0)=1
+         LEFT JOIN stock_items si ON si.id = p.stock_item_id
+        WHERE COALESCE(p.is_group,0)=0
+        ORDER BY p.name COLLATE NOCASE`,
+    ).all() as Array<{
+      id: number; name: string; measureName: string | null
+      groupId: number | null; categoryId: number | null; groupName: string | null
+      stockItemId: number | null; stockItemName: string | null; stockItemUnit: string | null
+    }>
+    const filtered = rows.filter((p) => {
+      if (groupId != null && groupId > 0 && p.groupId !== groupId) return false
+      if (!q) return true
+      const unit = stockUnitFromProductMeasure(p.measureName)
+      return normalizeStockSearch(`${p.name} ${productArticleNumber(Number(p.id))} ${p.groupName ?? ''} ${unit.unit}`).includes(q)
+    })
+    return c.json({
+      ok: true,
+      products: filtered.map((p) => {
+        const unit = stockUnitFromProductMeasure(p.measureName)
+        return {
+          id: Number(p.id),
+          name: p.name,
+          sku: productArticleNumber(Number(p.id)),
+          unit: p.stockItemUnit ?? unit.unit,
+          kind: unit.kind,
+          groupId: p.groupId,
+          groupName: p.groupName,
+          stockItemId: p.stockItemId,
+          stockItemName: p.stockItemName,
+        }
+      }),
+    })
+  })
+
+  .post('/stock/items/from-product', zValidator('json', z.object({
+    productId: z.number().int().positive(),
+    groupId: z.number().int().positive().nullable().optional(),
+  })), (c) => {
+    const p = c.req.valid('json')
+    const result = ensureStockItemForProduct(p.productId, p.groupId)
+    auditStock(c, { entity: 'stock-items', entityId: String(result.id), summary: `Товар каталога привязан к складской позиции`, after: { productId: p.productId, stockItemId: result.id } })
+    return c.json({ ok: true, id: result.id, item: result.item }, 201)
   })
 
   .get('/stock/items', (c) => {

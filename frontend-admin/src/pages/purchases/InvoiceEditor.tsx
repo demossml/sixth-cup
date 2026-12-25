@@ -22,6 +22,7 @@ export default function InvoiceEditor({
   const [busy, setBusy] = useState('')
   const detail = useApi<{ invoice: InvoiceDetail; lines: InvoiceLine[] }>(invoiceId ? `/purchases/invoices/${invoiceId}` : null)
   const items = useApi<{ items: StockItemOption[] }>(invoiceId ? '/stock/items?active=1' : null)
+  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null }> }>(invoiceId ? '/stock/catalog-products' : null)
   const stores = useApi<{ stores: StoreOption[] }>(invoiceId ? '/stock/stores' : null)
   const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>(invoiceId ? '/stock/groups' : null)
   const [dateValue, setDateValue] = useState('')
@@ -44,7 +45,7 @@ export default function InvoiceEditor({
 
   useEffect(() => {
     if (!invoiceId) return
-    detail.reload(); items.reload(); stores.reload(); groups.reload()
+    detail.reload(); items.reload(); stores.reload(); groups.reload(); catalog.reload()
     setBusy(''); setShowErrors(false); setConfirmClose(false); setFocusKey(null); setTouched(new Set())
   }, [invoiceId])
 
@@ -89,8 +90,15 @@ export default function InvoiceEditor({
     for (const it of items.data?.items ?? []) map.set(it.id, { id: it.id, label: `${it.name} (${it.unit})`, unit: it.unit, sku: it.sku ?? null, groupId: it.groupId ?? null, groupName: it.groupName ?? null })
     for (const l of lines) if (!map.has(l.stockItemId)) map.set(l.stockItemId, { id: l.stockItemId, label: `${l.itemName} (${l.unit})`, unit: l.unit, inactive: true })
     for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
+    for (const p of catalog.data?.products ?? []) {
+      if (p.stockItemId != null) {
+        if (!map.has(p.stockItemId)) map.set(p.stockItemId, { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id })
+      } else if (!map.has(-p.id)) {
+        map.set(-p.id, { id: -p.id, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id, unlinked: true })
+      }
+    }
     return [...map.values()]
-  }, [items.data, lines, createdItems])
+  }, [items.data, lines, createdItems, catalog.data])
 
   const lockedReason = !inv ? undefined
     : inv.status !== 'draft' ? `Накладная ${inv.status === 'posted' ? 'проведена' : 'отменена'} — редактирование недоступно.`
@@ -144,6 +152,20 @@ export default function InvoiceEditor({
     setFocusKey(r.key)
     setShowErrors(false)
   }
+  const ensureCatalogProduct = async (rowKey: string, productId: number) => {
+    try {
+      const r = await api<{ id: number; item: { id: number; name: string; unit: string } }>('/stock/items/from-product', { method: 'POST', body: { productId } })
+      const item = r.item
+      const opt: PickerOption = { id: item.id, label: `${item.name} (${item.unit})`, unit: item.unit, catalogProductId: productId }
+      setCreatedItems((all) => all.some((x) => x.id === opt.id) ? all : [...all, opt])
+      updateRow(rowKey, { stockItemId: String(opt.id), lineId: undefined })
+      items.reload(); catalog.reload()
+      toast.push(`Позиция «${item.name}» привязана к складу`)
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : 'Не удалось создать складскую позицию', 'bad')
+    }
+  }
+
   const selectCreatedItem = (rowKey: string, item: PickerOption) => {
     setRows((all) => all.map((r) => r.key === rowKey ? { ...r, stockItemId: String(item.id), lineId: undefined } : r))
     setTouched((prev) => new Set(prev).add(rowKey))
@@ -275,6 +297,7 @@ export default function InvoiceEditor({
                     onRemove={removeRow}
                     onAdd={addRow}
                     onCreate={(key, query, groupId) => setCreateItem({ key, query, groupId })}
+                    onCreateFromCatalog={ensureCatalogProduct}
                   />
                 )}
             </div>

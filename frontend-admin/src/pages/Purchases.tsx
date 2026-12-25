@@ -94,6 +94,7 @@ export default function Purchases() {
   }, [suppliers.data, supplierQuery])
   const debt = useApi<{ debts: Debt[] }>('/purchases/debt')
   const items = useApi<{ items: StockItem[] }>('/stock/items?active=1')
+  const catalog = useApi<{ products: Array<{ id: number; name: string; sku: string | null; unit: string; groupId: number | null; groupName: string | null; stockItemId: number | null }> }>('/stock/catalog-products')
   const groups = useApi<{ groups: Array<{ id: number; uuid: string | null; name: string; parentId: number | null; parentUuid: string | null }> }>('/stock/groups')
   // D-19: точка прихода. Пусто — «общий склад».
   const stores = useApi<{ stores: StoreOption[] }>('/stock/stores')
@@ -111,13 +112,28 @@ export default function Purchases() {
     for (const it of createdItems) if (!map.has(it.id)) map.set(it.id, it)
     return [...map.values()]
   }, [items.data, createdItems])
-  const itemOptions = useMemo<PickerOption[]>(() => allItems.map((it) => ({
-    id: it.id,
-    label: `${it.name} (${it.packageQty && it.packageQty > 1 ? `${it.packageQty} ${it.unit} / упак.` : it.unit})`,
-    unit: it.unit,
-    groupId: it.groupId ?? null,
-    groupName: it.groupName ?? null,
-  })), [allItems])
+  const itemOptions = useMemo<PickerOption[]>(() => {
+    const options: PickerOption[] = allItems.map((it) => ({
+      id: it.id,
+      label: `${it.name} (${it.packageQty && it.packageQty > 1 ? `${it.packageQty} ${it.unit} / упак.` : it.unit})`,
+      unit: it.unit,
+      groupId: it.groupId ?? null,
+      groupName: it.groupName ?? null,
+    }))
+    const byId = new Map(options.map((o) => [o.id, o]))
+    for (const p of catalog.data?.products ?? []) {
+      if (p.stockItemId != null) {
+        if (!byId.has(p.stockItemId)) {
+          const opt: PickerOption = { id: p.stockItemId, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id }
+          options.push(opt); byId.set(opt.id, opt)
+        }
+      } else if (!byId.has(-p.id)) {
+        const opt: PickerOption = { id: -p.id, label: `${p.name} (${p.unit})`, unit: p.unit, sku: p.sku, groupId: p.groupId, groupName: p.groupName, catalogProductId: p.id, unlinked: true }
+        options.push(opt); byId.set(opt.id, opt)
+      }
+    }
+    return options
+  }, [allItems, catalog.data])
   const selectedItem = (stockItemId: string) =>
     allItems.find((it) => String(it.id) === stockItemId)
   const packQty = (stockItemId: string) => {
@@ -125,10 +141,22 @@ export default function Purchases() {
     return item?.packageQty && item.packageQty > 0 ? item.packageQty : 1
   }
 
-  const reloadAll = () => { invoices.reload(); suppliers.reload(); debt.reload() }
+  const reloadAll = () => { invoices.reload(); suppliers.reload(); debt.reload(); items.reload(); catalog.reload() }
 
   const selectLineItem = (rowKey: string, item: PickerOption) => {
     setLines((all) => all.map((x) => x.key === rowKey ? { ...x, stockItemId: String(item.id) } : x))
+  }
+  const ensureCatalogProduct = async (rowKey: string, productId: number) => {
+    try {
+      const r = await api<{ id: number; item: { id: number; name: string; unit: string } }>('/stock/items/from-product', { method: 'POST', body: { productId } })
+      const item = r.item
+      setCreatedItems((all) => all.some((x) => x.id === item.id) ? all : [...all, { id: item.id, name: item.name, unit: item.unit, packageQty: null, groupId: null }])
+      setLines((all) => all.map((x) => x.key === rowKey ? { ...x, stockItemId: String(item.id) } : x))
+      items.reload(); catalog.reload()
+      toast.push(`Позиция «${item.name}» привязана к складу`)
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : 'Не удалось создать складскую позицию', 'bad')
+    }
   }
   const handleCreated = (item: PickerOption) => {
     if (!createItem) return
@@ -391,6 +419,7 @@ export default function Purchases() {
                     options={itemOptions}
                     onChange={(id) => setLines((all) => all.map((x) => x.key === line.key ? { ...x, stockItemId: id } : x))}
                     onCreate={(query, groupId) => setCreateItem({ key: line.key, query, groupId })}
+                    onCreateFromCatalog={(productId) => void ensureCatalogProduct(line.key, productId)}
                     groups={groups.data?.groups ?? []}
                   />
                 </Field>

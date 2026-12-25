@@ -28,7 +28,7 @@ function useMobile() {
 }
 
 export default function InvoiceLinesTable({
-  rows, options, groups, editable, errors, dirty, focusKey, onChange, onRemove, onAdd, onCreate,
+  rows, options, groups, editable, errors, dirty, focusKey, onChange, onRemove, onAdd, onCreate, onCreateFromCatalog,
 }: {
   rows: RowDraft[]
   options: PickerOption[]
@@ -41,6 +41,7 @@ export default function InvoiceLinesTable({
   onRemove: (key: string) => void
   onAdd: () => void
   onCreate?: (key: string, query: string, groupId?: number | null) => void
+  onCreateFromCatalog?: (key: string, productId: number) => void
 }) {
   const mobile = useMobile()
   const body = mobile ? (
@@ -57,6 +58,7 @@ export default function InvoiceLinesTable({
           onChange={(patch) => onChange(r.key, patch)}
           onRemove={() => onRemove(r.key)}
           onCreate={onCreate ? (q, gid) => onCreate(r.key, q, gid) : undefined}
+          onCreateFromCatalog={onCreateFromCatalog ? (pid) => onCreateFromCatalog(r.key, pid) : undefined}
           groups={groups}
           onEnterLast={editable && i === rows.length - 1 ? onAdd : undefined}
         />
@@ -99,6 +101,7 @@ export default function InvoiceLinesTable({
                     autoFocus={r.key === focusKey}
                     onEnter={onEnter}
                     onCreate={onCreate ? (q, gid) => onCreate(r.key, q, gid) : undefined}
+                    onCreateFromCatalog={onCreateFromCatalog ? (pid) => onCreateFromCatalog(r.key, pid) : undefined}
                     groups={groups}
                     onChange={(stockItemId) => onChange(r.key, { stockItemId, lineId: stockItemId === r.stockItemId ? r.lineId : undefined })}
                   />
