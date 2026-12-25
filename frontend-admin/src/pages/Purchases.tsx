@@ -454,6 +454,7 @@ export default function Purchases() {
         initialGroupId={createItem?.groupId ?? null}
         onClose={() => setCreateItem(null)}
         onCreated={handleCreated}
+        onGroupCreated={() => groups.reload()}
         onExisting={(item) => {
           if (!createItem) return
           selectLineItem(createItem.key, item)

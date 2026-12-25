@@ -3,6 +3,7 @@ import { api, ApiError } from '../../api/client'
 import { Button, Field, Input, Select } from '../../ui/kit'
 import type { PickerOption } from './invoiceModel'
 import { stockGroupOptions, type StockGroup } from '../../lib/stockGroups'
+import StockGroupCreateModal from '../../components/StockGroupCreateModal'
 
 type StockItemResponse = {
   id: number
@@ -11,7 +12,7 @@ type StockItemResponse = {
 
 export default function StockItemModal({
   open, initialName, defaultSupplierId, groups = [], initialGroupId,
-  onClose, onCreated, onExisting,
+  onClose, onCreated, onExisting, onGroupCreated,
 }: {
   open: boolean
   initialName: string
@@ -21,12 +22,15 @@ export default function StockItemModal({
   onClose: () => void
   onCreated: (item: PickerOption) => void
   onExisting?: (item: PickerOption) => void
+  onGroupCreated?: () => void
 }) {
   const [name, setName] = useState(initialName)
   const [sku, setSku] = useState('')
   const [kind, setKind] = useState<'raw' | 'unit'>('raw')
   const [unit, setUnit] = useState<'kg' | 'l' | 'pcs' | 'g' | 'ml'>('kg')
   const [groupId, setGroupId] = useState('')
+  const [groupList, setGroupList] = useState<StockGroup[]>(groups)
+  const [groupCreateOpen, setGroupCreateOpen] = useState(false)
   const [minQty, setMinQty] = useState('0')
   const [shelfLifeDays, setShelfLifeDays] = useState('')
   const [notes, setNotes] = useState('')
@@ -39,8 +43,14 @@ export default function StockItemModal({
     setName(initialName)
     setSku(''); setKind('raw'); setUnit('kg'); setMinQty('0'); setShelfLifeDays(''); setNotes('')
     setGroupId(initialGroupId != null ? String(initialGroupId) : '')
+    setGroupList(groups)
+    setGroupCreateOpen(false)
     setError(''); setExisting(null); setBusy(false)
   }, [open, initialName, initialGroupId])
+
+  useEffect(() => {
+    if (open) setGroupList(groups)
+  }, [open, groups])
 
   useEffect(() => {
     if (!open) return
@@ -103,10 +113,13 @@ export default function StockItemModal({
             <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={200} placeholder="Например: Ванильный сироп" />
           </Field>
           <Field label="Группа Эвотор" hint="необязательно">
-            <Select value={groupId} onChange={(e) => setGroupId(e.target.value)} aria-label="Группа Эвотор">
-              <option value="">Без группы</option>
-              {stockGroupOptions(groups).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-            </Select>
+            <div className="flex gap-2">
+              <Select value={groupId} onChange={(e) => setGroupId(e.target.value)} aria-label="Группа Эвотор">
+                <option value="">Без группы</option>
+                {stockGroupOptions(groupList).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+              </Select>
+              <Button size="sm" variant="secondary" onClick={() => setGroupCreateOpen(true)}>Создать группу</Button>
+            </div>
           </Field>
           <div className="inv-stock-modal__grid">
             <Field label="Тип">
@@ -152,6 +165,17 @@ export default function StockItemModal({
           <Button loading={busy} disabled={!name.trim()} onClick={() => void submit()}>Создать и выбрать</Button>
         </div>
       </div>
+      <StockGroupCreateModal
+        open={groupCreateOpen}
+        groups={groupList}
+        initialParentId={groupId ? Number(groupId) : null}
+        onClose={() => setGroupCreateOpen(false)}
+        onCreated={(g) => {
+          setGroupList((prev) => prev.some((x) => x.id === g.id) ? prev : [...prev, g])
+          setGroupId(String(g.id))
+          onGroupCreated?.()
+        }}
+      />
     </div>
   )
 }

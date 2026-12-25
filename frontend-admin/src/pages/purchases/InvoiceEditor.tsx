@@ -307,6 +307,7 @@ export default function InvoiceEditor({
         initialGroupId={createItem?.groupId ?? null}
         onClose={() => setCreateItem(null)}
         onCreated={handleCreated}
+        onGroupCreated={() => groups.reload()}
         onExisting={(item) => { if (createItem) selectCreatedItem(createItem.key, item); toast.push('Выбрана существующая позиция') }}
       />
       <ConfirmDialog

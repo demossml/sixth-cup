@@ -14,6 +14,7 @@ import { deactivatedHint, entityStatusLabel } from '../lib/format'
 import RecipesTab from './stock/RecipesTab'
 import { stockGroupOptions, type StockGroup } from '../lib/stockGroups'
 import WriteoffsTab from './stock/WriteoffsTab'
+import StockGroupCreateModal from '../components/StockGroupCreateModal'
 
 type StockItem = {
   id: number; name: string; sku: string | null; kind: string; unit: string
@@ -69,6 +70,7 @@ export default function Stock() {
   const [itemActive, setItemActive] = useState('')
   const [itemIncludeChildren, setItemIncludeChildren] = useState(true)
   const [groupQueryInput, setGroupQueryInput] = useState('')
+  const [groupCreate, setGroupCreate] = useState<{ open: boolean; parentId?: number | null; target?: 'tab' | 'new' | 'item' }>({ open: false })
   useEffect(() => {
     const timer = window.setTimeout(() => setItemQuery(itemQueryInput), 180)
     return () => window.clearTimeout(timer)
@@ -342,10 +344,13 @@ export default function Stock() {
               </Select>
             </Field>
             <Field label="Группа Эвотор" hint="необязательно">
-              <Select value={newGroupId} onChange={(e) => setNewGroupId(e.target.value)}>
-                <option value="">Без группы</option>
-                {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-              </Select>
+              <div className="flex gap-2">
+                <Select value={newGroupId} onChange={(e) => setNewGroupId(e.target.value)}>
+                  <option value="">Без группы</option>
+                  {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+                <Button size="sm" variant="secondary" onClick={() => setGroupCreate({ open: true, parentId: newGroupId ? Number(newGroupId) : null, target: 'new' })}>Создать группу</Button>
+              </div>
             </Field>
             <Field label="Минимум">
               <Input type="number" min={0} step="any" value={minQty} onChange={(e) => setMinQty(e.target.value)} />
@@ -380,10 +385,13 @@ export default function Stock() {
               </Select>
             </Field>
             <Field label="Группа Эвотор" hint="необязательно">
-              <Select value={itemForm.groupId == null ? '' : String(itemForm.groupId)} onChange={(e) => setItemForm({ ...itemForm, groupId: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">Без группы</option>
-                {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-              </Select>
+              <div className="flex gap-2">
+                <Select value={itemForm.groupId == null ? '' : String(itemForm.groupId)} onChange={(e) => setItemForm({ ...itemForm, groupId: e.target.value ? Number(e.target.value) : null })}>
+                  <option value="">Без группы</option>
+                  {groupOptions.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                </Select>
+                <Button size="sm" variant="secondary" onClick={() => setGroupCreate({ open: true, parentId: itemForm.groupId, target: 'item' })}>Создать группу</Button>
+              </div>
             </Field>
             <Field label="Минимум">
               <Input type="number" min={0} step="any" value={itemForm.minQty} onChange={(e) => setItemForm({ ...itemForm, minQty: e.target.value })} />
@@ -602,14 +610,17 @@ export default function Stock() {
       {tab === 'groups' && (
         <Card pad={false}>
           <div className="border-b border-line p-4">
-            <div className="mb-3 text-[13px] text-ink-secondary">
-              Группы создаются в админке и синхронизируются в Эвотор. Удалить группу можно только после переноса всех товаров, складских позиций и дочерних групп.
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-ink-secondary">
+                Группы создаются здесь и синхронизируются в Эвотор. Удалить группу можно только после переноса всех товаров, складских позиций и дочерних групп.
+              </div>
+              <Button size="sm" variant="primary" onClick={() => setGroupCreate({ open: true, parentId: null, target: 'tab' })}>Создать группу</Button>
             </div>
             <Input value={groupQueryInput} onChange={(e) => setGroupQueryInput(e.target.value)} placeholder="Поиск группы по названию или родителю" aria-label="Поиск группы" />
           </div>
           {groups.loading && !groups.data && <div className="p-4"><Skeleton className="h-24" /></div>}
           {groups.error && <div className="p-4"><ErrorBox message={groups.error} onRetry={groups.reload} /></div>}
-          {groups.data && !groups.data.groups.length && <EmptyState title="Групп пока нет" text="Создайте группу в админке - она появится здесь после синхронизации." />}
+          {groups.data && !groups.data.groups.length && <EmptyState title="Групп пока нет" text="Создайте группу здесь, в карточке товара или в разделе «Каталог и касса»." />}
           {!!groups.data?.groups.length && !filteredGroups.length && (
             <div className="p-4"><EmptyState title="Группы не найдены" text="Измените поисковый запрос." /></div>
           )}
@@ -632,7 +643,7 @@ export default function Stock() {
             </ul>
           )}
           {groupNote && <div className="border-t border-line p-4"><Banner tone="warn">{groupNote}</Banner></div>}
-          {moveGroup && (
+      {moveGroup && (
             <div className="border-t border-line p-4">
               <div className="mb-2 text-[13px] font-medium">Перенести товары из «{moveGroup.name}» в группу:</div>
               <div className="flex flex-wrap items-end gap-2">
@@ -717,6 +728,18 @@ export default function Stock() {
 
       {tab === 'writeoffs' && <WriteoffsTab items={items.data?.items ?? []} />}
 
+      <StockGroupCreateModal
+        open={groupCreate.open}
+        groups={groups.data?.groups ?? []}
+        initialParentId={groupCreate.parentId ?? null}
+        onClose={() => setGroupCreate({ open: false })}
+        onCreated={(g) => {
+          groups.reload()
+          if (groupCreate.target === 'new') setNewGroupId(String(g.id))
+          if (groupCreate.target === 'item') setItemForm((f) => f ? { ...f, groupId: g.id } : f)
+          toast.push(`Группа «${g.name}» создана`)
+        }}
+      />
       {tab === 'risk' && (
         <Card pad={false}>
           {risk.loading && <div className="p-4"><Skeleton className="h-24" /></div>}

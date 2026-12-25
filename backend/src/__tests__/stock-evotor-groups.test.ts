@@ -67,6 +67,21 @@ describe('stock items grouped by existing Evotor product groups', () => {
     expect(byInn.json.suppliers.some((s: { id: number }) => s.id === supplierId)).toBe(true)
   })
 
+  it('creates a group directly from warehouse with parent validation and duplicate guard', async () => {
+    const name = 'Новая группа ' + t
+    const created = await admin('POST', '/stock/groups', { name, parentId: rootId })
+    expect(created.status).toBe(201)
+    expect(created.json.group).toMatchObject({ name, parentId: rootId })
+    const groups = await admin('GET', '/stock/groups')
+    expect(groups.json.groups.some((g: { id: number }) => g.id === created.json.group.id)).toBe(true)
+    const duplicate = await admin('POST', '/stock/groups', { name, parentId: null })
+    expect(duplicate.status).toBe(409)
+    const badParent = await admin('POST', '/stock/groups', { name: 'Bad parent ' + t, parent_id: 999999 })
+    expect(badParent.status).toBe(400)
+    const deleted = await admin('DELETE', `/stock/groups/${created.json.group.id}`)
+    expect(deleted.status).toBe(200)
+  })
+
   it('bulk assigns and clears group for selected items', async () => {
     const a = await admin('POST', '/stock/items', { name: 'Bulk A ' + t, unit: 'kg' })
     const b = await admin('POST', '/stock/items', { name: 'Bulk B ' + t, unit: 'kg' })

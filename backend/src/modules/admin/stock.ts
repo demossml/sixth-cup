@@ -291,6 +291,42 @@ export const adminStock = new Hono()
     return c.json({ groups: evotorGroups(storeUuid) })
   })
 
+  .post('/stock/groups', zValidator('json', z.object({
+    name: z.string().trim().min(1).max(120),
+    parentId: z.number().int().positive().nullable().optional(),
+    parent_id: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).nullable().optional(),
+  })), (c) => {
+    const p = c.req.valid('json')
+    const rawParent = p.parent_id !== undefined ? p.parent_id : p.parentId
+    const parentId = rawParent == null ? null : Number(rawParent)
+    if (parentId != null && (!Number.isInteger(parentId) || parentId <= 0)) throw bad('Некорректная родительская группа', 400)
+    const name = p.name.trim()
+    const normalized = normalizeStockSearch(name)
+    const duplicate = db.prepare(`SELECT id, name FROM products WHERE is_group=1 AND COALESCE(available,1)=1`).all() as Array<{ id: number; name: string }>
+    if (duplicate.some((g) => normalizeStockSearch(g.name) === normalized)) {
+      throw bad('Группа с таким названием уже существует', 409)
+    }
+    let next = parentId
+    while (next != null) {
+      const parent = db.prepare(`SELECT parent_product_id AS parentId FROM products WHERE id=? AND is_group=1 AND COALESCE(available,1)=1`).get(next) as { parentId: number | null } | undefined
+      if (!parent) throw bad('Родительская группа не найдена', 400)
+      if (parent.parentId == null) break
+      if (parent.parentId === parentId) throw bad('Цикл в иерархии групп', 400)
+      next = Number(parent.parentId)
+    }
+    const t = now()
+    const info = db.prepare(
+      `INSERT INTO products(name, price, available, is_group, parent_product_id, sort_order, catalog_source, created_at, updated_at)
+       VALUES(?, 0, 1, 1, ?, 0, 'SIXTH_CUP', ?, ?)`,
+    ).run(name, parentId, t, t)
+    const id = Number(info.lastInsertRowid)
+    enqueueProductSync([id])
+    const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
+    const group = evotorGroups(storeUuid).find((g) => g.id === id) ?? { id, uuid: null, name, parentId, parentUuid: null, parentName: null, uuidsByStore: [] }
+    auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Создана группа «${name}»`, after: { id, name, parentId } })
+    return c.json({ ok: true, group }, 201)
+  })
+
   .delete('/stock/groups/:id', (c) => {
     const id = Number(c.req.param('id'))
     if (!Number.isInteger(id) || id <= 0) throw bad('Invalid group id', 400)
