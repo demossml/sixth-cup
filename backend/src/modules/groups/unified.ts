@@ -24,20 +24,12 @@ function tableExists(name: string): boolean {
   } catch { return false }
 }
 
-function columnExists(table: string, column: string): boolean {
-  try {
-    return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)
-  } catch { return false }
-}
-
 export function ensureUnifiedGroups(): void {
   if (initializedFor === db) return
   if (!tableExists('products') || !tableExists('categories')) return
   initializedFor = db
   try {
-    if (!columnExists('categories', 'group_product_id')) {
-      db.exec('ALTER TABLE categories ADD COLUMN group_product_id INTEGER REFERENCES products(id)')
-    }
+    // categories.group_product_id is created by migration 170_unified_groups.
     const t = Date.now()
     const cats = () => db.prepare(
       `SELECT id, name, parent_id AS parentId, available, sort_order AS sortOrder, group_product_id AS groupProductId

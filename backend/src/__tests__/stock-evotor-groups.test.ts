@@ -18,7 +18,7 @@ describe('stock items grouped by existing Evotor product groups', () => {
     expect(r.status).toBe(200)
     const root = r.json.groups.find((g: { id: number }) => g.id === rootId)
     const child = r.json.groups.find((g: { id: number }) => g.id === childId)
-    expect(root).toMatchObject({ name: 'Сиропы-' + t, uuid: 'uuid-root-' + t, parentId: null })
+    expect(root).toMatchObject({ name: 'Сиропы-' + t, uuid: 'uuid-root-' + t, parentId: null, group: true, shopId: 'store-g' })
     expect(child).toMatchObject({ name: 'Ванильные-' + t, uuid: 'uuid-child-' + t, parentId: rootId, parentUuid: 'uuid-root-' + t })
     expect(root.uuidsByStore).toContainEqual({ storeUuid: 'store-g', uuid: 'uuid-root-' + t })
     const noStore = await admin('GET', '/stock/groups')

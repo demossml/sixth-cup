@@ -9,7 +9,7 @@ import { appUsersAdmin } from '../staff/appUsersAdmin'
 import { adminExternalRoutes } from '../external/routes'
 import { auditMiddleware } from './audit'
 import { enqueueProductSync } from './enqueue'
-import { ensureUnifiedGroups, syncCategoryToGroup } from '../groups/unified'
+import { effectiveParentGroupId, ensureUnifiedGroups, syncCategoryToGroup } from '../groups/unified'
 import { timingSafeEqual } from 'node:crypto'
 import { looksLikeDrink } from '../loyalty/rules'
 import {
@@ -911,15 +911,42 @@ export const adminRoutes = new Hono()
 
   .get('/categories', (c) => {
     ensureUnifiedGroups()
+    const storeUuid = (c.req.query('storeUuid') || '').trim() || null
     const categories = db.prepare(`
       SELECT id, name, sort_order AS sortOrder, available, parent_id AS parentId,
+             group_product_id AS groupProductId,
              decaf_filter AS decafFilter, selection_mode AS selectionMode,
              min_select AS minSelect, max_select AS maxSelect, zero_label AS zeroLabel,
              default_is_mono AS defaultIsMono,
              created_at AS createdAt, updated_at AS updatedAt
       FROM categories ORDER BY sort_order, id
-    `).all()
-    return c.json({ categories })
+    `).all() as Array<Record<string, unknown>>
+    const links = db.prepare(`SELECT product_id AS productId, store_uuid AS storeUuid, evotor_uuid AS evotorUuid
+      FROM product_store_links ORDER BY product_id`).all() as Array<{ productId: number; storeUuid: string; evotorUuid: string }>
+    const byProduct = new Map<number, Array<{ storeUuid: string; evotorUuid: string }>>()
+    for (const l of links) {
+      const arr = byProduct.get(Number(l.productId)) ?? []
+      arr.push({ storeUuid: l.storeUuid, evotorUuid: l.evotorUuid })
+      byProduct.set(Number(l.productId), arr)
+    }
+    const groupLink = (id: unknown) => {
+      if (id == null) return undefined
+      const list = byProduct.get(Number(id)) ?? []
+      return (storeUuid ? list.find((l) => l.storeUuid === storeUuid) : list[0])
+    }
+    const mapped = categories.map((cat) => {
+      const parent = categories.find((x) => Number(x.id) === Number(cat.parentId))
+      const link = groupLink(cat.groupProductId)
+      const parentLink = groupLink(parent?.groupProductId)
+      return {
+        ...cat,
+        group: true,
+        uuid: link?.evotorUuid ?? null,
+        shopId: storeUuid ?? link?.storeUuid ?? null,
+        parentUuid: parentLink?.evotorUuid ?? null,
+      }
+    })
+    return c.json({ categories: mapped })
   })
 
   .get('/categories/:id', (c) => {
@@ -1549,6 +1576,7 @@ export const adminRoutes = new Hono()
              p.season_start_at AS seasonStartAt, p.season_end_at AS seasonEndAt,
              p.evotor_extra_json AS evotorExtraJson,
              p.catalog_source AS catalogSource, p.evotor_uuid AS evotorUuid,
+             COALESCE(p.is_group, 0) AS isGroup, p.parent_product_id AS parentProductId,
              p.group_id AS groupId, p.variant_label AS variantLabel, p.variant_sort AS variantSort,
              p.milk_scheme_id AS milkSchemeId,
              p.choice_scheme_id AS choiceSchemeId,
@@ -1623,8 +1651,23 @@ export const adminRoutes = new Hono()
         }
         // Цены объёмов из карточки товара: схема объёмов — шаблон, цена — на товаре.
         const volumePrices = p.volumeSchemeId != null ? productVolumePrices(db, id) : []
+        const primaryLink = links.find((l) => Number(l.enabled ?? 1) === 1 && String(l.evotorUuid ?? '').trim() !== '') ?? links[0]
+        const parentProductId = effectiveParentGroupId({
+          id,
+          parent_product_id: p.parentProductId != null ? Number(p.parentProductId) : null,
+          category_id: p.categoryId != null ? Number(p.categoryId) : null,
+        })
+        const parentLinks = parentProductId != null ? linksOf(parentProductId) : []
+        const parentLink = primaryLink?.storeUuid != null
+          ? parentLinks.find((l) => String(l.storeUuid) === String(primaryLink.storeUuid) && String(l.evotorUuid ?? '').trim() !== '')
+          : parentLinks.find((l) => String(l.evotorUuid ?? '').trim() !== '')
         return {
           ...p,
+          // Strict Evotor Product/ProductUuid projection; legacy fields stay for old clients.
+          group: Number(p.isGroup ?? 0) === 1,
+          uuid: primaryLink?.evotorUuid ?? p.evotorUuid ?? null,
+          shopId: primaryLink?.storeUuid ?? null,
+          parentUuid: parentLink?.evotorUuid ?? null,
           isModifier: addonProductIds.has(id),
           comboComponentIds: components ?? undefined,
           volumePrices, evotorLinks: links, evotorReady: r.ready, evotorReadyReason: r.reason,

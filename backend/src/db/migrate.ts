@@ -223,7 +223,14 @@ export function runMigrations(db: Database.Database, opts: { lockHeld?: boolean 
       event(db, id, 'started', { startedAt: started })
       try {
         db.transaction(() => {
-          db.exec(sql)
+          try {
+            db.exec(sql)
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e)
+            // Existing prod deployments may already have this column from the
+            // legacy runtime bootstrap; record the migration as applied.
+            if (!(id === '170_unified_groups' && /duplicate column name/i.test(msg))) throw e
+          }
           db.prepare('INSERT INTO schema_migrations(id, applied_at, checksum, execution_ms, applied_by) VALUES(?,?,?,?,?)').run(
             id, Date.now(), hashes.get(id)!, Date.now() - started, `pid:${process.pid}`,
           )

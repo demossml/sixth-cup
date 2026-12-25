@@ -19,7 +19,7 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
   it('удаляет stale lock и применяет миграции', () => {
     expect(existsSync(join(dir, 'migration.lock'))).toBe(false)
     const last = db.prepare('SELECT id FROM schema_migrations ORDER BY applied_at DESC, id DESC LIMIT 1').get() as { id: string }
-    expect(last.id).toBe('169_product_cost_sources')
+    expect(last.id).toBe('170_unified_groups')
   })
 
   it('создаёт проверенный backup при pending миграции на существующей БД', () => {
@@ -30,6 +30,13 @@ describe('этап 0: stale lock и backup перед миграцией', () =>
     const ev = db.prepare(`SELECT * FROM migration_events WHERE event='backup_created' ORDER BY id DESC LIMIT 1`).get() as { backup_path: string }
     expect(ev.backup_path).toContain('pre-migrate-')
   })
+  it('170_unified_groups остаётся идемпотентной, если колонка уже создана runtime-кодом', () => {
+    db.prepare('DELETE FROM schema_migrations WHERE id=?').run('170_unified_groups')
+    expect(() => runMigrations(db)).not.toThrow()
+    const row = db.prepare('SELECT id FROM schema_migrations WHERE id=?').get('170_unified_groups') as { id: string } | undefined
+    expect(row?.id).toBe('170_unified_groups')
+  })
+
   it('legacy applied migration without file не роняет запуск', () => {
     db.prepare(`INSERT INTO schema_migrations(id, applied_at, checksum) VALUES('999_legacy_missing', 0, NULL)`).run()
     expect(() => runMigrations(db)).not.toThrow()

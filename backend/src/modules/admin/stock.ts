@@ -185,6 +185,8 @@ function evotorGroups(storeUuid?: string | null): EvotorGroup[] {
   }
   return rows.map((g) => ({
     id: Number(g.id), uuid: pick(Number(g.id)), name: String(g.name),
+    group: true,
+    shopId: storeUuid ?? null,
     parentId: g.parentId == null ? null : Number(g.parentId),
     parentUuid: pick(g.parentId == null ? null : Number(g.parentId)),
     parentName: g.parentName ?? null,
@@ -334,7 +336,7 @@ export const adminStock = new Hono()
     const id = createUnifiedGroup({ name, parentProductId: parentId, available: true })
     enqueueProductSync([id])
     const storeUuid = c.req.query('storeUuid') || c.req.header('X-Evotor-Store-Uuid') || null
-    const group = evotorGroups(storeUuid).find((g) => g.id === id) ?? { id, uuid: null, name, parentId, parentUuid: null, parentName: null, showInClient: true, uuidsByStore: [] }
+    const group = evotorGroups(storeUuid).find((g) => g.id === id) ?? { id, uuid: null, name, group: true, shopId: storeUuid ?? null, parentId, parentUuid: null, parentName: null, showInClient: true, uuidsByStore: [] }
     auditStock(c, { entity: 'stock-groups', entityId: String(id), summary: `Создана группа «${name}»`, after: { id, name, parentId } })
     return c.json({ ok: true, group }, 201)
   })
