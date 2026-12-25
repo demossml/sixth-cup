@@ -223,7 +223,9 @@ export function importEvotorGroups(storeUuid: string, remoteGroups: Array<Record
       mapped.set(evotorId, groupId)
     }
     for (const row of rows) {
-      const groupId = mapped.get(row.evotorId)
+      const evotorId = row.evotorId
+      if (!evotorId) continue
+      const groupId = mapped.get(evotorId)
       if (!groupId) continue
       const parentGroupId = row.parentEvotorId ? (mapped.get(row.parentEvotorId) ?? null) : null
       db.prepare('UPDATE products SET parent_product_id=?, is_group=1, available=1, updated_at=? WHERE id=?')
