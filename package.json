@@ -1,5 +1,6 @@
 {
   "name": "sixth-cup",
+  "version": "0.1.0",
   "private": true,
   "packageManager": "npm@10.8.2",
   "workspaces": [
@@ -14,7 +15,10 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "start": "npm run start -w backend",
-    "audit:check": "node scripts/check-audit.mjs"
+    "audit:check": "node scripts/check-audit.mjs",
+    "sbom": "npm sbom --sbom-format cyclonedx --sbom-type application --json",
+    "sbom:verify": "node scripts/verify-sbom.mjs",
+    "bundle:check": "node scripts/check-bundle-budgets.mjs"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

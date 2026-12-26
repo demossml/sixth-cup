@@ -115,10 +115,24 @@ describe('P09: учётная цена излишка', () => {
     expect(mv.cogsKop).toBe(40000)
   })
 
-  it('нет истории цены — излишек с нулём, без падения', async () => {
-    await postInventory(1)
-    const b = surplusBatch()!
-    expect(b.unitCostKop).toBe(0)
+  it('нет истории цены — излишек отклоняется целиком с unknown_cost', async () => {
+    const created = await app.request('/api/admin/inventory', {
+      method: 'POST',
+      headers: H_ADMIN,
+      body: JSON.stringify({ storeUuid: null, kind: 'partial', stockItemIds: [ITEM], notes: 'нет цены' }),
+    })
+    expect(created.status).toBe(201)
+    const id = Number(((await created.json()) as { id: number }).id)
+    expect((await app.request(`/api/admin/inventory/${id}/lines`, {
+      method: 'PATCH',
+      headers: H_ADMIN,
+      body: JSON.stringify({ lines: [{ stockItemId: ITEM, factQty: 1 }] }),
+    })).status).toBe(200)
+    const posted = await app.request(`/api/admin/inventory/${id}/post`, { method: 'POST', headers: H_ADMIN, body: '{}' })
+    expect(posted.status).toBe(409)
+    expect(await posted.json()).toMatchObject({ error: 'unknown_cost' })
+    expect(surplusBatch()).toBeUndefined()
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM stock_movements WHERE stock_item_id=? AND kind='inventory_adj'`).get(ITEM)).toEqual({ n: 0 })
   })
 
   it('старые партии не пересчитываются: старая партия с нулём осталась нулём', async () => {

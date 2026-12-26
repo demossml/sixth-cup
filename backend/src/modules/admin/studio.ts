@@ -943,52 +943,115 @@ export const adminStudio = new Hono()
     const items = all<Row>(
       `SELECT id, name, sku, kind, unit, min_qty AS minQty, multiplicity, shelf_life_days AS shelfLifeDays,
               default_supplier_id AS defaultSupplierId, notes, active FROM stock_items WHERE active=1 ORDER BY name COLLATE NOCASE`,
-    ).map((it) => {
+    )
+    const itemIds = items.map((it) => Number(it.id))
+    const itemIdSet = new Set(itemIds)
+    const totals = new Map<number, number>()
+    const byStoreMoney = new Map<string, number>()
+    const consumed = new Map<string, number>()
+    const lastCounts = new Map<string, { fact: number; book: number; at: number; status: string; docId: number }>()
+    const batchesByItem = new Map<number, Row[]>()
+    const lastPurchaseCost = new Map<number, number>()
+
+    for (const r of all<{ stockItemId: number; storeUuid: string | null; q: number }>(
+      `SELECT stock_item_id AS stockItemId, store_uuid AS storeUuid, COALESCE(SUM(qty),0) AS q
+         FROM stock_movements GROUP BY stock_item_id, store_uuid`,
+    )) {
+      const id = Number(r.stockItemId)
+      if (!itemIdSet.has(id)) continue
+      const qty = Number(r.q) || 0
+      totals.set(id, (totals.get(id) ?? 0) + qty)
+      if (r.storeUuid) byStoreMoney.set(`${id}|${r.storeUuid}`, qty)
+    }
+    for (const r of all<{ stockItemId: number; storeUuid: string | null; q: number }>(
+      `SELECT stock_item_id AS stockItemId, store_uuid AS storeUuid, COALESCE(SUM(-qty),0) AS q
+         FROM stock_movements
+        WHERE qty < 0 AND kind IN ('sale_out','write_off') AND created_at >= ?
+        GROUP BY stock_item_id, store_uuid`,
+      now() - DAY,
+    )) {
+      const id = Number(r.stockItemId)
+      if (!itemIdSet.has(id) || !r.storeUuid) continue
+      consumed.set(`${id}|${r.storeUuid}`, Number(r.q) || 0)
+    }
+    for (const r of all<{ stockItemId: number; storeUuid: string; fact: number; book: number; at: number; status: string; docId: number }>(
+      `SELECT l.stock_item_id AS stockItemId, d.store_uuid AS storeUuid, l.fact_qty AS fact,
+              COALESCE(l.book_qty,0) AS book, COALESCE(d.posted_at, d.updated_at) AS at,
+              d.status, d.id AS docId
+         FROM inventory_lines l JOIN inventory_docs d ON d.id=l.doc_id
+        WHERE l.fact_qty IS NOT NULL
+          AND (d.status IN ('review','counting') OR (d.status='posted' AND d.posted_at>=?))
+        ORDER BY d.id DESC`,
+      now() - 7 * DAY,
+    )) {
+      const key = `${r.stockItemId}|${r.storeUuid}`
+      if (itemIdSet.has(Number(r.stockItemId)) && !lastCounts.has(key)) {
+        lastCounts.set(key, { fact: r.fact, book: r.book, at: r.at, status: r.status, docId: r.docId })
+      }
+    }
+    if (itemIds.length) {
+      for (const r of all<Row>(
+        `SELECT id, stock_item_id AS stockItemId, lot_code AS lotCode, qty_left AS qtyLeft,
+                unit_cost_kop AS unitCostKop, expires_at AS expiresAt, store_uuid AS storeUuid,
+                supplier_id AS supplierId
+           FROM stock_batches
+          WHERE stock_item_id IN (${itemIds.map(() => '?').join(',')}) AND qty_left > 0
+          ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at, id`,
+        ...itemIds,
+      )) {
+        const id = Number(r.stockItemId)
+        const list = batchesByItem.get(id) ?? []
+        list.push(r)
+        batchesByItem.set(id, list)
+      }
+      for (const r of all<{ stockItemId: number; unitCostKop: number }>(
+        `SELECT l.stock_item_id AS stockItemId, l.unit_cost_kop AS unitCostKop
+           FROM purchase_invoice_lines l
+           JOIN (SELECT stock_item_id, MAX(id) AS id FROM purchase_invoice_lines GROUP BY stock_item_id) m ON m.id=l.id
+          WHERE l.stock_item_id IN (${itemIds.map(() => '?').join(',')})`,
+        ...itemIds,
+      )) {
+        lastPurchaseCost.set(Number(r.stockItemId), Number(r.unitCostKop) || 0)
+      }
+    }
+
+    const out = items.map((it) => {
       const id = Number(it.id)
       const byStore: Record<string, number> = {}
       const consumed24: Record<string, number> = {}
       const lastCount: Record<string, { fact: number; book: number; at: number; status: string; docId: number } | null> = {}
       for (const s of stores) {
-        byStore[s.uuid] = stockQty(id, s.uuid)
-        consumed24[s.uuid] = Number(one<{ q: number }>(
-          `SELECT COALESCE(SUM(-qty),0) q FROM stock_movements WHERE stock_item_id=? AND store_uuid=? AND qty<0 AND kind IN ('sale_out','write_off') AND created_at>=?`,
-          id, s.uuid, now() - DAY)?.q) || 0
-        // last non-cancelled count (review / counting / posted ≤ 7 days) with a fact for this item+store
-        const lc = one<{ fact: number; book: number; at: number; status: string; docId: number }>(
-          `SELECT l.fact_qty AS fact, COALESCE(l.book_qty,0) AS book, COALESCE(d.posted_at, d.updated_at) AS at, d.status, d.id AS docId
-           FROM inventory_lines l JOIN inventory_docs d ON d.id=l.doc_id
-           WHERE l.stock_item_id=? AND d.store_uuid=? AND l.fact_qty IS NOT NULL
-             AND (d.status IN ('review','counting') OR (d.status='posted' AND d.posted_at>=?))
-           ORDER BY d.id DESC LIMIT 1`, id, s.uuid, now() - 7 * DAY)
-        lastCount[s.uuid] = lc ?? null
+        byStore[s.uuid] = byStoreMoney.get(`${id}|${s.uuid}`) ?? 0
+        consumed24[s.uuid] = consumed.get(`${id}|${s.uuid}`) ?? 0
+        lastCount[s.uuid] = lastCounts.get(`${id}|${s.uuid}`) ?? null
       }
-      const batches = all(
-        `SELECT id, lot_code AS lotCode, qty_left AS qtyLeft, unit_cost_kop AS unitCostKop, expires_at AS expiresAt, store_uuid AS storeUuid, supplier_id AS supplierId
-         FROM stock_batches WHERE stock_item_id=? AND qty_left>0 ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at, id`, id)
-      const avgCost = one<{ c: number }>(
-        `SELECT CASE WHEN SUM(qty_left)>0 THEN SUM(qty_left*unit_cost_kop)/SUM(qty_left) ELSE 0 END c FROM stock_batches WHERE stock_item_id=? AND qty_left>0`, id)?.c ?? 0
-      const lastCost = one<{ c: number }>(`SELECT unit_cost_kop c FROM purchase_invoice_lines WHERE stock_item_id=? ORDER BY id DESC LIMIT 1`, id)?.c ?? 0
-      // P08: оценка остатка в копейках по партиям + честный признак «цена известна».
-      // Излишки инвентаризации создаются с unit_cost_kop=0, поэтому ненулевой суммы мало:
-      // показываем `costKnown`, чтобы UI не выдавал ноль за «бесплатный склад».
-      const value = one<{ v: number; priced: number }>(
-        `SELECT COALESCE(SUM(qty_left*unit_cost_kop),0) v,
-                COALESCE(SUM(CASE WHEN unit_cost_kop>0 THEN 1 ELSE 0 END),0) priced
-           FROM stock_batches WHERE stock_item_id=? AND qty_left>0`, id)
+      const batches = batchesByItem.get(id) ?? []
+      let batchValue = 0
+      let priced = 0
+      let batchQty = 0
+      let weightedCost = 0
+      for (const b of batches) {
+        const qty = Number(b.qtyLeft) || 0
+        const cost = Number(b.unitCostKop) || 0
+        batchQty += qty
+        weightedCost += qty * cost
+        batchValue += qty * cost
+        if (cost > 0) priced++
+      }
+      const avgCost = batchQty > 0 ? weightedCost / batchQty : 0
+      const lastCost = lastPurchaseCost.get(id) ?? 0
       return {
         ...it,
-        total: stockQty(id),
+        total: totals.get(id) ?? 0,
         byStore,
         consumed24,
         lastCount,
         batches,
-        avgCostKop: Math.round(Number(avgCost)) || Number(lastCost),
-        stockValueKop: Math.round(Number(value?.v) || 0),
-        costKnown: Number(value?.priced) > 0,
+        avgCostKop: Math.round(Number(avgCost)) || lastCost,
+        stockValueKop: Math.round(batchValue),
+        costKnown: priced > 0,
       }
     })
-    // Признаки того, что учёт склада вообще запущен: без приходов нулевые остатки —
-    // это не «пропажа», а отсутствие документов (аудит 14.11.2026).
     const suppliers = Number(one<{ n: number }>(`SELECT COUNT(*) AS n FROM suppliers`)?.n) || 0
     const postedInvoices =
       Number(one<{ n: number }>(`SELECT COUNT(*) AS n FROM purchase_invoices WHERE status='posted'`)?.n) || 0
@@ -996,7 +1059,7 @@ export const adminStudio = new Hono()
       Number(one<{ n: number }>(`SELECT COUNT(*) AS n FROM purchase_invoices WHERE status='draft'`)?.n) || 0
     return c.json({
       stores,
-      items,
+      items: out,
       generatedAt: now(),
       accounting: { suppliers, postedInvoices, draftInvoices, started: postedInvoices > 0 },
     })

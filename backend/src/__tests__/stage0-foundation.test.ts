@@ -63,11 +63,27 @@ describe('этап 0: migration pipeline, health и feature flags', () => {
     })
     expect(denied.status).toBe(403)
   })
+  it('/health отдаёт enforcing CSP по умолчанию', async () => {
+    const r = await app.request('/health')
+    expect(r.headers.get('content-security-policy')).toContain("default-src 'self'")
+    expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'self'")
+    expect(r.headers.get('content-security-policy-report-only')).toBeNull()
+  })
+
   it('cogs-shadow отдаёт сравнение техкарточного и FEFO COGS', async () => {
     const r = await app.request('/api/admin/analytics/v2/cogs-shadow?preset=7d', { headers: H })
     expect(r.status).toBe(200)
-    const body = await r.json() as { techcard?: unknown; fefo?: { available?: boolean } }
+    const body = await r.json() as {
+      cogsBasis?: string
+      authoritative?: { source?: string }
+      techcard?: { diagnostic?: boolean }
+      fefo?: { available?: boolean; authoritative?: boolean }
+    }
     expect(body.techcard).toBeTruthy()
+    expect(body.techcard?.diagnostic).toBe(true)
+    expect(body.cogsBasis).toBe('fefo')
+    expect(body.authoritative?.source).toBe('fefo')
+    expect(body.fefo?.authoritative).toBe(true)
     expect(typeof body.fefo?.available).toBe('boolean')
   })
 

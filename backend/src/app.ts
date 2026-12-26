@@ -72,10 +72,9 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', isMiniHost(c.req.header('host')) ? 'no-referrer' : 'strict-origin-when-cross-origin')
   c.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)')
-  c.header('Content-Security-Policy-Report-Only', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' https:")
-  if (isMiniHost(c.req.header('host'))) {
-    c.header('Content-Security-Policy', "frame-ancestors 'self'")
-  }
+  const cspPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' https:; frame-ancestors 'self'"
+  const cspMode = (process.env.CSP_MODE || 'enforce').toLowerCase()
+  c.header(cspMode === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy', cspPolicy)
 })
 // CORS: только известные origin (P2-6). Прод отдаёт PWA и админку с того же домена,
 // поэтому список нужен лишь для отдельно размещённых клиентов — env CORS_ORIGINS.

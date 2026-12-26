@@ -1794,17 +1794,13 @@ export const adminStock = new Hono()
         if (Math.abs(delta) < 1e-6) continue
         if (delta > 0) {
           // Излишек: партия + движение, привязанное к ней (Q-09).
-          // P09: цена излишка = учётная цена позиции (тот же расчёт, что в себестоимости).
-          // Раньше писали 0, из-за чего излишек обнулял оценку остатка. Нет цены — 0 + предупреждение.
-          const costKop = itemCostKop(db, l.stockItemId, { at: t }).costKop
-          const unitCost = costKop != null && Number.isFinite(costKop) && costKop > 0 ? Math.round(costKop) : 0
-          if (!unitCost) {
-            log.warn('inventory surplus without known cost', {
-              doc: id,
-              item: l.stockItemId,
-              qty: delta,
-            })
+          // F-001: нулевая/неизвестная цена не должна молча обнулять стоимость склада.
+          // Проверка выполняется до вставки партии и движения, чтобы транзакция откатилась целиком.
+          const cost = itemCostKop(db, l.stockItemId, { at: t })
+          if (cost.costKop == null || !Number.isFinite(cost.costKop) || cost.source === 'none') {
+            throw bad('unknown_cost', 409)
           }
+          const unitCost = Math.max(0, Math.round(Number(cost.costKop)))
           const b = db
             .prepare(
               `INSERT INTO stock_batches(stock_item_id, store_uuid, lot_code, qty_in, qty_left, unit_cost_kop, expires_at, source_type, source_id, created_at)
@@ -1816,7 +1812,7 @@ export const adminStock = new Hono()
             db.prepare(
               `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at, unit_cost_kop, cogs_kop)
                VALUES(?,?,?,?,'inventory_adj','inventory',?,?,?,?,?)`,
-            ).run(l.stockItemId, batchId, doc.storeUuid, delta, id, 'Инвентаризация', t, unitCost || null, unitCost ? Math.round(unitCost * delta) : null)
+            ).run(l.stockItemId, batchId, doc.storeUuid, delta, id, 'Инвентаризация', t, unitCost, Math.round(unitCost * delta))
           } else {
             db.prepare(
               `INSERT INTO stock_movements(stock_item_id, batch_id, store_uuid, qty, kind, doc_type, doc_id, note, created_at)

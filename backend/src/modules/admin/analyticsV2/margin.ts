@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3'
 import { storeClause, type Ctx } from './query'
 import { addDays, dayStartMs } from './time'
 import { resolveProductUnitCost, type ProductCostSource } from '../productCost'
+import { fefoCogsForRange } from './fefoCogs'
 
 type DayRow = {
   key: string
@@ -162,7 +163,11 @@ export function margin(db: Database.Database, ctx: Ctx) {
   const totalRevenue = base.reduce((s, r) => s + r.revenue, 0)
   const pricedRevenue = base.filter((r) => !r.missing).reduce((s, r) => s + r.revenue, 0)
   const unpricedRevenue = totalRevenue - pricedRevenue
-  const totalCost = base.reduce((s, r) => s + (r.cost ?? 0), 0)
+  const fefo = fefoCogsForRange(db, ctx)
+  const useFefo = fefo.available && fefo.cogsKop != null && fefo.missingCostMovements === 0 && fefo.movements > 0
+  const totalCost = useFefo
+    ? Math.round(Number(fefo.cogsKop))
+    : base.reduce((s, r) => s + (r.cost ?? 0), 0)
   const grossProfit = pricedRevenue - totalCost
   const complete = base.every((r) => !r.missing)
   const list: Row[] = base.map((r) => ({
@@ -183,6 +188,8 @@ export function margin(db: Database.Database, ctx: Ctx) {
       knownMarginPct: pricedRevenue > 0 ? Math.round((grossProfit / pricedRevenue) * 1000) / 10 : null,
       costCoveragePct: totalRevenue > 0 ? Math.round((pricedRevenue / totalRevenue) * 1000) / 10 : null,
       complete,
+      cogsBasis: useFefo ? 'fefo' : 'product_resolver',
+      cogsCoveragePct: useFefo ? 100 : null,
       rows: list.length,
       rowsWithoutCost: unknown.length,
     },

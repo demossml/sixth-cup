@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const dir = mkdtempSync(join(tmpdir(), 'sc-rate-deductions-'))
 process.env.DB_PATH = join(dir, 'test.db')
@@ -42,6 +42,14 @@ function seed() {
   shift('s-dec20', '2026-12-20', 9, 18)
   return sid
 }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-19T09:00:00Z'))
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('rate change preview/apply and deductions', () => {
   let staffId = 0
